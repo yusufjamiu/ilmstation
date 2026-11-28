@@ -767,7 +767,6 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
     </div>
 
     <section ref={cardRef} className="scroll-mt-20 border-2 border-foreground bg-background p-4 shadow-brutal">
-      <div className="-mx-4 -mt-4 mb-3 h-1.5" style={{ background: GOLD }} />
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold uppercase text-muted-foreground">{tr("Question {n} of {t}", { n: round + 1, t: total })}</p>
