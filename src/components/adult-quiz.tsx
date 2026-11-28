@@ -3,6 +3,7 @@ import { ChevronRight, Loader2, RotateCcw, Trophy, Volume2 } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
+import { NAWAWI, type Hadith } from "@/components/hadith-data";
 import { quranEdition, useLanguage } from "@/components/language";
 import { usePlaytime, TimeUp, KidGames, useAdminGames } from "@/components/kids";
 import { auth } from "@/lib/firebase";
@@ -36,9 +37,9 @@ const RECITERS: Reciter[] = [
   { key: "ayyub", name: "Muhammad Ayyub", words: false, cdn: "ar.muhammadayyoub", bitrate: 128 },
 ];
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
-type Opt = { label: string; sub?: string; arabic?: boolean };
+type Opt = { label: string; sub?: string; arabic?: boolean; ar?: string };
 type Span = { from?: number; to?: number; hide?: boolean };
-type Base = { ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
+type Base = { tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
 type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
 type RevealQ = Base & { kind: "reveal"; verse: string[]; blank: number; blankWord: string };
@@ -281,6 +282,81 @@ function quranSession(mode: string, s: Settings): Promise<Session> {
   return Promise.resolve({ total: ROUNDS, next: () => (mode === "mixed" ? MAKERS[pick(c.r, keys)]!(c).catch(() => guessSurah(c)) : (MAKERS[mode] ?? guessSurah)(c)) });
 }
 
+/* ---------------- Hadith pack (Imam an-Nawawi's Forty Hadith) ---------------- */
+const hw = (h: Hadith) => h.text.split(" ");
+const htag = (h: Hadith) => { const n = hw(h).length; return n <= 8 ? "Easy" : n <= 12 ? "Medium" : "Hard"; };
+const hbase = (h: Hadith) => ({ tag: htag(h), ref: `Hadith ${h.n}`, secs: 15 });
+type HCtx = { r: Rng; used: Set<number> };
+/** A hadith not used yet in this round. */
+const hpick = (c: HCtx, ok: (h: Hadith) => boolean = () => true) => {
+  let list = NAWAWI.filter((h) => ok(h) && !c.used.has(h.n));
+  if (!list.length) { c.used.clear(); list = NAWAWI.filter(ok); }
+  const h = pick(c.r, list); c.used.add(h.n); return h;
+};
+/** n distinct wrong choices from other hadith. */
+const hothers = <T,>(c: HCtx, h: Hadith, of: (x: Hadith) => T | null, key: (x: T) => string, n = 3) => {
+  const seen = new Set<string>(); const right = of(h); if (right !== null) seen.add(key(right));
+  const out: T[] = [];
+  for (const x of shuffle(c.r, NAWAWI.filter((y) => y.n !== h.n))) { if (out.length >= n) break; const v = of(x); if (v === null || seen.has(key(v))) continue; seen.add(key(v)); out.push(v); }
+  return out;
+};
+function hFinish(c: HCtx): Q {
+  const h = hpick(c, (x) => hw(x).length >= 4); const w = hw(h);
+  const len = w.length >= 8 ? 3 : 2; const blank = w.length - len; const right = w.slice(blank).join(" ");
+  const opts = shuffle(c.r, [right, ...hothers(c, h, (x) => (hw(x).length >= len + 2 ? hw(x).slice(-len).join(" ") : null), plain)]);
+  return { kind: "choice", prompt: "Finish the hadith", pk: "hfinish", verse: w, blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
+    preAudio: true, tts: { pre: w.slice(0, blank).join(" "), ans: right }, ...hbase(h) };
+}
+function hFill(c: HCtx): Q {
+  const h = hpick(c, (x) => hw(x).length >= 6); const w = hw(h); const len = 2;
+  // gap near the start, so enough other hadith have words in the same place (4 choices)
+  let blank = c.r() < 0.4 ? 0 : 1 + Math.floor(c.r() * Math.min(4, w.length - len - 1));
+  const others = (b: number) => hothers(c, h, (x) => (hw(x).length >= b + len + 1 ? hw(x).slice(b, b + len).join(" ") : null), plain);
+  let wrong = others(blank);
+  if (wrong.length < 3) { blank = 0; wrong = others(0); }
+  const right = w.slice(blank, blank + len).join(" ");
+  const opts = shuffle(c.r, [right, ...wrong]);
+  return { kind: "choice", prompt: "Fill in the missing words", pk: "fill", verse: w, blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
+    preAudio: blank > 0, tts: { pre: blank > 0 ? w.slice(0, blank).join(" ") : undefined, ans: w.slice(blank).join(" ") }, ...hbase(h) };
+}
+function hNarrator(c: HCtx): Q {
+  const h = hpick(c);
+  const opts = shuffle(c.r, [h.narrator, ...hothers(c, h, (x) => x.narrator, (v) => v[0])]);
+  return { kind: "choice", prompt: "Who narrated this hadith?", pk: "hnarr", verse: hw(h), options: opts.map(([en, ar]) => ({ label: en, sub: ar, ar })), answer: opts.indexOf(h.narrator),
+    preAudio: true, tts: { pre: h.text }, ...hbase(h), secs: 10 };
+}
+function hSource(c: HCtx): Q {
+  const h = hpick(c);
+  const opts = shuffle(c.r, [h.source, ...hothers(c, h, (x) => x.source, (v) => v[0])]);
+  return { kind: "choice", prompt: "Which book reported this hadith?", pk: "hsource", verse: hw(h), options: opts.map(([en, ar]) => ({ label: en, sub: ar, ar })), answer: opts.indexOf(h.source),
+    preAudio: true, tts: { pre: h.text }, ...hbase(h), secs: 10 };
+}
+function hTeach(c: HCtx): Q {
+  const h = hpick(c);
+  const opts = shuffle(c.r, [h.topic, ...hothers(c, h, (x) => x.topic, (v) => v[0])]);
+  return { kind: "choice", prompt: "What does this hadith teach?", pk: "hteach", verse: hw(h), options: opts.map(([en, ar]) => ({ label: en, ar })), answer: opts.indexOf(h.topic),
+    preAudio: true, tts: { pre: h.text }, ...hbase(h), secs: 15 };
+}
+function hArrange(c: HCtx): Q {
+  const h = hpick(c, (x) => hw(x).length >= 4); const w = hw(h); const part = w.length > 10 ? w.slice(0, 8) : w;
+  return { kind: "arrange", prompt: "Arrange the hadith", pk: "harrange", words: part, tts: { hint: part.join(" "), ans: part.join(" ") }, ...hbase(h), secs: 25 };
+}
+const HMAKERS: Record<string, (c: HCtx) => Q> = { hfinish: hFinish, hfill: hFill, hnarr: hNarrator, hsource: hSource, hteach: hTeach, harrange: hArrange };
+function hadithSession(mode: string): Promise<Session> {
+  const c: HCtx = { r: Math.random, used: new Set() };
+  const keys = Object.keys(HMAKERS);
+  return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((HMAKERS[mode === "hmixed" ? pick(c.r, keys) : mode] ?? hFinish)(c)) });
+}
+const HADITH_MODES: Mode[] = [
+  { id: "hfinish", title: "Finish the hadith", emoji: "✍️", blurb: "The end of the hadith is missing. Pick it." },
+  { id: "hfill", title: "Fill in the missing words", emoji: "🧷", blurb: "A few words are missing. Pick the right ones." },
+  { id: "hnarr", title: "Who narrated this hadith?", emoji: "👤", blurb: "Pick the Companion who narrated it." },
+  { id: "hsource", title: "Which book reported this hadith?", emoji: "📚", blurb: "Bukhari, Muslim, Tirmidhi…?" },
+  { id: "hteach", title: "What does this hadith teach?", emoji: "💡", blurb: "Pick the lesson of the hadith." },
+  { id: "harrange", title: "Arrange the hadith", emoji: "🧩", blurb: "Tap the words in the right order." },
+  { id: "hmixed", title: "Mixed", emoji: "🎲", blurb: "A bit of every game." },
+];
+
 const QURAN_GROUPS: [string, Mode[]][] = [
   ["Memorisation", [
     { id: "finish", title: "Finish the ayah", emoji: "✍️", blurb: "The last word is missing. Pick it." },
@@ -305,7 +381,7 @@ const QURAN_GROUPS: [string, Mode[]][] = [
 type Pack = { id: string; title: string; arabic: string; emoji: string; tint: string; live: boolean; games: number };
 const PACKS: Pack[] = [
   { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 13 },
-  { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: false, games: 0 },
+  { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: true, games: 6 },
   { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: false, games: 0 },
   { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: false, games: 0 },
   { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: false, games: 0 },
@@ -415,16 +491,16 @@ function useRecital() {
 /* ---------------- the question in the user's language ----------------
    Fixed translations ({s} = surah name). Machine translation refused Qur'an-related text, so these are written out. */
 const PROMPTS: Record<string, Record<string, string>> = {
-  ar: { fill: "أكمل الكلمات الناقصة", surah: "خمّن السورة", finish: "أكمل الآية", next: "ما الآية التالية؟", prev: "ما الآية السابقة؟", number: "ما رقم هذه الآية في سورة {s}؟", begin: "بماذا تبدأ سورة {s}؟", end: "بماذا تنتهي سورة {s}؟", place: "هل سورة {s} مكية أم مدنية؟", mistake: "أين الخطأ؟", meaning: "ما معنى هذه الآية؟", arrange: "رتّب كلمات الآية", arrangeStart: "رتّب بداية الآية" },
-  fr: { fill: "Complète les mots manquants", surah: "Devine la sourate", finish: "Termine le verset", next: "Quel verset vient ensuite ?", prev: "Quel verset vient avant ?", number: "Quel est le numéro de ce verset dans la sourate {s} ?", begin: "Comment commence la sourate {s} ?", end: "Comment se termine la sourate {s} ?", place: "La sourate {s} a-t-elle été révélée à La Mecque ou à Médine ?", mistake: "Trouve l’erreur", meaning: "Que signifie ce verset ?", arrange: "Remets les mots du verset dans l’ordre", arrangeStart: "Remets le début du verset dans l’ordre" },
-  ur: { fill: "غائب الفاظ مکمل کریں", surah: "سورت پہچانیں", finish: "آیت مکمل کریں", next: "اگلی آیت کون سی ہے؟", prev: "پچھلی آیت کون سی ہے؟", number: "سورہ {s} میں یہ کون سی آیت ہے؟", begin: "سورہ {s} کیسے شروع ہوتی ہے؟", end: "سورہ {s} کیسے ختم ہوتی ہے؟", place: "کیا سورہ {s} مکہ میں نازل ہوئی یا مدینہ میں؟", mistake: "غلطی تلاش کریں", meaning: "اس آیت کا مطلب کیا ہے؟", arrange: "آیت کے الفاظ ترتیب دیں", arrangeStart: "آیت کے شروع کے الفاظ ترتیب دیں" },
-  ha: { fill: "Cike kalmomin da suka ɓace", surah: "Gane surar", finish: "Cika ayar", next: "Wace aya ce ta biyo baya?", prev: "Wace aya ce ta gabace ta?", number: "Wannan aya ta nawa ce a Surat {s}?", begin: "Da me Surat {s} ke farawa?", end: "Da me Surat {s} ke ƙarewa?", place: "An saukar da Surat {s} a Makka ne ko a Madina?", mistake: "Nemo kuskuren", meaning: "Mene ne ma’anar wannan aya?", arrange: "Jera kalmomin ayar", arrangeStart: "Jera farkon ayar" },
-  id: { fill: "Lengkapi kata yang hilang", surah: "Tebak suratnya", finish: "Lengkapi ayatnya", next: "Ayat apa selanjutnya?", prev: "Ayat apa sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimana Surah {s} dimulai?", end: "Bagaimana Surah {s} diakhiri?", place: "Apakah Surah {s} turun di Makkah atau Madinah?", mistake: "Temukan kesalahannya", meaning: "Apa arti ayat ini?", arrange: "Susun kata-kata ayat ini", arrangeStart: "Susun awal ayat ini" },
-  tl: { fill: "Punan ang mga nawawalang salita", surah: "Hulaan ang surah", finish: "Tapusin ang ayah", next: "Ano ang susunod na ayah?", prev: "Ano ang naunang ayah?", number: "Pang-ilang ayah ito sa Surah {s}?", begin: "Paano nagsisimula ang Surah {s}?", end: "Paano nagtatapos ang Surah {s}?", place: "Ibinaba ba ang Surah {s} sa Makkah o sa Madinah?", mistake: "Hanapin ang mali", meaning: "Ano ang ibig sabihin ng ayah na ito?", arrange: "Ayusin ang mga salita ng ayah", arrangeStart: "Ayusin ang simula ng ayah" },
-  yo: { fill: "Fi àwọn ọ̀rọ̀ tó kù kún un", surah: "Dá sùúrà náà mọ̀", finish: "Parí àyá náà", next: "Àyá wo ló tẹ̀lé e?", prev: "Àyá wo ló ṣáájú rẹ̀?", number: "Àyá mélòó ni èyí nínú Sùúrà {s}?", begin: "Báwo ni Sùúrà {s} ṣe bẹ̀rẹ̀?", end: "Báwo ni Sùúrà {s} ṣe parí?", place: "Ṣé ní Mẹ́kà tàbí ní Mẹ́dínà ni wọ́n ti sọ Sùúrà {s} kalẹ̀?", mistake: "Wá àṣìṣe náà", meaning: "Kí ni ìtumọ̀ àyá yìí?", arrange: "To àwọn ọ̀rọ̀ àyá náà lẹ́sẹẹsẹ", arrangeStart: "To ìbẹ̀rẹ̀ àyá náà lẹ́sẹẹsẹ" },
-  ig: { fill: "Dejupụta okwu ndị na-efu", surah: "Chọpụta surah ahụ", finish: "Mechaa ayah ahụ", next: "Kedu ayah na-esote?", prev: "Kedu ayah bu ụzọ?", number: "Ayah nke ole ka nke a bụ na Surah {s}?", begin: "Kedu ka Surah {s} si malite?", end: "Kedu ka Surah {s} si agwụ?", place: "E zitere Surah {s} na Makkah ka ọ bụ na Madinah?", mistake: "Chọta njehie ahụ", meaning: "Gịnị ka ayah a pụtara?", arrange: "Hazie okwu ayah ahụ n’usoro", arrangeStart: "Hazie mmalite ayah ahụ n’usoro" },
-  bn: { fill: "হারানো শব্দগুলো পূরণ করুন", surah: "সূরাটি চিনুন", finish: "আয়াতটি সম্পূর্ণ করুন", next: "পরের আয়াত কোনটি?", prev: "আগের আয়াত কোনটি?", number: "সূরা {s}-এ এটি কত নম্বর আয়াত?", begin: "সূরা {s} কীভাবে শুরু হয়?", end: "সূরা {s} কীভাবে শেষ হয়?", place: "সূরা {s} কি মক্কায় নাকি মদিনায় নাযিল হয়েছে?", mistake: "ভুলটি খুঁজুন", meaning: "এই আয়াতের অর্থ কী?", arrange: "আয়াতের শব্দগুলো সাজান", arrangeStart: "আয়াতের শুরুটা সাজান" },
-  ms: { fill: "Lengkapkan perkataan yang hilang", surah: "Teka surahnya", finish: "Lengkapkan ayat ini", next: "Apakah ayat seterusnya?", prev: "Apakah ayat sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimanakah Surah {s} bermula?", end: "Bagaimanakah Surah {s} berakhir?", place: "Adakah Surah {s} diturunkan di Makkah atau Madinah?", mistake: "Cari kesilapannya", meaning: "Apakah maksud ayat ini?", arrange: "Susun perkataan ayat ini", arrangeStart: "Susun permulaan ayat ini" },
+  ar: { hfinish: "أكمل الحديث", hnarr: "من راوي هذا الحديث؟", hsource: "من أخرج هذا الحديث؟", hteach: "ماذا يعلّمنا هذا الحديث؟", harrange: "رتّب كلمات الحديث", fill: "أكمل الكلمات الناقصة", surah: "خمّن السورة", finish: "أكمل الآية", next: "ما الآية التالية؟", prev: "ما الآية السابقة؟", number: "ما رقم هذه الآية في سورة {s}؟", begin: "بماذا تبدأ سورة {s}؟", end: "بماذا تنتهي سورة {s}؟", place: "هل سورة {s} مكية أم مدنية؟", mistake: "أين الخطأ؟", meaning: "ما معنى هذه الآية؟", arrange: "رتّب كلمات الآية", arrangeStart: "رتّب بداية الآية" },
+  fr: { hfinish: "Termine le hadith", hnarr: "Qui a rapporté ce hadith ?", hsource: "Quel recueil a rapporté ce hadith ?", hteach: "Qu’enseigne ce hadith ?", harrange: "Remets le hadith dans l’ordre", fill: "Complète les mots manquants", surah: "Devine la sourate", finish: "Termine le verset", next: "Quel verset vient ensuite ?", prev: "Quel verset vient avant ?", number: "Quel est le numéro de ce verset dans la sourate {s} ?", begin: "Comment commence la sourate {s} ?", end: "Comment se termine la sourate {s} ?", place: "La sourate {s} a-t-elle été révélée à La Mecque ou à Médine ?", mistake: "Trouve l’erreur", meaning: "Que signifie ce verset ?", arrange: "Remets les mots du verset dans l’ordre", arrangeStart: "Remets le début du verset dans l’ordre" },
+  ur: { hfinish: "حدیث مکمل کریں", hnarr: "اس حدیث کے راوی کون ہیں؟", hsource: "یہ حدیث کس کتاب میں ہے؟", hteach: "یہ حدیث کیا سکھاتی ہے؟", harrange: "حدیث کے الفاظ ترتیب دیں", fill: "غائب الفاظ مکمل کریں", surah: "سورت پہچانیں", finish: "آیت مکمل کریں", next: "اگلی آیت کون سی ہے؟", prev: "پچھلی آیت کون سی ہے؟", number: "سورہ {s} میں یہ کون سی آیت ہے؟", begin: "سورہ {s} کیسے شروع ہوتی ہے؟", end: "سورہ {s} کیسے ختم ہوتی ہے؟", place: "کیا سورہ {s} مکہ میں نازل ہوئی یا مدینہ میں؟", mistake: "غلطی تلاش کریں", meaning: "اس آیت کا مطلب کیا ہے؟", arrange: "آیت کے الفاظ ترتیب دیں", arrangeStart: "آیت کے شروع کے الفاظ ترتیب دیں" },
+  ha: { hfinish: "Cika hadisin", hnarr: "Wane ne ya ruwaito wannan hadisi?", hsource: "Wane littafi ne ya fitar da wannan hadisi?", hteach: "Me wannan hadisi yake koyarwa?", harrange: "Jera kalmomin hadisin", fill: "Cike kalmomin da suka ɓace", surah: "Gane surar", finish: "Cika ayar", next: "Wace aya ce ta biyo baya?", prev: "Wace aya ce ta gabace ta?", number: "Wannan aya ta nawa ce a Surat {s}?", begin: "Da me Surat {s} ke farawa?", end: "Da me Surat {s} ke ƙarewa?", place: "An saukar da Surat {s} a Makka ne ko a Madina?", mistake: "Nemo kuskuren", meaning: "Mene ne ma’anar wannan aya?", arrange: "Jera kalmomin ayar", arrangeStart: "Jera farkon ayar" },
+  id: { hfinish: "Lengkapi haditsnya", hnarr: "Siapa perawi hadits ini?", hsource: "Kitab mana yang meriwayatkan hadits ini?", hteach: "Apa pelajaran dari hadits ini?", harrange: "Susun kata-kata hadits ini", fill: "Lengkapi kata yang hilang", surah: "Tebak suratnya", finish: "Lengkapi ayatnya", next: "Ayat apa selanjutnya?", prev: "Ayat apa sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimana Surah {s} dimulai?", end: "Bagaimana Surah {s} diakhiri?", place: "Apakah Surah {s} turun di Makkah atau Madinah?", mistake: "Temukan kesalahannya", meaning: "Apa arti ayat ini?", arrange: "Susun kata-kata ayat ini", arrangeStart: "Susun awal ayat ini" },
+  tl: { hfinish: "Tapusin ang hadith", hnarr: "Sino ang nagsalaysay ng hadith na ito?", hsource: "Aling aklat ang nagtala ng hadith na ito?", hteach: "Ano ang itinuturo ng hadith na ito?", harrange: "Ayusin ang hadith", fill: "Punan ang mga nawawalang salita", surah: "Hulaan ang surah", finish: "Tapusin ang ayah", next: "Ano ang susunod na ayah?", prev: "Ano ang naunang ayah?", number: "Pang-ilang ayah ito sa Surah {s}?", begin: "Paano nagsisimula ang Surah {s}?", end: "Paano nagtatapos ang Surah {s}?", place: "Ibinaba ba ang Surah {s} sa Makkah o sa Madinah?", mistake: "Hanapin ang mali", meaning: "Ano ang ibig sabihin ng ayah na ito?", arrange: "Ayusin ang mga salita ng ayah", arrangeStart: "Ayusin ang simula ng ayah" },
+  yo: { hfinish: "Parí hadith náà", hnarr: "Ta ni ó gba hadith yìí wá?", hsource: "Ìwé wo ló gba hadith yìí sílẹ̀?", hteach: "Kí ni hadith yìí ń kọ́ wa?", harrange: "To hadith náà lẹ́sẹẹsẹ", fill: "Fi àwọn ọ̀rọ̀ tó kù kún un", surah: "Dá sùúrà náà mọ̀", finish: "Parí àyá náà", next: "Àyá wo ló tẹ̀lé e?", prev: "Àyá wo ló ṣáájú rẹ̀?", number: "Àyá mélòó ni èyí nínú Sùúrà {s}?", begin: "Báwo ni Sùúrà {s} ṣe bẹ̀rẹ̀?", end: "Báwo ni Sùúrà {s} ṣe parí?", place: "Ṣé ní Mẹ́kà tàbí ní Mẹ́dínà ni wọ́n ti sọ Sùúrà {s} kalẹ̀?", mistake: "Wá àṣìṣe náà", meaning: "Kí ni ìtumọ̀ àyá yìí?", arrange: "To àwọn ọ̀rọ̀ àyá náà lẹ́sẹẹsẹ", arrangeStart: "To ìbẹ̀rẹ̀ àyá náà lẹ́sẹẹsẹ" },
+  ig: { hfinish: "Mechaa hadith ahụ", hnarr: "Onye kọrọ hadith a?", hsource: "Akwụkwọ olee dekọrọ hadith a?", hteach: "Gịnị ka hadith a na-akụzi?", harrange: "Hazie hadith ahụ n’usoro", fill: "Dejupụta okwu ndị na-efu", surah: "Chọpụta surah ahụ", finish: "Mechaa ayah ahụ", next: "Kedu ayah na-esote?", prev: "Kedu ayah bu ụzọ?", number: "Ayah nke ole ka nke a bụ na Surah {s}?", begin: "Kedu ka Surah {s} si malite?", end: "Kedu ka Surah {s} si agwụ?", place: "E zitere Surah {s} na Makkah ka ọ bụ na Madinah?", mistake: "Chọta njehie ahụ", meaning: "Gịnị ka ayah a pụtara?", arrange: "Hazie okwu ayah ahụ n’usoro", arrangeStart: "Hazie mmalite ayah ahụ n’usoro" },
+  bn: { hfinish: "হাদিসটি সম্পূর্ণ করুন", hnarr: "এই হাদিসের বর্ণনাকারী কে?", hsource: "কোন গ্রন্থে এই হাদিসটি বর্ণিত?", hteach: "এই হাদিস কী শিক্ষা দেয়?", harrange: "হাদিসের শব্দগুলো সাজান", fill: "হারানো শব্দগুলো পূরণ করুন", surah: "সূরাটি চিনুন", finish: "আয়াতটি সম্পূর্ণ করুন", next: "পরের আয়াত কোনটি?", prev: "আগের আয়াত কোনটি?", number: "সূরা {s}-এ এটি কত নম্বর আয়াত?", begin: "সূরা {s} কীভাবে শুরু হয়?", end: "সূরা {s} কীভাবে শেষ হয়?", place: "সূরা {s} কি মক্কায় নাকি মদিনায় নাযিল হয়েছে?", mistake: "ভুলটি খুঁজুন", meaning: "এই আয়াতের অর্থ কী?", arrange: "আয়াতের শব্দগুলো সাজান", arrangeStart: "আয়াতের শুরুটা সাজান" },
+  ms: { hfinish: "Lengkapkan hadis ini", hnarr: "Siapakah perawi hadis ini?", hsource: "Kitab manakah yang meriwayatkan hadis ini?", hteach: "Apakah pengajaran hadis ini?", harrange: "Susun perkataan hadis ini", fill: "Lengkapkan perkataan yang hilang", surah: "Teka surahnya", finish: "Lengkapkan ayat ini", next: "Apakah ayat seterusnya?", prev: "Apakah ayat sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimanakah Surah {s} bermula?", end: "Bagaimanakah Surah {s} berakhir?", place: "Adakah Surah {s} diturunkan di Makkah atau Madinah?", mistake: "Cari kesilapannya", meaning: "Apakah maksud ayat ini?", arrange: "Susun perkataan ayat ini", arrangeStart: "Susun permulaan ayat ini" },
 };
 function promptFor(q: Q, lang: string): string {
   const t = lang === "en" ? undefined : PROMPTS[lang]?.[q.pk];
@@ -434,6 +510,18 @@ function promptFor(q: Q, lang: string): string {
   return t.replace("{s}", name);
 }
 const QT: Record<string, Partial<Record<string, string>>> = {
+  "Finish the hadith": {ar: "أكمل الحديث", fr: "Termine le hadith", ur: "حدیث مکمل کریں", ha: "Cika hadisin", id: "Lengkapi haditsnya", tl: "Tapusin ang hadith", yo: "Parí hadith náà", ig: "Mechaa hadith ahụ", bn: "হাদিসটি সম্পূর্ণ করুন", ms: "Lengkapkan hadis ini"},
+  "Who narrated this hadith?": {ar: "من راوي هذا الحديث؟", fr: "Qui a rapporté ce hadith ?", ur: "اس حدیث کے راوی کون ہیں؟", ha: "Wane ne ya ruwaito wannan hadisi?", id: "Siapa perawi hadits ini?", tl: "Sino ang nagsalaysay ng hadith na ito?", yo: "Ta ni ó gba hadith yìí wá?", ig: "Onye kọrọ hadith a?", bn: "এই হাদিসের বর্ণনাকারী কে?", ms: "Siapakah perawi hadis ini?"},
+  "Which book reported this hadith?": {ar: "من أخرج هذا الحديث؟", fr: "Quel recueil a rapporté ce hadith ?", ur: "یہ حدیث کس کتاب میں ہے؟", ha: "Wane littafi ne ya fitar da wannan hadisi?", id: "Kitab mana yang meriwayatkan hadits ini?", tl: "Aling aklat ang nagtala ng hadith na ito?", yo: "Ìwé wo ló gba hadith yìí sílẹ̀?", ig: "Akwụkwọ olee dekọrọ hadith a?", bn: "কোন গ্রন্থে এই হাদিসটি বর্ণিত?", ms: "Kitab manakah yang meriwayatkan hadis ini?"},
+  "What does this hadith teach?": {ar: "ماذا يعلّمنا هذا الحديث؟", fr: "Qu’enseigne ce hadith ?", ur: "یہ حدیث کیا سکھاتی ہے؟", ha: "Me wannan hadisi yake koyarwa?", id: "Apa pelajaran dari hadits ini?", tl: "Ano ang itinuturo ng hadith na ito?", yo: "Kí ni hadith yìí ń kọ́ wa?", ig: "Gịnị ka hadith a na-akụzi?", bn: "এই হাদিস কী শিক্ষা দেয়?", ms: "Apakah pengajaran hadis ini?"},
+  "Arrange the hadith": {ar: "رتّب كلمات الحديث", fr: "Remets le hadith dans l’ordre", ur: "حدیث کے الفاظ ترتیب دیں", ha: "Jera kalmomin hadisin", id: "Susun kata-kata hadits ini", tl: "Ayusin ang hadith", yo: "To hadith náà lẹ́sẹẹsẹ", ig: "Hazie hadith ahụ n’usoro", bn: "হাদিসের শব্দগুলো সাজান", ms: "Susun perkataan hadis ini"},
+  "The end of the hadith is missing. Pick it.": {ar: "نهاية الحديث ناقصة. اخترها.", fr: "La fin du hadith manque. Choisis-la.", ur: "حدیث کا آخری حصہ غائب ہے۔ اسے چنیں۔", ha: "Ƙarshen hadisin ya ɓace. Zaɓe shi.", id: "Akhir hadits hilang. Pilihlah.", tl: "Nawawala ang dulo ng hadith. Piliin ito.", yo: "Ìparí hadith náà kò sí. Yàn án.", ig: "Njedebe hadith ahụ na-efu. Họrọ ya.", bn: "হাদিসের শেষাংশ নেই। বেছে নিন।", ms: "Hujung hadis hilang. Pilihlah."},
+  "Pick the Companion who narrated it.": {ar: "اختر الصحابي الذي رواه.", fr: "Choisis le Compagnon qui l’a rapporté.", ur: "وہ صحابی چنیں جنہوں نے اسے روایت کیا۔", ha: "Zaɓi Sahabin da ya ruwaito shi.", id: "Pilih sahabat yang meriwayatkannya.", tl: "Piliin ang Sahabah na nagsalaysay nito.", yo: "Yan Sàhábì tó gbà á wá.", ig: "Họrọ onye Sahaba kọrọ ya.", bn: "যে সাহাবি বর্ণনা করেছেন তাকে বেছে নিন।", ms: "Pilih sahabat yang meriwayatkannya."},
+  "Bukhari, Muslim, Tirmidhi…?": {ar: "البخاري، مسلم، الترمذي…؟", fr: "Bukhari, Muslim, Tirmidhi… ?", ur: "بخاری، مسلم، ترمذی…؟", ha: "Bukhari, Muslim, Tirmidhi…?", id: "Bukhari, Muslim, Tirmidzi…?", tl: "Bukhari, Muslim, Tirmidhi…?", yo: "Bukhari, Muslim, Tirmidhi…?", ig: "Bukhari, Muslim, Tirmidhi…?", bn: "বুখারি, মুসলিম, তিরমিযি…?", ms: "Bukhari, Muslim, Tirmizi…?"},
+  "Pick the lesson of the hadith.": {ar: "اختر درس الحديث.", fr: "Choisis la leçon du hadith.", ur: "حدیث کا سبق چنیں۔", ha: "Zaɓi darasin hadisin.", id: "Pilih pelajaran dari hadits.", tl: "Piliin ang aral ng hadith.", yo: "Yan ẹ̀kọ́ inú hadith náà.", ig: "Họrọ ihe mmụta hadith ahụ.", bn: "হাদিসের শিক্ষাটি বেছে নিন।", ms: "Pilih pengajaran hadis."},
+  "Hadith": {ar: "الحديث", fr: "Hadith", ur: "حدیث", ha: "Hadisi", id: "Hadits", tl: "Hadith", yo: "Hadith", ig: "Hadith", bn: "হাদিস", ms: "Hadis"},
+  "Forty Hadith of Imam an-Nawawi": {ar: "الأربعون النووية", fr: "Les 40 hadiths de l’imam an-Nawawi", ur: "اربعین نووی", ha: "Hadisai Arba’in na Imam Nawawi", id: "Hadits Arbain Imam an-Nawawi", tl: "Apatnapung Hadith ni Imam an-Nawawi", yo: "Hadith Ogójì ti Imam an-Nawawi", ig: "Hadith iri anọ nke Imam an-Nawawi", bn: "ইমাম নববীর চল্লিশ হাদিস", ms: "Hadis 40 Imam an-Nawawi"},
+  "Hadith {n}": {ar: "الحديث {n}", fr: "Hadith {n}", ur: "حدیث {n}", ha: "Hadisi na {n}", id: "Hadits ke-{n}", tl: "Hadith {n}", yo: "Hadith {n}", ig: "Hadith {n}", bn: "হাদিস {n}", ms: "Hadis {n}"},
   "Play and learn": {ar: "العب وتعلّم", fr: "Joue et apprends", ur: "کھیلیں اور سیکھیں", ha: "Yi wasa ka koya", id: "Bermain dan belajar", tl: "Maglaro at matuto", yo: "Ṣeré kí o kọ́ ẹ̀kọ́", ig: "Gwuo egwu ma mụta", bn: "খেলুন ও শিখুন", ms: "Bermain dan belajar"},
   "Games & quizzes": {ar: "ألعاب ومسابقات", fr: "Jeux et quiz", ur: "گیمز اور کوئز", ha: "Wasanni da tambayoyi", id: "Permainan & kuis", tl: "Mga laro at pagsusulit", yo: "Eré àti ìdánwò", ig: "Egwuregwu na ajụjụ", bn: "গেম ও কুইজ", ms: "Permainan & kuiz"},
   "Pick a subject. Every right answer earns XP.": {ar: "اختر مادة. كل إجابة صحيحة تمنحك نقاط XP.", fr: "Choisis une matière. Chaque bonne réponse rapporte des XP.", ur: "ایک مضمون چنیں۔ ہر درست جواب پر XP ملتے ہیں۔", ha: "Zaɓi darasi. Kowace amsa daidai tana ba ka XP.", id: "Pilih pelajaran. Setiap jawaban benar mendapat XP.", tl: "Pumili ng paksa. Bawat tamang sagot ay may XP.", yo: "Yan ẹ̀kọ́ kan. Gbogbo ìdáhùn tó tọ́ ló ń mú XP wá.", ig: "Họrọ isiokwu. Azịza ọ bụla ziri ezi na-enye XP.", bn: "একটি বিষয় বেছে নিন। প্রতিটি সঠিক উত্তরে XP পাবেন।", ms: "Pilih subjek. Setiap jawapan betul mendapat XP."},
@@ -536,6 +624,8 @@ function useT() {
     return out;
   };
 }
+/** Hadith Arabic, read by the app's hadith reader (ElevenLabs), made once and kept. */
+const hadithUrl = (text: string) => `/api/tts?text=${encodeURIComponent(text)}&voice=abdullah`;
 const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURIComponent(text)}&lang=${lang}&who=adult`;
 
 /* ---------------- screens ---------------- */
@@ -547,6 +637,7 @@ export function AdultGames() {
   const [more, setMore] = useState(false);
   const adminGames = useAdminGames("all");
   if (more) return <div><Button variant="outline" onClick={() => setMore(false)}>← {tr("Games & quizzes")}</Button><div className="mt-4"><KidGames audience="all" /></div></div>;
+  if (pack?.id === "hadith") return <HadithPack onBack={() => setPack(null)} />;
   if (pack) return <QuranPack onBack={() => setPack(null)} />;
   return <div className="iq-rise">
     <p className="text-xs font-bold uppercase text-muted-foreground">{tr("Play and learn")}</p>
@@ -641,6 +732,23 @@ function tick(last: boolean) {
 
 /** IlmStation's own look: cream, charcoal and the logo's gold, bold borders. */
 const GOLD = "#e6b84a";
+function HadithPack({ onBack }: { onBack: () => void }) {
+  const tr = useT();
+  const [mode, setMode] = useState<Mode | null>(null);
+  if (mode) return <QuizRun title={mode.title} guide start={() => hadithSession(mode.id)} xpLevel="Beginner" topic={`Hadith: ${mode.title}`} onExit={() => setMode(null)} />;
+  return <div className="iq-rise">
+    <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
+    <h1 className="mt-4 font-serif text-5xl leading-none">📜 {tr("Hadith")}</h1>
+    <p className="mt-2 text-muted-foreground">{tr("Forty Hadith of Imam an-Nawawi")}</p>
+    <div className="mt-5 grid gap-3 sm:grid-cols-2">{HADITH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
+      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
+      <span className="text-4xl">{m.emoji}</span>
+      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
+      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+    </button>)}</div>
+  </div>;
+}
+
 const LEVEL_CHIP: Record<string, [string, string]> = { Easy: ["🌱", "bg-[#d7ecd9] text-[#1c1a17]"], Medium: ["🌿", "bg-primary"], Hard: ["🔥", "bg-[#f7d9c4] text-[#1c1a17]"], "From memory": ["🧠", "bg-secondary text-secondary-foreground"] };
 
 function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = true }: { title: string; start: () => Promise<Session>; onExit: () => void; xpLevel: string; topic: string; daily?: boolean; guide?: boolean }) {
@@ -682,7 +790,8 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
       const t = promptFor(x, lang);
       setShown(t);
       if (guide) { setSpeaking(true); await rc.say(guideUrl(t, lang)); if (showTok.current !== tok) return; setSpeaking(false); }
-      if (x.preAudio && x.rec) {
+      if (x.preAudio && x.tts?.pre) await rc.say(hadithUrl(x.tts.pre));
+      else if (x.preAudio && x.rec) {
         if (x.stopBefore === 0) { if (x.preRec) await rc.play(x.preRec); } // hidden words at the start: recite the verse before instead
         else await rc.play(x.rec, { to: x.stopBefore, hide: true });
       }
@@ -709,7 +818,8 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
     const tok = ++showTok.current;
     // the full verse after answering, then on to the next question
     // only the answer is recited (the verse isn't read again), except Find the mistake
-    if (q?.ans) void rc.play(q.ans.rec, q.ans).then(() => { if (showTok.current === tok) setAfterRead(true); }); else setAfterRead(true);
+    if (q?.tts?.ans) void rc.say(hadithUrl(q.tts.ans)).then(() => { if (showTok.current === tok) setAfterRead(true); });
+    else if (q?.ans) void rc.play(q.ans.rec, q.ans).then(() => { if (showTok.current === tok) setAfterRead(true); }); else setAfterRead(true);
   };
   const finish = () => {
     rc.stop(); setFinished(true);
@@ -805,13 +915,14 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
         {q.kind === "tap" && done && <p className="mt-2 text-center text-sm">{tr("The right word:")} <span dir="rtl" lang="ar" className="font-arabic text-2xl text-[#2f7352]">{q.correctWord}</span></p>}
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
+          {q.tts && (q.preAudio || q.kind === "arrange" || done) && (done ? q.tts.ans : q.tts.pre ?? q.tts.hint) && <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => { unlockAudio(); void rc.say(hadithUrl((done ? q.tts!.ans : q.tts!.pre ?? q.tts!.hint)!)); }}><Volume2 /> {tr(q.kind === "arrange" && !done ? "Listen (hint)" : "Listen")}</Button>}
           {q.rec && (q.preAudio || q.kind === "arrange" || done) && <>
             <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore, hide: true }); }}><Volume2 /> {tr(q.kind === "arrange" && !done ? "Listen (hint)" : "Listen")}</Button>
             <span className="text-xs text-muted-foreground">{rc.who ?? q.rec.reciter.name}</span>
           </>}
         </div>
 
-        {q.kind === "choice" && <div className={cn("mt-3 grid gap-2", q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 3 : o.label.length < 24)) && !q.optRecs && "grid-cols-2")}>{q.options.map((o, k) => {
+        {q.kind === "choice" && <div className={cn("mt-3 grid gap-2", q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length < 24)) && !q.optRecs && "grid-cols-2")}>{q.options.map((o, k) => {
           const listen = q.optRecs?.[k];
           const st = !done ? "bg-background" : k === q.answer ? "bg-[#2f7352] text-white" : picked === k ? "bg-[#c94653] text-white" : "bg-background opacity-50";
           return <div key={`${k}-${o.label}`} className="flex items-center gap-2">
@@ -820,7 +931,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
               <span className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-current text-xs font-bold">{"ABCD"[k]}</span>
               {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-xl leading-[1.9]">{o.label}</span>}
               {o.arabic && o.sub && lang !== "ar" && lang !== "ur" && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-xl leading-[1.9]">{o.label}</span></span>}
-              {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{/^Ayah \d+$/.test(o.label) ? tr("Ayah {n}", { n: o.label.slice(5) }) : tr(o.label)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
+              {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{(lang === "ar" || lang === "ur") && o.ar ? o.ar : /^Ayah \d+$/.test(o.label) ? tr("Ayah {n}", { n: o.label.slice(5) }) : tr(o.label)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
               {done && k === q.answer && <span className="shrink-0 font-bold">✓</span>}
             </button>
             {listen && <button data-plain aria-label="Listen to this verse" onClick={() => { unlockAudio(); void rc.play(listen); }} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground bg-background shadow-[0_3px_0_var(--foreground)]"><Volume2 className="size-5" /></button>}
@@ -843,7 +954,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
         {done && <div className="mt-4 grid gap-3">
           {picked === null && q.kind !== "reveal" && q.kind !== "arrange" && !answered && <p className="text-sm font-bold">⏱ {tr("Time’s up")}</p>}
           {q.kind === "tap" && q.fullArabic && <p dir="rtl" lang="ar" className="border-2 border-foreground bg-[#fdf8ec] p-3 text-right font-arabic text-xl leading-loose text-[#1c1a17]">{q.fullArabic}</p>}
-          <p dir="auto" className="text-center font-mono text-xs text-muted-foreground">{q.ref.replace(/^Surah /, `${tr("Surah")} `)}{q.note && lang === "en" && <span className="mt-1 block font-sans">{q.note}</span>}</p>
+          <p dir="auto" className="text-center font-mono text-xs text-muted-foreground">{/^Hadith \d+$/.test(q.ref) ? tr("Hadith {n}", { n: q.ref.slice(7) }) : q.ref.replace(/^Surah /, `${tr("Surah")} `)}{q.note && lang === "en" && <span className="mt-1 block font-sans">{q.note}</span>}</p>
           <QuizNext label={tr(round + 1 < total ? "Next question" : "See my score")} onClick={goNext} />
         </div>}
       </>}
