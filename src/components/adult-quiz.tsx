@@ -96,11 +96,23 @@ const levelSurahs = (l: string) => surahList.filter((s) => s.n >= (LEVELS.find((
 const tagOf = (s: SurahMeta) => (s.n >= 78 ? "Easy" : s.n >= 58 ? "Medium" : "Hard");
 /** Bigger surahs come up more often (so the whole Qur'an is fair), but every surah can appear. */
 const pickSurah = (r: Rng, list: SurahMeta[]) => { const total = list.reduce((s, x) => s + Math.sqrt(x.ayahs), 0); let v = r() * total; for (const s of list) { v -= Math.sqrt(s.ayahs); if (v <= 0) return s; } return list[list.length - 1]!; };
+/** "Different reciter each question" deals these out evenly, like cards: everyone plays once before anyone repeats. */
+const MIX = ["dosari", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher"];
+let bag: string[] = [];
+function nextMixed(words: boolean): Reciter {
+  for (let round = 0; round < 2; round++) {
+    if (!bag.length) bag = shuffle(Math.random, MIX);
+    const i = bag.findIndex((k) => !words || RECITERS.find((r) => r.key === k)!.words);
+    if (i >= 0) { const k = bag.splice(i, 1)[0]; return RECITERS.find((r) => r.key === k)!; }
+    bag = []; // only reciters without word times are left: start a new round
+  }
+  return RECITERS.find((r) => r.words)!;
+}
 /** `words`: this question hides a word, so it needs a reciter whose recitation can stop just before it. */
 const reciterFor = (c: Ctx, words = false) => {
   const chosen = RECITERS.find((x) => x.key === c.s.reciter);
   if (chosen && (!words || chosen.words)) return chosen;
-  return pick(c.r, RECITERS.filter((x) => x.words));
+  return nextMixed(words);
 };
 const recOf = (c: Ctx, v: Verse, words = false): Rec => ({ reciter: reciterFor(c, words), surah: v.surah.n, ayah: v.n, global: v.global });
 const refOf = (v: Verse) => `Surah ${v.surah.name} · ${v.surah.n}:${v.n}`;
@@ -205,7 +217,7 @@ async function edgeVerse(c: Ctx, end: "first" | "last"): Promise<Q> {
   const opts = shuffle(c.r, [right, ...others]);
   return { kind: "choice", prompt: end === "first" ? `How does Surah ${s.name} begin?` : `How does Surah ${s.name} end?`, pk: end === "first" ? "begin" : "end", ps: s,
     options: opts.map((o) => ({ label: end === "first" ? short(o.text, 9) : shortEnd(o.text), arabic: true })), answer: opts.indexOf(right),
-    optRecs: opts.map((o) => recOf(c, o)), ...(() => { const rec = recOf(c, right); return { rec, ans: { rec } }; })(), secs: 30, ...about(right) };
+    ...(() => { const rec = recOf(c, right); return { rec, ans: { rec }, optRecs: opts.map((o) => ({ ...rec, surah: o.surah.n, ayah: o.n, global: o.global })) }; })(), secs: 30, ...about(right) };
 }
 
 async function makkahMadinah(c: Ctx): Promise<Q> {
