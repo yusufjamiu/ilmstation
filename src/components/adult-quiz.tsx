@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, Loader2, RotateCcw, Trophy, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { QuizFeedback, QuizNext, QuizProgress } from "@/components/quiz-ui";
+import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
 import { quranEdition, useLanguage } from "@/components/language";
 import { usePlaytime, TimeUp, KidGames, useAdminGames } from "@/components/kids";
@@ -464,11 +464,9 @@ function QuranPack({ onBack }: { onBack: () => void }) {
   const [choosingSurah, setChoosingSurah] = useState(false);
   const [surah, setSurah] = useState<number | undefined>();
   const [level, setLevel] = useState(() => { try { return localStorage.getItem("iq_qlevel") ?? "easy"; } catch { return "easy"; } });
-  const [reciter, setReciter] = useState(() => { try { return localStorage.getItem("iq_qreciter") ?? "mixed"; } catch { return "mixed"; } });
-  useEffect(() => { try { localStorage.setItem("iq_qreciter", reciter); } catch { /* ignore */ } }, [reciter]);
+  const reciter = "mixed"; // the app mixes the reciters evenly
   useEffect(() => { try { localStorage.setItem("iq_qlevel", level); } catch { /* ignore */ } }, [level]);
-  const [guide, setGuide] = useState(() => { try { return localStorage.getItem("iq_qguide") !== "0"; } catch { return true; } });
-  useEffect(() => { try { localStorage.setItem("iq_qguide", guide ? "1" : "0"); } catch { /* ignore */ } }, [guide]);
+  const guide = true; // questions are always read aloud in the user's language
   const today = utcDay();
   const played = (() => { try { return localStorage.getItem(`iq_qdaily_${today}`); } catch { return null; } })();
   const lv = LEVELS.find(([id]) => id === level) ?? LEVELS[0]!;
@@ -501,16 +499,8 @@ function QuranPack({ onBack }: { onBack: () => void }) {
     </div>
 
     <div className="mt-5 grid gap-3 border-2 border-foreground bg-background p-4">
-      <div><p className="text-xs font-bold uppercase">Questions from</p><p className="text-xs text-muted-foreground">Which part of the Qur’an the verses come from. Start small, then go bigger.</p>
+      <div><p className="text-xs font-bold uppercase">Questions from</p>
         <div className="mt-2 flex flex-wrap gap-2">{LEVELS.map(([id, label]) => <Button key={id} size="sm" variant={level === id ? "default" : "outline"} onClick={() => setLevel(id)}>{label}</Button>)}</div></div>
-      <label className="text-xs font-bold uppercase">Reciter
-        <select value={reciter} onChange={(e) => setReciter(e.target.value)} className="mt-2 block h-10 w-full border-2 border-foreground bg-background px-2 text-sm font-normal normal-case">
-          <option value="mixed">Different reciter each question</option>{RECITERS.map((r) => <option key={r.key} value={r.key}>{r.name}{r.words ? "" : " (no word highlight)"}</option>)}
-        </select></label>
-      <label className="flex items-center justify-between gap-3 text-sm font-semibold">
-        <span>🔊 Voice guide <span className="block text-xs font-normal text-muted-foreground">Reads each question aloud in your language before the reciter.</span></span>
-        <input type="checkbox" className="size-5 accent-[#e6b84a]" checked={guide} onChange={(e) => setGuide(e.target.checked)} />
-      </label>
     </div>
 
     {QURAN_GROUPS.map(([group, modes]) => <section key={group} className="mt-6">
@@ -737,10 +727,8 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
         {done && <div className="mt-4 grid gap-3">
           {picked === null && q.kind !== "reveal" && q.kind !== "arrange" && !answered && <p className="text-sm font-bold">⏱ Time’s up</p>}
-          <QuizFeedback ok={!!answered} source={q.ref} text={<>
-            {q.kind === "tap" && q.fullArabic && <span dir="rtl" lang="ar" className="block text-right font-arabic text-xl leading-loose">{q.fullArabic}</span>}
-            {q.note && <span className="mt-1 block text-xs opacity-70">{q.note}</span>}
-          </>} />
+          {q.kind === "tap" && q.fullArabic && <p dir="rtl" lang="ar" className="border-2 border-foreground bg-[#fdf8ec] p-3 text-right font-arabic text-xl leading-loose text-[#1c1a17]">{q.fullArabic}</p>}
+          <p className="text-center font-mono text-xs text-muted-foreground">{q.ref}{q.note && <span className="mt-1 block font-sans">{q.note}</span>}</p>
           <QuizNext label={round + 1 < total ? "Next question" : "See my score"} onClick={goNext} />
           <p className="text-center text-xs text-muted-foreground">{hold ? "Tap Next when you’re ready." : rc.playing ? "Listening to the verse…" : afterRead ? <>Moving on… <button data-plain className="font-bold underline" onClick={() => setHold(true)}>Stay here</button></> : null}</p>
         </div>}
