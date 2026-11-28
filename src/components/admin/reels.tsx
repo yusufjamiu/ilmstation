@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
 import { REEL_GAMES, REEL_LEVELS, reelPrompt, reelQuestions, trIn, type ReelQ } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { Field, inputCls, Page, Panel } from "./ui";
 
-/* Reel maker: plays 4 Qur'an quiz questions on a 1080×1920 canvas (reciter with words lighting up,
-   countdown with ticks, answer reveal, score call-out) and records it as a video to post on @ilmstation_hq. */
+/* Reel maker: 4 Qur'an quiz questions as a 1080×1920 MP4 (reciter with words lighting up, countdown with
+   ticks, answer reveal, score call-out) to post on @ilmstation_hq.
+   The video is built frame by frame and the sound is placed at exact times (WebCodecs + mp4-muxer), so
+   picture and sound always stay together — recording the screen live let them drift apart. */
 
 const W = 1080, H = 1920, PAD = 72;
 const SECS = 5;
@@ -16,11 +19,13 @@ const C = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", gr
 const RTL = new Set(["ar", "ur"]);
 
 type Prepared = { q: ReelQ; reciter: string; words: number[][]; verse: AudioBuffer; guide?: AudioBuffer; preEnd?: number; ansFrom?: number };
-type View = { scene: "intro" | "q" | "outro"; i: number; phase: "listen" | "count" | "reveal"; left: number; active: number; startAt: number; from: number; words: number[][] };
+type View = { scene: "intro" | "q" | "outro"; i: number; phase: "listen" | "count" | "reveal"; left: number; active: number };
+/** One stretch of the reel: what is on screen, and the sound that plays (all times in seconds). */
+type Ev = { start: number; end: number; view: Omit<View, "active">; audio?: { buf: AudioBuffer; from: number }; words?: number[][]; tick?: boolean };
+const FPS = 30, RATE = 48000;
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const proxied = (u: string) => `/api/audio?u=${encodeURIComponent(u)}`;
-async function loadBuf(ac: AudioContext, url: string) {
+async function loadBuf(ac: BaseAudioContext, url: string) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`audio ${r.status}`);
   return ac.decodeAudioData(await r.arrayBuffer());
@@ -143,6 +148,48 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   });
 }
 
+/** The reel's timeline: intro, then for each question listen → countdown → answer, then the outro. */
+function timeline(list: Prepared[]): Ev[] {
+  const ev: Ev[] = []; let t = 0;
+  const add = (dur: number, view: Ev["view"], extra: Partial<Ev> = {}) => { ev.push({ start: t, end: t + dur, view, ...extra }); t += dur; };
+  add(2.5, { scene: "intro", i: 0, phase: "listen", left: SECS });
+  list.forEach((p, i) => {
+    const v = (phase: View["phase"], left = SECS) => ({ scene: "q" as const, i, phase, left });
+    add(0.4, v("listen"));
+    if (p.guide) add(p.guide.duration, v("listen"), { audio: { buf: p.guide, from: 0 } });
+    if (p.preEnd === undefined) add(p.verse.duration, v("listen"), { audio: { buf: p.verse, from: 0 }, words: p.words });
+    else if (p.preEnd > 0) add(p.preEnd / 1000, v("listen"), { audio: { buf: p.verse, from: 0 }, words: p.words });
+    for (let s = SECS; s >= 1; s--) add(1, v("count", s), { tick: true });
+    if (p.ansFrom !== undefined) add(Math.max(0.3, p.verse.duration - p.ansFrom / 1000), v("reveal"), { audio: { buf: p.verse, from: p.ansFrom / 1000 }, words: p.words });
+    else add(1.5, v("reveal"));
+    add(0.9, v("reveal"));
+  });
+  add(4, { scene: "outro", i: 0, phase: "listen", left: SECS });
+  return ev;
+}
+/** What is on screen at time t (with the word being recited). */
+function viewAt(ev: Ev[], t: number): View {
+  const e = ev.find((x) => t >= x.start && t < x.end) ?? ev[ev.length - 1]!;
+  let active = -1;
+  if (e.words && e.audio) { const ms = (t - e.start + e.audio.from) * 1000; for (const w of e.words) if (ms >= w[1]!) active = w[0]! - 1; }
+  return { ...e.view, active };
+}
+/** All the sound, placed at exact times, mixed into one track. */
+async function mixAudio(ev: Ev[]) {
+  const total = ev[ev.length - 1]!.end;
+  const oac = new OfflineAudioContext(2, Math.ceil(total * RATE), RATE);
+  for (const e of ev) {
+    if (e.audio) { const src = oac.createBufferSource(); src.buffer = e.audio.buf; src.connect(oac.destination); src.start(e.start, e.audio.from, e.end - e.start); }
+    if (e.tick) {
+      const last = e.view.left <= 3, o = oac.createOscillator(), g = oac.createGain();
+      o.type = "square"; o.frequency.value = last ? 1320 : 880;
+      g.gain.setValueAtTime(last ? 0.12 : 0.06, e.start); g.gain.exponentialRampToValueAtTime(0.0001, e.start + 0.06);
+      o.connect(g); g.connect(oac.destination); o.start(e.start); o.stop(e.start + 0.07);
+    }
+  }
+  return oac.startRendering();
+}
+
 export function ReelsSection() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState("mixed");
@@ -150,33 +197,19 @@ export function ReelsSection() {
   const [lang, setLang] = useState("en");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [video, setVideo] = useState<{ url: string; ext: string } | null>(null);
-  const viewRef = useRef<View>({ scene: "intro", i: 0, phase: "listen", left: SECS, active: -1, startAt: 0, from: 0, words: [] });
-  const listRef = useRef<Prepared[]>([]);
-  const acRef = useRef<AudioContext | null>(null);
-
-  // drawing loop
-  useEffect(() => {
-    let raf = 0;
-    const loop = () => {
-      const ctx = canvasRef.current?.getContext("2d"); const v = viewRef.current; const ac = acRef.current;
-      if (ctx && listRef.current.length) {
-        if (ac && v.words.length && v.startAt) { const ms = (ac.currentTime - v.startAt) * 1000 + v.from; let w = -1; for (const s of v.words) if (ms >= s[1]!) w = s[0]! - 1; v.active = w; }
-        draw(ctx, v, listRef.current, lang, game, level);
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [lang, game, level]);
+  const [video, setVideo] = useState<string | null>(null);
 
   async function make() {
     setBusy(true); setVideo(null);
     try {
+      if (typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined") throw new Error("This browser can’t make videos. Use Chrome on a computer.");
+      const vcfg: VideoEncoderConfig = { codec: "avc1.640032", width: W, height: H, bitrate: 6_000_000, framerate: FPS };
+      if (!(await VideoEncoder.isConfigSupported(vcfg)).supported) throw new Error("This browser can’t make MP4 video. Use Chrome on a computer.");
+      const aac = (await AudioEncoder.isConfigSupported({ codec: "mp4a.40.2", numberOfChannels: 2, sampleRate: RATE, bitrate: 128000 })).supported;
+
       setStatus("Making questions…");
       await Promise.all(["130px 'Instrument Serif'", "72px Amiri", "600 40px 'Work Sans'", "800 40px 'Work Sans'"].map((f) => document.fonts.load(f)));
-      const ac = new AudioContext(); acRef.current = ac; await ac.resume();
-      const dest = ac.createMediaStreamDestination();
+      const dec = new OfflineAudioContext(2, RATE, RATE); // only for reading the audio files
       const qs = await reelQuestions(game, level, 4);
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
@@ -186,83 +219,71 @@ export function ReelsSection() {
         for (const [id, name] of [...RECITERS.slice(k % RECITERS.length), ...RECITERS.slice(0, k % RECITERS.length)]) {
           const t = await wordTimings(id, rec.surah, rec.ayah).catch(() => null);
           if (!t?.segs.length) continue;
-          const segs = t.segs.map((s) => [s.word, s.start, s.end]);
+          const segs = t.segs.map((x) => [x.word, x.start, x.end]);
           const stop = q.stopBefore;
           let preEnd: number | undefined, ansFrom: number | undefined;
           if (stop !== undefined && stop > 0) {
-            const prevEnd = segs.find((s) => s[0] === stop)?.[2], nextStart = segs.find((s) => s[0] === stop + 1)?.[1];
+            const prevEnd = segs.find((x) => x[0] === stop)?.[2], nextStart = segs.find((x) => x[0] === stop + 1)?.[1];
             const cut = Math.min(prevEnd ?? Infinity, nextStart ?? Infinity);
             if (!Number.isFinite(cut)) continue;
-            preEnd = cut - 350; ansFrom = nextStart ?? cut;
+            preEnd = cut - 350; ansFrom = nextStart ?? cut; // stop before the hidden word; the answer starts at it
           }
           if (stop === 0) { ansFrom = 0; preEnd = 0; }
-          const verse = await loadBuf(ac, proxied(t.url)).catch(() => null);
+          const verse = await loadBuf(dec, proxied(t.url)).catch(() => null);
           if (!verse) continue;
           prepared = { q, reciter: name, words: segs, verse, preEnd, ansFrom };
           break;
         }
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
-        const prompt = reelPrompt(q, lang);
-        prepared.guide = await loadBuf(ac, `/api/tts?text=${encodeURIComponent(prompt)}&lang=${lang}&who=adult`).catch(() => undefined);
+        prepared.guide = await loadBuf(dec, `/api/tts?text=${encodeURIComponent(reelPrompt(q, lang))}&lang=${lang}&who=adult`).catch(() => undefined);
         list.push(prepared);
       }
-      listRef.current = list;
 
-      // record the canvas + the mixed sound
-      const canvas = canvasRef.current!;
-      const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-      const mime = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
-      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-      const stopped = new Promise<void>((r) => { recorder.onstop = () => r(); });
+      const ev = timeline(list);
+      const total = ev[ev.length - 1]!.end;
+      setStatus("Mixing the sound…");
+      const sound = await mixAudio(ev);
 
-      const play = (buf: AudioBuffer, from = 0, to?: number, words: number[][] = []) => new Promise<void>((resolve) => {
-        const src = ac.createBufferSource(); src.buffer = buf; src.connect(dest); src.connect(ac.destination);
-        const dur = to !== undefined ? Math.max(0.05, (to - from) / 1000) : undefined;
-        viewRef.current.startAt = ac.currentTime; viewRef.current.from = from; viewRef.current.words = words;
-        src.onended = () => { viewRef.current.words = []; viewRef.current.active = -1; resolve(); };
-        src.start(0, from / 1000, dur);
-      });
-      const tick = (last: boolean) => {
-        const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
-        o.type = "square"; o.frequency.value = last ? 1320 : 880;
-        g.gain.setValueAtTime(last ? 0.12 : 0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-        o.connect(g); g.connect(dest); g.connect(ac.destination); o.start(t); o.stop(t + 0.07);
-      };
+      const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W, height: H, frameRate: FPS },
+        audio: { codec: aac ? "aac" : "opus", numberOfChannels: 2, sampleRate: RATE }, fastStart: "in-memory" });
+      let failed: unknown = null;
+      const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { failed = e; } });
+      venc.configure(vcfg);
+      const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => { failed = e; } });
+      aenc.configure({ codec: aac ? "mp4a.40.2" : "opus", numberOfChannels: 2, sampleRate: RATE, bitrate: 128000 });
 
-      setStatus("Recording… keep this tab open and in front.");
-      const v = viewRef.current;
-      Object.assign(v, { scene: "intro", i: 0, phase: "listen", left: SECS, active: -1, words: [] });
-      recorder.start(500);
-      await sleep(2500);
-      for (const [i, p] of list.entries()) {
-        Object.assign(v, { scene: "q", i, phase: "listen", left: SECS, active: -1, words: [] });
-        await sleep(400);
-        if (p.guide) await play(p.guide);
-        if (p.preEnd === undefined) await play(p.verse, 0, undefined, p.words);
-        else if (p.preEnd > 0) await play(p.verse, 0, p.preEnd, p.words);
-        v.phase = "count";
-        for (let s = SECS; s >= 1; s--) { v.left = s; tick(s <= 3); await sleep(1000); }
-        v.phase = "reveal";
-        if (p.ansFrom !== undefined) await play(p.verse, p.ansFrom, undefined, p.words); else await sleep(1500);
-        await sleep(900);
+      // sound
+      const L = sound.getChannelData(0), R = sound.getChannelData(1), N = sound.length, STEP = 1024;
+      for (let i = 0; i < N; i += STEP) {
+        const n = Math.min(STEP, N - i); const data = new Float32Array(n * 2);
+        data.set(L.subarray(i, i + n), 0); data.set(R.subarray(i, i + n), n);
+        const ad = new AudioData({ format: "f32-planar", sampleRate: RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i / RATE) * 1e6), data });
+        aenc.encode(ad); ad.close();
       }
-      Object.assign(v, { scene: "outro", words: [] });
-      await sleep(4000);
-      recorder.stop(); await stopped;
-      const type = recorder.mimeType || "video/webm";
-      setVideo({ url: URL.createObjectURL(new Blob(chunks, { type })), ext: type.includes("mp4") ? "mp4" : "webm" });
-      setStatus("Done. Download the video below.");
-      void ac.close(); acRef.current = null;
+      // picture, one frame at a time
+      const canvas = canvasRef.current!; const ctx = canvas.getContext("2d")!;
+      const frames = Math.ceil(total * FPS);
+      for (let f = 0; f < frames; f++) {
+        if (failed) throw failed;
+        draw(ctx, viewAt(ev, f / FPS), list, lang, game, level);
+        const vf = new VideoFrame(canvas, { timestamp: Math.round((f / FPS) * 1e6), duration: Math.round(1e6 / FPS) });
+        venc.encode(vf, { keyFrame: f % (FPS * 2) === 0 }); vf.close();
+        if (venc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 0));
+        if (f % 30 === 0) { setStatus(`Making the video… ${Math.round((f / frames) * 100)}%`); await new Promise((r) => setTimeout(r, 0)); }
+      }
+      await venc.flush(); await aenc.flush();
+      if (failed) throw failed;
+      muxer.finalize();
+      setVideo(URL.createObjectURL(new Blob([muxer.target.buffer], { type: "video/mp4" })));
+      setStatus(aac ? "Done. Watch it below, then download." : "Done (this browser used a different sound format; if an app refuses it, make it in Chrome on a computer).");
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Something went wrong.");
     } finally { setBusy(false); }
   }
 
   return <Page eyebrow="Social" title="Reels">
-    <Panel title="Make a Qur’an quiz reel" tag="1080×1920">
-      <p className="text-sm text-muted-foreground">4 questions with a reciter, countdown and answers, ending with “What’s your score? Comment below”. It plays in real time (about a minute) while it records, so keep this tab open and in front. Use Chrome on a computer for an MP4 file.</p>
+    <Panel title="Make a Qur’an quiz reel" tag="1080×1920 MP4">
+      <p className="text-sm text-muted-foreground">4 questions with a reciter, countdown and answers, ending with “What’s your score? Comment below”. The video is built frame by frame, so the sound always matches the picture. Use Chrome on a computer.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <Field label="Game"><select className={inputCls} value={game} onChange={(e) => setGame(e.target.value)} disabled={busy}>{REEL_GAMES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
         <Field label="Verses from"><select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>{REEL_LEVELS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
@@ -271,9 +292,12 @@ export function ReelsSection() {
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
         {status && <span className="text-sm">{status}</span>}
-        {video && <a className="border-2 border-foreground bg-primary px-4 py-2 text-sm font-bold" href={video.url} download={`ilmstation-quran-quiz-${Date.now()}.${video.ext}`}>⬇ Download video</a>}
+        {video && <a className="border-2 border-foreground bg-primary px-4 py-2 text-sm font-bold" href={video} download={`ilmstation-quran-quiz-${Date.now()}.mp4`}>⬇ Download video</a>}
       </div>
-      <canvas ref={canvasRef} width={W} height={H} className="mt-4 w-full max-w-[360px] border-2 border-foreground bg-[#f7f2e7]" />
+      <div className="mt-4 flex flex-wrap gap-4">
+        <canvas ref={canvasRef} width={W} height={H} className={video ? "hidden" : "w-full max-w-[360px] border-2 border-foreground bg-[#f7f2e7]"} />
+        {video && <video src={video} controls playsInline className="w-full max-w-[360px] border-2 border-foreground" />}
+      </div>
     </Panel>
   </Page>;
 }
