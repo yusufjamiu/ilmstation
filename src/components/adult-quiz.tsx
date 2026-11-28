@@ -340,6 +340,7 @@ function useRecital() {
   const [active, setActive] = useState(-1);
   const [playing, setPlaying] = useState(false);
   const [who, setWho] = useState<string | null>(null); // the backup reciter, when one was used
+  const [now, setNow] = useState("");                    // "surah:ayah" being recited, so only that verse lights up
   const cur = useRef<{ t?: number; tok: number; done?: () => void }>({ tok: 0 });
   const stop = useCallback(() => {
     const c = cur.current; c.tok++; player().pause(); if (c.t) clearInterval(c.t);
@@ -384,7 +385,7 @@ function useRecital() {
         }
       }
       if (cur.current.tok !== tok) return;
-      setWho(backup);
+      setWho(backup); setNow(`${rec.surah}:${rec.ayah}`);
       if (!tr || !span) { end(); return; }
       const [startAt, endAt] = span;
       const words = tr.words;
@@ -408,7 +409,7 @@ function useRecital() {
     })().catch(end);
   }), [stop]);
   useEffect(() => stop, [stop]);
-  return { active, playing, who, play, stop, say };
+  return { active, playing, who, now, play, stop, say };
 }
 
 /* ---------------- the question in the user's language ----------------
@@ -755,6 +756,8 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   const blankLen = q && q.kind === "choice" ? q.blankLen ?? 1 : 1;
   const blankShow = q && done ? (q.kind === "reveal" || q.kind === "choice" ? q.blankWord : undefined) : q?.kind === "reveal" && revealed ? q.blankWord : undefined;
   const chip = q ? LEVEL_CHIP[q.tag] ?? LEVEL_CHIP.Medium! : null;
+  const mainPlaying = !!q?.rec && rc.playing && rc.now === `${q.rec.surah}:${q.rec.ayah}`;
+  const ctxPlaying = !!q?.preRec && rc.playing && rc.now === `${q.preRec.surah}:${q.preRec.ayah}`;
   const secs = Math.ceil(left / 1000);
 
   return <div className="iq-rise mx-auto grid max-w-3xl gap-2 pb-28 md:pb-0">
@@ -781,7 +784,10 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
         <h2 dir="auto" className="mt-2 font-serif text-2xl leading-tight sm:text-3xl">{shown || q.prompt}{speaking && <Volume2 className="ms-2 inline size-6 animate-pulse" />}</h2>
 
         {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className="mt-3 flex flex-wrap justify-center gap-x-2 border-2 border-foreground bg-[#fdf8ec] px-3 py-2 font-arabic text-[26px] leading-[1.9] text-[#1c1a17] sm:text-4xl">
-          {q.context && <span className="w-full text-center text-lg leading-[1.8] opacity-50">{q.context.join(" ")} ۝</span>}
+          {q.context && <span className="w-full text-center text-lg leading-[1.8]">{q.context.map((w, i) => {
+            const lit = ctxPlaying && i === rc.active;
+            return <span key={i} className={cn("px-0.5", ctxPlaying ? (i > rc.active ? "opacity-35" : "") : "opacity-50")} style={lit ? { background: `${GOLD}aa` } : undefined}>{w} </span>;
+          })}</span>}
           {(q.vFrom ?? 0) > 0 && <span className="opacity-50">…</span>}
           {q.verse.slice(q.vFrom ?? 0, q.vTo ?? q.verse.length).map((w, j) => {
             const i = j + (q.vFrom ?? 0);
@@ -791,8 +797,8 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
               const st = !done ? "hover:bg-primary/50" : i === q.answer ? "bg-[#fdecef] text-[#c94653] line-through" : "";
               return <button key={i} data-plain disabled={done} onClick={() => { unlockAudio(); setPicked(i); mark(i === q.answer); }} className={cn("px-1 transition", st)}>{w}</button>;
             }
-            const lit = rc.playing && i === rc.active;
-            return <span key={i} className={cn("px-0.5 transition-colors duration-150", rc.playing && i > rc.active && "opacity-45")} style={lit ? { background: `${GOLD}aa` } : undefined}>{w}</span>;
+            const lit = mainPlaying && i === rc.active;
+            return <span key={i} className={cn("px-0.5 transition-colors duration-150", mainPlaying && i > rc.active && "opacity-45")} style={lit ? { background: `${GOLD}aa` } : undefined}>{w}</span>;
           })}
           {(q.vTo ?? q.verse.length) < q.verse.length && <span className="opacity-50">…</span>}
         </div>}
