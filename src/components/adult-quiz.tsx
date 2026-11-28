@@ -840,7 +840,6 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
           {q.kind === "tap" && q.fullArabic && <p dir="rtl" lang="ar" className="border-2 border-foreground bg-[#fdf8ec] p-3 text-right font-arabic text-xl leading-loose text-[#1c1a17]">{q.fullArabic}</p>}
           <p dir="auto" className="text-center font-mono text-xs text-muted-foreground">{q.ref.replace(/^Surah /, `${tr("Surah")} `)}{q.note && lang === "en" && <span className="mt-1 block font-sans">{q.note}</span>}</p>
           <QuizNext label={tr(round + 1 < total ? "Next question" : "See my score")} onClick={goNext} />
-          <p className="text-center text-xs text-muted-foreground">{hold ? tr("Tap Next when you’re ready.") : rc.playing ? tr("Listening to the verse…") : afterRead ? <>{tr("Moving on…")} <button data-plain className="font-bold underline" onClick={() => setHold(true)}>{tr("Stay here")}</button></> : null}</p>
         </div>}
       </>}
     </section>
