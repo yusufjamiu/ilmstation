@@ -669,6 +669,9 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   const [sent, setSent] = useState<"idle" | "ok" | "already" | "fail">("idle");
   const rc = useRecital();
   const pt = usePlaytime(!finished);
+  const cardRef = useRef<HTMLElement>(null);
+  // each new question: bring the whole card into view (no scrolling up on phones)
+  useEffect(() => { const el = cardRef.current; if (!el || !q) return; const top = el.getBoundingClientRect().top; if (top < 0 || top > window.innerHeight * 0.25) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, [q]);
 
   const show = (x: Q) => {
     setQ(x); setLeft(timeFor(x) * 1000); setShown(x.prompt);
@@ -754,31 +757,31 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   const chip = q ? LEVEL_CHIP[q.tag] ?? LEVEL_CHIP.Medium! : null;
   const secs = Math.ceil(left / 1000);
 
-  return <div className="iq-rise mx-auto grid max-w-3xl gap-3 pb-28 md:pb-0">
+  return <div className="iq-rise mx-auto grid max-w-3xl gap-2 pb-28 md:pb-0">
     <div className="flex items-center justify-between gap-3">
-      <Button variant="outline" onClick={() => { showTok.current++; rc.stop(); onExit(); }}>← {tr("Games")}</Button>
-      <span className="flex items-center gap-2 text-sm font-bold">{pt.left >= 0 && <span className="border-2 border-foreground px-2 py-1">⏱ {Math.ceil(pt.left / 60)} min</span>}<span className="border-2 border-foreground bg-primary px-3 py-1">✓ {score}</span></span>
+      <Button size="sm" variant="outline" onClick={() => { showTok.current++; rc.stop(); onExit(); }}>← {tr("Games")}</Button>
+      <span className="flex items-center gap-2 text-sm font-bold">{pt.left >= 0 && <span className="border-2 border-foreground px-2 py-0.5">⏱ {Math.ceil(pt.left / 60)} min</span>}<span className="border-2 border-foreground bg-primary px-3 py-0.5">✓ {score}</span></span>
     </div>
 
-    <section className="border-2 border-foreground bg-background p-5 shadow-brutal">
-      <div className="-mx-5 -mt-5 mb-4 h-1.5" style={{ background: GOLD }} />
+    <section ref={cardRef} className="scroll-mt-20 border-2 border-foreground bg-background p-4 shadow-brutal">
+      <div className="-mx-4 -mt-4 mb-3 h-1.5" style={{ background: GOLD }} />
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold uppercase text-muted-foreground">{tr("Question {n} of {t}", { n: round + 1, t: total })}</p>
           <div className="mt-2"><QuizProgress value={(round + (done ? 1 : 0)) / total * 100} /></div>
         </div>
         {q && chip && <span className={cn("shrink-0 border-2 border-foreground px-2 py-1 text-xs font-bold", chip[1])}>{chip[0]} {tr(q.tag)}</span>}
-        {q && <span aria-label="Seconds left" className={cn("grid size-12 shrink-0 place-items-center border-2 border-foreground text-xl font-extrabold tabular-nums shadow-brutal-sm", !waiting || !ready ? "bg-muted text-muted-foreground" : secs <= 5 ? "animate-pulse bg-[#c94653] text-white" : "bg-background")}>{secs}</span>}
+        {q && <span aria-label="Seconds left" className={cn("grid size-10 shrink-0 place-items-center border-2 border-foreground text-lg font-extrabold tabular-nums shadow-brutal-sm", !waiting || !ready ? "bg-muted text-muted-foreground" : secs <= 5 ? "animate-pulse bg-[#c94653] text-white" : "bg-background")}>{secs}</span>}
       </div>
 
       {err && <div className="py-10 text-center"><p>{tr("Couldn’t load the question. Check your internet.")}</p><Button className="mt-3" onClick={() => (session.current ? loadNext(true) : begin())}>{tr("Try again")}</Button></div>}
       {!q && !err && <div className="grid place-items-center py-16"><Loader2 className="size-8 animate-spin" /></div>}
 
       {q && <>
-        <h2 dir="auto" className="mt-4 font-serif text-3xl leading-tight sm:text-4xl">{shown || q.prompt}{speaking && <Volume2 className="ms-2 inline size-6 animate-pulse" />}</h2>
+        <h2 dir="auto" className="mt-2 font-serif text-2xl leading-tight sm:text-3xl">{shown || q.prompt}{speaking && <Volume2 className="ms-2 inline size-6 animate-pulse" />}</h2>
 
-        {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className="mt-4 flex flex-wrap justify-center gap-x-2 gap-y-1 border-2 border-foreground bg-[#fdf8ec] px-4 py-5 font-arabic text-3xl leading-[2.1] text-[#1c1a17] sm:text-4xl">
-          {q.context && <span className="w-full text-center text-2xl opacity-50">{q.context.join(" ")} ۝</span>}
+        {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className="mt-3 flex flex-wrap justify-center gap-x-2 border-2 border-foreground bg-[#fdf8ec] px-3 py-2 font-arabic text-[26px] leading-[1.9] text-[#1c1a17] sm:text-4xl">
+          {q.context && <span className="w-full text-center text-lg leading-[1.8] opacity-50">{q.context.join(" ")} ۝</span>}
           {(q.vFrom ?? 0) > 0 && <span className="opacity-50">…</span>}
           {q.verse.slice(q.vFrom ?? 0, q.vTo ?? q.verse.length).map((w, j) => {
             const i = j + (q.vFrom ?? 0);
@@ -796,22 +799,22 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
         {q.kind === "tap" && !done && <p className="mt-2 text-center text-xs text-muted-foreground">{tr("The reciter reads it after you answer, so the mistake isn’t given away.")}</p>}
         {q.kind === "tap" && done && <p className="mt-2 text-center text-sm">{tr("The right word:")} <span dir="rtl" lang="ar" className="font-arabic text-2xl text-[#2f7352]">{q.correctWord}</span></p>}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           {q.rec && (q.preAudio || q.kind === "arrange" || done) && <>
-            <Button size="sm" variant="outline" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore, hide: true }); }}><Volume2 /> {tr(q.kind === "arrange" && !done ? "Listen (hint)" : "Listen")}</Button>
+            <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore, hide: true }); }}><Volume2 /> {tr(q.kind === "arrange" && !done ? "Listen (hint)" : "Listen")}</Button>
             <span className="text-xs text-muted-foreground">{rc.who ?? q.rec.reciter.name}</span>
           </>}
         </div>
 
-        {q.kind === "choice" && <div className={cn("mt-4 grid gap-3", !q.options[0]?.arabic && q.options.every((o) => o.label.length < 30) && "sm:grid-cols-2")}>{q.options.map((o, k) => {
+        {q.kind === "choice" && <div className={cn("mt-3 grid gap-2", q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 3 : o.label.length < 24)) && !q.optRecs && "grid-cols-2")}>{q.options.map((o, k) => {
           const listen = q.optRecs?.[k];
           const st = !done ? "bg-background" : k === q.answer ? "bg-[#2f7352] text-white" : picked === k ? "bg-[#c94653] text-white" : "bg-background opacity-50";
           return <div key={`${k}-${o.label}`} className="flex items-center gap-2">
             <button data-plain disabled={done} onClick={() => { unlockAudio(); setPicked(k); mark(k === q.answer); }}
-              className={cn("flex min-w-0 flex-1 items-center gap-3 rounded-2xl border-2 border-foreground px-3 py-2.5 text-start shadow-[0_3px_0_var(--foreground)] transition active:translate-y-0.5", st)}>
-              <span className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-current text-sm font-bold">{"ABCD"[k]}</span>
-              {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-2xl leading-loose">{o.label}</span>}
-              {o.arabic && o.sub && lang !== "ar" && lang !== "ur" && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-2xl leading-loose">{o.label}</span></span>}
+              className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-2xl border-2 border-foreground px-2.5 py-1.5 text-start shadow-[0_3px_0_var(--foreground)] transition active:translate-y-0.5", st)}>
+              <span className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-current text-xs font-bold">{"ABCD"[k]}</span>
+              {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-xl leading-[1.9]">{o.label}</span>}
+              {o.arabic && o.sub && lang !== "ar" && lang !== "ur" && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-xl leading-[1.9]">{o.label}</span></span>}
               {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{/^Ayah \d+$/.test(o.label) ? tr("Ayah {n}", { n: o.label.slice(5) }) : tr(o.label)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
               {done && k === q.answer && <span className="shrink-0 font-bold">✓</span>}
             </button>
