@@ -1,0 +1,279 @@
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { REEL_GAMES, REEL_LEVELS, reelPrompt, reelQuestions, trIn, type ReelQ } from "@/components/adult-quiz";
+import { wordTimings } from "@/lib/word-timing";
+import { Field, inputCls, Page, Panel } from "./ui";
+
+/* Reel maker: plays 4 Qur'an quiz questions on a 1080×1920 canvas (reciter with words lighting up,
+   countdown with ticks, answer reveal, score call-out) and records it as a video to post on @ilmstation_hq. */
+
+const W = 1080, H = 1920, PAD = 72;
+const SECS = 5;
+const LANGS: [string, string][] = [["en", "English"], ["ar", "العربية"], ["fr", "Français"], ["ur", "اردو"], ["ha", "Hausa"], ["yo", "Yorùbá"], ["ig", "Igbo"], ["id", "Indonesia"], ["tl", "Filipino"], ["bn", "বাংলা"], ["ms", "Melayu"]];
+// reciters with one-verse files and word times (Quran.com), so the words light up and a hidden word is never heard
+const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.husary", "Mahmoud Al-Husary"], ["ar.minshawi", "Al-Minshawi"], ["ar.abdulbasitmurattal", "Abdul Basit"], ["ar.abdurrahmaansudais", "Abdur-Rahman As-Sudais"]];
+const C = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17" };
+const RTL = new Set(["ar", "ur"]);
+
+type Prepared = { q: ReelQ; reciter: string; words: number[][]; verse: AudioBuffer; guide?: AudioBuffer; preEnd?: number; ansFrom?: number };
+type View = { scene: "intro" | "q" | "outro"; i: number; phase: "listen" | "count" | "reveal"; left: number; active: number; startAt: number; from: number; words: number[][] };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const proxied = (u: string) => `/api/audio?u=${encodeURIComponent(u)}`;
+async function loadBuf(ac: AudioContext, url: string) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`audio ${r.status}`);
+  return ac.decodeAudioData(await r.arrayBuffer());
+}
+
+/* ---------- drawing helpers ---------- */
+function wrap(ctx: CanvasRenderingContext2D, text: string, max: number) {
+  const out: string[] = []; let line = "";
+  for (const w of text.split(" ")) { const t = line ? `${line} ${w}` : w; if (ctx.measureText(t).width > max && line) { out.push(line); line = w; } else line = t; }
+  if (line) out.push(line);
+  return out;
+}
+function box(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, r = 28) {
+  ctx.fillStyle = C.ink; ctx.beginPath(); ctx.roundRect(x + 8, y + 10, w, h, r); ctx.fill(); // shadow
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = C.line; ctx.stroke();
+}
+function brand(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle = C.ink; ctx.fillRect(PAD, 70, 96, 96);
+  ctx.fillStyle = C.cream; ctx.font = "64px 'Instrument Serif'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("I", PAD + 48, 116);
+  ctx.fillStyle = C.gold; ctx.fillRect(PAD + 30, 146, 36, 6);
+  ctx.textAlign = "left"; ctx.fillStyle = C.ink; ctx.font = "60px 'Instrument Serif'"; ctx.fillText("IlmStation", PAD + 120, 106);
+  ctx.font = "600 26px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.fillText("SEEK · LEARN · GROW", PAD + 122, 148);
+  ctx.textAlign = "right"; ctx.font = "600 34px 'Work Sans'"; ctx.fillStyle = C.ink; ctx.fillText("@ilmstation_hq", W - PAD, 116);
+}
+/** The verse, right to left, wrapped, with the hidden words as a gold gap and the word being recited highlighted. */
+function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, revealed: boolean) {
+  const all = q.verse ?? [];
+  const from = q.vFrom ?? 0, to = q.vTo ?? all.length;
+  const blank = q.blank, len = q.blankLen ?? 1;
+  ctx.font = "72px Amiri"; ctx.direction = "rtl"; ctx.textBaseline = "middle";
+  type Tok = { i: number; text: string; w: number; gap: boolean };
+  const toks: Tok[] = [];
+  if (from > 0) toks.push({ i: -1, text: "…", w: ctx.measureText("…").width, gap: false });
+  for (let i = from; i < to; i++) {
+    if (blank !== undefined && i > blank && i < blank + len) continue;
+    if (i === blank && !revealed) { toks.push({ i, text: "", w: 240, gap: true }); continue; }
+    const text = i === blank ? all.slice(blank, blank + len).join(" ") : all[i]!;
+    toks.push({ i, text, w: ctx.measureText(text).width, gap: false });
+  }
+  if (to < all.length) toks.push({ i: -1, text: "…", w: ctx.measureText("…").width, gap: false });
+  const max = W - PAD * 2 - 80, sp = 22, lh = 118;
+  const lines: Tok[][] = [[]]; let lw = 0;
+  for (const t of toks) { if (lw + t.w > max && lines.at(-1)!.length) { lines.push([]); lw = 0; } lines.at(-1)!.push(t); lw += t.w + sp; }
+  const h = lines.length * lh + 70;
+  box(ctx, PAD, y, W - PAD * 2, h, C.cream);
+  lines.forEach((line, li) => {
+    const total = line.reduce((s, t) => s + t.w, 0) + sp * (line.length - 1);
+    let x = W / 2 + total / 2; const cy = y + 35 + lh * li + lh / 2;
+    for (const t of line) {
+      const lit = v.scene === "q" && v.active === t.i && t.i >= 0;
+      if (t.gap) { ctx.fillStyle = C.gold; ctx.fillRect(x - t.w, cy + 34, t.w, 10); }
+      else {
+        if (lit) { ctx.fillStyle = C.gold; ctx.beginPath(); ctx.roundRect(x - t.w - 8, cy - 52, t.w + 16, 104, 12); ctx.fill(); }
+        ctx.fillStyle = revealed && t.i === blank ? C.green : C.ink;
+        ctx.textAlign = "right"; ctx.fillText(t.text, x, cy);
+      }
+      x -= t.w + sp;
+    }
+  });
+  ctx.direction = "ltr";
+  return y + h;
+}
+
+function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: string, game: string, level: string) {
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  brand(ctx);
+  const dir: CanvasDirection = RTL.has(lang) ? "rtl" : "ltr";
+  const center = (text: string, y: number, font: string, color = C.ink, max = W - PAD * 2, lh = 0) => {
+    ctx.font = font; ctx.fillStyle = color; ctx.textAlign = "center"; ctx.direction = dir; ctx.textBaseline = "middle";
+    const lines = wrap(ctx, text, max); const step = lh || Number(/(\d+)px/.exec(font)?.[1] ?? 40) * 1.15;
+    lines.forEach((l, k) => ctx.fillText(l, W / 2, y + k * step)); ctx.direction = "ltr";
+    return y + lines.length * step;
+  };
+
+  if (v.scene === "intro") {
+    center("📖", 560, "220px serif");
+    let y = center(trIn(lang, "Qur’an quiz"), 820, "130px 'Instrument Serif'");
+    y = center(trIn(lang, REEL_GAMES.find(([id]) => id === game)?.[1] ?? "Mixed"), y + 40, "600 64px 'Work Sans'");
+    y = center(trIn(lang, REEL_LEVELS.find(([id]) => id === level)?.[1] ?? ""), y + 20, "48px 'Work Sans'", C.muted);
+    center(`${trIn(lang, "{n} questions", { n: list.length })} · ${trIn(lang, "Can you get them all?")}`, y + 120, "600 50px 'Work Sans'", C.green);
+    return;
+  }
+  if (v.scene === "outro") {
+    center("🏆", 600, "220px serif");
+    let y = center(trIn(lang, "What’s your score?"), 860, "120px 'Instrument Serif'");
+    y = center(`? / ${list.length}`, y + 80, "700 150px 'Work Sans'", C.green);
+    y = center(trIn(lang, "Comment below 👇"), y + 90, "600 64px 'Work Sans'");
+    box(ctx, PAD + 40, y + 120, W - PAD * 2 - 80, 150, C.gold, 75);
+    center(trIn(lang, "Play more at ilmstation.com"), y + 195, "700 46px 'Work Sans'", C.ink, W - PAD * 2 - 140);
+    return;
+  }
+
+  const p = list[v.i]!; const q = p.q; const revealed = v.phase === "reveal";
+  ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - 110);
+  // progress dots + countdown
+  list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : "#d8d1c2"; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, 250, 16, 0, Math.PI * 2); ctx.fill(); });
+  const cx = W - PAD - 70;
+  box(ctx, cx - 70, 196, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : "#e9e3d6", 18);
+  ctx.fillStyle = v.phase === "count" && v.left <= 3 ? "#fff" : C.ink; ctx.font = "800 72px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(v.phase === "count" ? String(v.left) : v.phase === "reveal" ? "✓" : String(SECS), cx, 258);
+  // question
+  let y = center(reelPrompt(q, lang), 410, "84px 'Instrument Serif'", C.ink, W - PAD * 2, 96);
+  // verse
+  y = drawVerse(ctx, q, v, y + 40, revealed) + 30;
+  ctx.font = "500 32px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.fillText(p.reciter, W / 2, y + 10);
+  y += 70;
+  // options
+  const two = q.options.every((o) => o.label.split(" ").length <= 2 && !o.sub);
+  const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = 150;
+  q.options.forEach((o, k) => {
+    const x = PAD + (two ? (k % 2) * (bw + 30) : 0); const yy = y + (two ? Math.floor(k / 2) : k) * (bh + 30);
+    const right = k === q.answer;
+    box(ctx, x, yy, bw, bh, revealed && right ? C.green : C.cream);
+    const ink = revealed && right ? "#fff" : revealed ? "#a59f92" : C.ink;
+    ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x + 60, yy + bh / 2, 32, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = "700 34px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ABCD"[k]!, x + 60, yy + bh / 2);
+    ctx.font = "60px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillText(o.label, x + bw - 36, yy + bh / 2); ctx.direction = "ltr";
+    if (o.sub && !RTL.has(lang)) { ctx.font = "600 34px 'Work Sans'"; ctx.textAlign = "left"; ctx.fillText(o.sub, x + 116, yy + bh / 2); }
+  });
+}
+
+export function ReelsSection() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [game, setGame] = useState("mixed");
+  const [level, setLevel] = useState("easy");
+  const [lang, setLang] = useState("en");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [video, setVideo] = useState<{ url: string; ext: string } | null>(null);
+  const viewRef = useRef<View>({ scene: "intro", i: 0, phase: "listen", left: SECS, active: -1, startAt: 0, from: 0, words: [] });
+  const listRef = useRef<Prepared[]>([]);
+  const acRef = useRef<AudioContext | null>(null);
+
+  // drawing loop
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => {
+      const ctx = canvasRef.current?.getContext("2d"); const v = viewRef.current; const ac = acRef.current;
+      if (ctx && listRef.current.length) {
+        if (ac && v.words.length && v.startAt) { const ms = (ac.currentTime - v.startAt) * 1000 + v.from; let w = -1; for (const s of v.words) if (ms >= s[1]!) w = s[0]! - 1; v.active = w; }
+        draw(ctx, v, listRef.current, lang, game, level);
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [lang, game, level]);
+
+  async function make() {
+    setBusy(true); setVideo(null);
+    try {
+      setStatus("Making questions…");
+      await Promise.all(["130px 'Instrument Serif'", "72px Amiri", "600 40px 'Work Sans'", "800 40px 'Work Sans'"].map((f) => document.fonts.load(f)));
+      const ac = new AudioContext(); acRef.current = ac; await ac.resume();
+      const dest = ac.createMediaStreamDestination();
+      const qs = await reelQuestions(game, level, 4);
+      const list: Prepared[] = [];
+      for (const [k, q] of qs.entries()) {
+        setStatus(`Loading recitation ${k + 1} of ${qs.length}…`);
+        const rec = q.rec!;
+        let prepared: Prepared | null = null;
+        for (const [id, name] of [...RECITERS.slice(k % RECITERS.length), ...RECITERS.slice(0, k % RECITERS.length)]) {
+          const t = await wordTimings(id, rec.surah, rec.ayah).catch(() => null);
+          if (!t?.segs.length) continue;
+          const segs = t.segs.map((s) => [s.word, s.start, s.end]);
+          const stop = q.stopBefore;
+          let preEnd: number | undefined, ansFrom: number | undefined;
+          if (stop !== undefined && stop > 0) {
+            const prevEnd = segs.find((s) => s[0] === stop)?.[2], nextStart = segs.find((s) => s[0] === stop + 1)?.[1];
+            const cut = Math.min(prevEnd ?? Infinity, nextStart ?? Infinity);
+            if (!Number.isFinite(cut)) continue;
+            preEnd = cut - 350; ansFrom = nextStart ?? cut;
+          }
+          if (stop === 0) { ansFrom = 0; preEnd = 0; }
+          const verse = await loadBuf(ac, proxied(t.url)).catch(() => null);
+          if (!verse) continue;
+          prepared = { q, reciter: name, words: segs, verse, preEnd, ansFrom };
+          break;
+        }
+        if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
+        const prompt = reelPrompt(q, lang);
+        prepared.guide = await loadBuf(ac, `/api/tts?text=${encodeURIComponent(prompt)}&lang=${lang}&who=adult`).catch(() => undefined);
+        list.push(prepared);
+      }
+      listRef.current = list;
+
+      // record the canvas + the mixed sound
+      const canvas = canvasRef.current!;
+      const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+      const mime = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      const stopped = new Promise<void>((r) => { recorder.onstop = () => r(); });
+
+      const play = (buf: AudioBuffer, from = 0, to?: number, words: number[][] = []) => new Promise<void>((resolve) => {
+        const src = ac.createBufferSource(); src.buffer = buf; src.connect(dest); src.connect(ac.destination);
+        const dur = to !== undefined ? Math.max(0.05, (to - from) / 1000) : undefined;
+        viewRef.current.startAt = ac.currentTime; viewRef.current.from = from; viewRef.current.words = words;
+        src.onended = () => { viewRef.current.words = []; viewRef.current.active = -1; resolve(); };
+        src.start(0, from / 1000, dur);
+      });
+      const tick = (last: boolean) => {
+        const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+        o.type = "square"; o.frequency.value = last ? 1320 : 880;
+        g.gain.setValueAtTime(last ? 0.12 : 0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        o.connect(g); g.connect(dest); g.connect(ac.destination); o.start(t); o.stop(t + 0.07);
+      };
+
+      setStatus("Recording… keep this tab open and in front.");
+      const v = viewRef.current;
+      Object.assign(v, { scene: "intro", i: 0, phase: "listen", left: SECS, active: -1, words: [] });
+      recorder.start(500);
+      await sleep(2500);
+      for (const [i, p] of list.entries()) {
+        Object.assign(v, { scene: "q", i, phase: "listen", left: SECS, active: -1, words: [] });
+        await sleep(400);
+        if (p.guide) await play(p.guide);
+        if (p.preEnd === undefined) await play(p.verse, 0, undefined, p.words);
+        else if (p.preEnd > 0) await play(p.verse, 0, p.preEnd, p.words);
+        v.phase = "count";
+        for (let s = SECS; s >= 1; s--) { v.left = s; tick(s <= 3); await sleep(1000); }
+        v.phase = "reveal";
+        if (p.ansFrom !== undefined) await play(p.verse, p.ansFrom, undefined, p.words); else await sleep(1500);
+        await sleep(900);
+      }
+      Object.assign(v, { scene: "outro", words: [] });
+      await sleep(4000);
+      recorder.stop(); await stopped;
+      const type = recorder.mimeType || "video/webm";
+      setVideo({ url: URL.createObjectURL(new Blob(chunks, { type })), ext: type.includes("mp4") ? "mp4" : "webm" });
+      setStatus("Done. Download the video below.");
+      void ac.close(); acRef.current = null;
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Something went wrong.");
+    } finally { setBusy(false); }
+  }
+
+  return <Page eyebrow="Social" title="Reels">
+    <Panel title="Make a Qur’an quiz reel" tag="1080×1920">
+      <p className="text-sm text-muted-foreground">4 questions with a reciter, countdown and answers, ending with “What’s your score? Comment below”. It plays in real time (about a minute) while it records, so keep this tab open and in front. Use Chrome on a computer for an MP4 file.</p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <Field label="Game"><select className={inputCls} value={game} onChange={(e) => setGame(e.target.value)} disabled={busy}>{REEL_GAMES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
+        <Field label="Verses from"><select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>{REEL_LEVELS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
+        <Field label="Language"><select className={inputCls} value={lang} onChange={(e) => setLang(e.target.value)} disabled={busy}>{LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
+        {status && <span className="text-sm">{status}</span>}
+        {video && <a className="border-2 border-foreground bg-primary px-4 py-2 text-sm font-bold" href={video.url} download={`ilmstation-quran-quiz-${Date.now()}.${video.ext}`}>⬇ Download video</a>}
+      </div>
+      <canvas ref={canvasRef} width={W} height={H} className="mt-4 w-full max-w-[360px] border-2 border-foreground bg-[#f7f2e7]" />
+    </Panel>
+  </Page>;
+}

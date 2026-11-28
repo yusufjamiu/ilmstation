@@ -646,6 +646,12 @@ function promptFor(q: Q, lang: string): string {
   return t.replace("{s}", name);
 }
 const QT: Record<string, Partial<Record<string, string>>> = {
+  "Qur’an quiz": {ar: "مسابقة القرآن", fr: "Quiz du Coran", ur: "قرآن کوئز", ha: "Gasar tambayoyin Alƙur’ani", id: "Kuis Al-Qur’an", tl: "Pagsusulit sa Qur’an", yo: "Ìdánwò Kùránì", ig: "Asọmpi Kọran", bn: "কুরআন কুইজ", ms: "Kuiz Al-Quran"},
+  "{n} questions": {ar: "{n} أسئلة", fr: "{n} questions", ur: "{n} سوالات", ha: "Tambayoyi {n}", id: "{n} soal", tl: "{n} tanong", yo: "Ìbéèrè {n}", ig: "Ajụjụ {n}", bn: "{n}টি প্রশ্ন", ms: "{n} soalan"},
+  "Can you get them all?": {ar: "هل تستطيع الإجابة عنها كلها؟", fr: "Arriveras-tu à tout trouver ?", ur: "کیا آپ سب درست کر سکتے ہیں؟", ha: "Za ka iya amsa duka?", id: "Bisakah kamu menjawab semuanya?", tl: "Masasagot mo ba lahat?", yo: "Ṣé o lè gba gbogbo rẹ̀?", ig: "Ị nwere ike ịza ha niile?", bn: "সবগুলো পারবেন তো?", ms: "Bolehkah anda jawab semuanya?"},
+  "What’s your score?": {ar: "كم نتيجتك؟", fr: "Quel est ton score ?", ur: "آپ کا اسکور کیا ہے؟", ha: "Maki nawa ka samu?", id: "Berapa skormu?", tl: "Ano ang iskor mo?", yo: "Àmì mélòó lo gbà?", ig: "Akara ole ka ị nwetara?", bn: "আপনার স্কোর কত?", ms: "Berapa skor anda?"},
+  "Comment below 👇": {ar: "اكتبها في التعليقات 👇", fr: "Dis-le en commentaire 👇", ur: "کمنٹ میں بتائیں 👇", ha: "Rubuta a ƙasa 👇", id: "Tulis di komentar 👇", tl: "I-comment sa ibaba 👇", yo: "Kọ ọ́ sí ìsàlẹ̀ 👇", ig: "Dee ya n’okpuru 👇", bn: "নিচে কমেন্ট করুন 👇", ms: "Komen di bawah 👇"},
+  "Play more at ilmstation.com": {ar: "العب المزيد على ilmstation.com", fr: "Joue encore sur ilmstation.com", ur: "مزید کھیلیں ilmstation.com پر", ha: "Ƙara wasa a ilmstation.com", id: "Main lagi di ilmstation.com", tl: "Maglaro pa sa ilmstation.com", yo: "Ṣeré sí i ní ilmstation.com", ig: "Gwuo ọzọ na ilmstation.com", bn: "আরও খেলুন ilmstation.com-এ", ms: "Main lagi di ilmstation.com"},
   "Which letter do you hear?": {ar: "أي حرف تسمع؟", fr: "Quelle lettre entends-tu ?", ur: "آپ کون سا حرف سن رہے ہیں؟", ha: "Wane harafi kake ji?", id: "Huruf apa yang kamu dengar?", tl: "Anong titik ang naririnig mo?", yo: "Lẹ́tà wo lò ń gbọ́?", ig: "Mkpụrụedemede olee ka ị na-anụ?", bn: "কোন হরফ শুনছেন?", ms: "Huruf apakah yang anda dengar?"},
   "Name this letter": {ar: "ما اسم هذا الحرف؟", fr: "Quel est le nom de cette lettre ?", ur: "اس حرف کا نام کیا ہے؟", ha: "Mene ne sunan wannan harafi?", id: "Apa nama huruf ini?", tl: "Ano ang pangalan ng titik na ito?", yo: "Kí ni orúkọ lẹ́tà yìí?", ig: "Gịnị bụ aha mkpụrụedemede a?", bn: "এই হরফের নাম কী?", ms: "Apakah nama huruf ini?"},
   "Which one do you hear?": {ar: "أيّها تسمع؟", fr: "Lequel entends-tu ?", ur: "آپ کون سا سن رہے ہیں؟", ha: "Wanne kake ji?", id: "Mana yang kamu dengar?", tl: "Alin ang naririnig mo?", yo: "Èwo lò ń gbọ́?", ig: "Kedu nke ị na-anụ?", bn: "কোনটি শুনছেন?", ms: "Yang manakah anda dengar?"},
@@ -1216,4 +1222,23 @@ function DailyBoard({ date }: { date: string }) {
           <span className="font-bold">{r.score}/{r.total}</span><span className="w-12 text-end text-xs text-muted-foreground">{r.secs}s</span></li>)}</ol>}
     </>}
   </div>;
+}
+
+/* ---------------- for the Reel maker (Admin → Reels) ---------------- */
+export type ReelQ = ChoiceQ;
+export const REEL_GAMES: [string, string][] = [["surah", "Guess the surah"], ["finish", "Finish the ayah"], ["fill", "Fill in the missing words"], ["mixed", "Mixed"]];
+export const REEL_LEVELS = LEVELS.map(([id, label]) => [id, label] as [string, string]);
+/** n multiple-choice Qur'an questions for a reel. */
+export async function reelQuestions(mode: string, level: string, n = 4): Promise<ReelQ[]> {
+  const plan = mode === "mixed" ? shuffle(Math.random, ["surah", "finish", "fill", pick(Math.random, ["surah", "finish", "fill"])]) : Array.from({ length: n }, () => mode);
+  const out: ReelQ[] = [];
+  for (const m of plan.slice(0, n)) { const q = await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }); if (q.kind === "choice") out.push(q); }
+  return out;
+}
+export const reelPrompt = (q: ReelQ, lang: string) => promptFor(q, lang);
+/** Quiz text in a given language, outside React. */
+export function trIn(lang: string, en: string, vars: Record<string, string | number> = {}) {
+  let out = lang === "en" ? en : QT[en]?.[lang] ?? en;
+  for (const [k, v] of Object.entries(vars)) out = out.replace(`{${k}}`, String(v));
+  return out;
 }
