@@ -37,8 +37,9 @@ const RECITERS: Reciter[] = [
 ];
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
 type Opt = { label: string; sub?: string; arabic?: boolean };
-type Base = { prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
-type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
+type Span = { from?: number; to?: number };
+type Base = { ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
+type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
 type RevealQ = Base & { kind: "reveal"; verse: string[]; blank: number; blankWord: string };
 type TapQ = Base & { kind: "tap"; verse: string[]; answer: number; correctWord: string };
@@ -144,12 +145,33 @@ async function finishAyah(c: Ctx): Promise<Q> {
   const { v, w, blank, right, ends } = await lastWordQ(c);
   const opts = shuffle(c.r, [right, ...ends]);
   return { kind: "choice", prompt: "Finish the ayah", pk: "finish", verse: w, ...win(w.length, true), blank, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
-    rec: recOf(c, v, true), preAudio: true, stopBefore: blank, secs: 20, ...about(v) };
+    ...(() => { const rec = recOf(c, v, true); return { rec, ans: { rec, from: blank } }; })(), preAudio: true, stopBefore: blank, secs: 20, ...about(v) };
 }
+/** 2–3 words hidden at the start, middle or end of a verse; the verse before is shown for context. */
+async function fillMissing(c: Ctx): Promise<Q> {
+  const { v, all } = await verseFrom(c, wc(5, 14));
+  const w = words(v.text); const len = w.length >= 8 ? 3 : 2;
+  const where = pick(c.r, ["start", "middle", "end"] as const);
+  const blank = where === "start" ? 0 : where === "end" ? w.length - len : 1 + Math.floor(c.r() * Math.max(1, w.length - len - 1));
+  const right = w.slice(blank, blank + len).join(" ");
+  const sliceOf = (x: string[]) => (where === "start" ? x.slice(0, len) : where === "end" ? x.slice(-len) : x.slice(blank, blank + len));
+  const need = where === "middle" ? blank + len + 1 : len + 2;
+  const others = await gather(c, v.surah, 3, (list) => list.filter((x) => x.global !== v.global && x.global !== v.global - 1).map((x) => words(x.text)).filter((x) => x.length >= need).map((x) => sliceOf(x).join(" ")), plain, new Set([plain(right)]));
+  if (others.length < 3) throw new Error("not enough choices");
+  const opts = shuffle(c.r, [right, ...others]);
+  const prev = all[v.n - 2];
+  const context = prev && words(prev.text).length <= 10 ? words(prev.text) : undefined;
+  const rec = recOf(c, v, true);
+  return { kind: "choice", prompt: "Fill in the missing words", pk: "fill", verse: w, blank, blankLen: len, blankWord: right, context,
+    options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
+    rec, preAudio: true, stopBefore: blank, preRec: blank === 0 && prev ? { ...rec, ayah: prev.n, global: prev.global } : undefined,
+    ans: { rec, from: blank, ...(blank + len < w.length ? { to: blank + len } : {}) }, secs: 20, ...about(v) };
+}
+
 async function onlyHuffaz(c: Ctx): Promise<Q> {
   const { v } = await verseFrom(c, wc(4));
   const w = words(v.text);
-  return { kind: "reveal", prompt: "Finish the ayah", pk: "finish", verse: w, ...win(w.length, true), blank: w.length - 1, blankWord: w.at(-1)!, rec: recOf(c, v, true), preAudio: true, stopBefore: w.length - 1, secs: 15, ...about(v), tag: "From memory" };
+  return { kind: "reveal", prompt: "Finish the ayah", pk: "finish", verse: w, ...win(w.length, true), blank: w.length - 1, blankWord: w.at(-1)!, ...(() => { const rec = recOf(c, v, true); return { rec, ans: { rec, from: w.length - 1 } }; })(), preAudio: true, stopBefore: w.length - 1, secs: 15, ...about(v), tag: "From memory" };
 }
 
 /** Shows verse k, asks for the verse after (or before). */
@@ -158,8 +180,9 @@ async function neighbourQ(c: Ctx, all: Verse[], k: number, dir: 1 | -1, prompt: 
   const others = await gather(c, cur.surah, 3, (list) => list.filter((x) => x.global !== cur.global && x.global !== right.global).map((x) => x.text), (t) => plain(short(t)), new Set([plain(short(right.text)), plain(short(cur.text))]));
   const opts = shuffle(c.r, [right.text, ...others]);
   const opt = (t: string) => (dir === 1 ? short(t, 9) : shortEnd(t));
+  const rec = recOf(c, cur);
   return { kind: "choice", prompt, pk, verse: words(cur.text), ...win(words(cur.text).length, dir === 1), options: opts.map((o) => ({ label: opt(o), arabic: true })), answer: opts.indexOf(right.text),
-    rec: recOf(c, cur), preAudio: true, secs: 25, ...about(right) };
+    rec, ans: { rec: { ...rec, ayah: right.n, global: right.global } }, preAudio: true, secs: 25, ...about(right) };
 }
 async function nextVerse(c: Ctx): Promise<Q> { const { v, all } = await verseFrom(c, (x, a) => x.n < a.length); return neighbourQ(c, all, v.n - 1, 1, "What comes next?", "next"); }
 async function prevVerse(c: Ctx): Promise<Q> { const { v, all } = await verseFrom(c, (x) => x.n > 1); return neighbourQ(c, all, v.n - 1, -1, "What comes before?", "prev"); }
@@ -182,7 +205,7 @@ async function edgeVerse(c: Ctx, end: "first" | "last"): Promise<Q> {
   const opts = shuffle(c.r, [right, ...others]);
   return { kind: "choice", prompt: end === "first" ? `How does Surah ${s.name} begin?` : `How does Surah ${s.name} end?`, pk: end === "first" ? "begin" : "end", ps: s,
     options: opts.map((o) => ({ label: end === "first" ? short(o.text, 9) : shortEnd(o.text), arabic: true })), answer: opts.indexOf(right),
-    optRecs: opts.map((o) => recOf(c, o)), rec: recOf(c, right), secs: 30, ...about(right) };
+    optRecs: opts.map((o) => recOf(c, o)), ...(() => { const rec = recOf(c, right); return { rec, ans: { rec } }; })(), secs: 30, ...about(right) };
 }
 
 async function makkahMadinah(c: Ctx): Promise<Q> {
@@ -200,7 +223,8 @@ async function findMistake(c: Ctx): Promise<Q> {
   if (!pool.length) throw new Error("no swap");
   const p = Math.floor(c.r() * w.length);
   const shown = [...w]; shown[p] = pick(c.r, pool);
-  return { kind: "tap", prompt: "Find the mistake", pk: "mistake", verse: shown, answer: p, correctWord: w[p]!, rec: recOf(c, v), secs: 30, ...about(v), tag: "Hard" };
+  const rec = recOf(c, v);
+  return { kind: "tap", prompt: "Find the mistake", pk: "mistake", verse: shown, answer: p, correctWord: w[p]!, rec, ans: { rec }, secs: 30, ...about(v), tag: "Hard" };
 }
 
 async function meaningMatch(c: Ctx): Promise<Q> {
@@ -214,11 +238,11 @@ async function meaningMatch(c: Ctx): Promise<Q> {
 async function arrangeVerse(c: Ctx): Promise<Q> {
   const { v } = await verseFrom(c, wc(4));
   const w = words(v.text); const part = w.length > 9; // long verse → arrange its first part
-  return { kind: "arrange", prompt: part ? "Arrange the start of the verse" : "Arrange the verse", pk: part ? "arrangeStart" : "arrange", words: part ? w.slice(0, 8) : w, rec: recOf(c, v), secs: 45, ...about(v) };
+  return { kind: "arrange", prompt: part ? "Arrange the start of the verse" : "Arrange the verse", pk: part ? "arrangeStart" : "arrange", words: part ? w.slice(0, 8) : w, ...(() => { const rec = recOf(c, v); return { rec, ans: { rec, ...(part ? { to: 8 } : {}) } }; })(), secs: 45, ...about(v) };
 }
 
 const MAKERS: Record<string, (c: Ctx) => Promise<Q>> = {
-  surah: guessSurah, finish: finishAyah, huffaz: onlyHuffaz, next: nextVerse, prev: prevVerse, arrange: arrangeVerse, number: verseNumber,
+  surah: guessSurah, finish: finishAyah, fill: fillMissing, huffaz: onlyHuffaz, next: nextVerse, prev: prevVerse, arrange: arrangeVerse, number: verseNumber,
   first: (c) => edgeVerse(c, "first"), last: (c) => edgeVerse(c, "last"), place: makkahMadinah, mistake: findMistake, meaning: meaningMatch,
 };
 
@@ -248,6 +272,7 @@ function quranSession(mode: string, s: Settings): Promise<Session> {
 const QURAN_GROUPS: [string, Mode[]][] = [
   ["Memorisation", [
     { id: "finish", title: "Finish the ayah", emoji: "✍️", blurb: "The last word is missing. Pick it." },
+    { id: "fill", title: "Fill in the missing words", emoji: "🧷", blurb: "A few words are missing. Pick the right ones." },
     { id: "chain", title: "Pick the next verse", emoji: "📿", blurb: "Go through a surah, one verse after another." },
     { id: "huffaz", title: "Hifz check", emoji: "🧠", blurb: "No choices. Recite the missing word from memory." },
     { id: "prev", title: "What comes before?", emoji: "⏪", blurb: "Pick the verse before this one." },
@@ -267,7 +292,7 @@ const QURAN_GROUPS: [string, Mode[]][] = [
 
 type Pack = { id: string; title: string; arabic: string; emoji: string; tint: string; live: boolean; games: number };
 const PACKS: Pack[] = [
-  { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 12 },
+  { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 13 },
   { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: false, games: 0 },
   { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: false, games: 0 },
   { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: false, games: 0 },
@@ -317,24 +342,31 @@ function useRecital() {
     a.onended = end; a.onerror = end; a.src = url;
     a.play().catch(end);
   }), [stop]);
-  /** Plays one verse; resolves when it has finished (or was stopped). With `stopBefore`, stops just before
-      that word so a hidden word isn't given away; if this reciter has no word times for it, a backup reciter is used. */
-  const play = useCallback((rec: Rec, stopBefore?: number) => new Promise<void>((resolve) => {
+  /** Plays one verse, or part of it: `from` = first word (0-based), `to` = stop just before this word.
+      Resolves when it has finished (or was stopped). Needs word times for a part; if this reciter has none for it, a backup reciter is used. */
+  const play = useCallback((rec: Rec, part: Span = {}) => new Promise<void>((resolve) => {
     stop(); const tok = cur.current.tok; cur.current.done = resolve;
     const end = () => { if (cur.current.tok !== tok) return; player().pause(); if (cur.current.t) clearInterval(cur.current.t); cur.current.done = undefined; setPlaying(false); setActive(-1); resolve(); };
+    const needWords = !!part.from || part.to !== undefined;
+    const spanOf = (t: Track | null): [number, number] | null => {
+      if (!t) return null;
+      let a = t.from, b = t.to;
+      if (part.from) { const w = t.words.find((x) => x[0] === part.from! + 1); if (!w) return null; a = w[1]!; }
+      if (part.to !== undefined) { const c = t.words.find((x) => x[0] === part.to! + 1)?.[1] ?? t.words.find((x) => x[0] === part.to)?.[2]; if (c === undefined) return null; b = c - 60; }
+      return [a, b];
+    };
     void (async () => {
-      const cutOf = (t: Track | null) => (!t || stopBefore === undefined ? undefined : t.words.find((w) => w[0] === stopBefore + 1)?.[1] ?? t.words.find((w) => w[0] === stopBefore)?.[2]);
-      let tr = await trackFor(rec); let backup: string | null = null; let cut = cutOf(tr);
-      if (stopBefore !== undefined && cut === undefined) {
+      let tr = await trackFor(rec); let backup: string | null = null; let span = spanOf(tr);
+      if (needWords && !span) {
         for (const R of RECITERS.filter((x) => x.words && x.key !== rec.reciter.key)) {
-          const t2 = await trackFor({ ...rec, reciter: R }); const c2 = cutOf(t2);
-          if (c2 !== undefined) { tr = t2; cut = c2; backup = R.name; break; }
+          const t2 = await trackFor({ ...rec, reciter: R }); const s2 = spanOf(t2);
+          if (s2) { tr = t2; span = s2; backup = R.name; break; }
         }
       }
       if (cur.current.tok !== tok) return;
       setWho(backup);
-      if (!tr || (stopBefore !== undefined && cut === undefined)) { end(); return; }
-      const endAt = cut !== undefined ? cut - 60 : tr.to;
+      if (!tr || !span) { end(); return; }
+      const [startAt, endAt] = span;
       const words = tr.words;
       const a = player();
       a.onended = end; a.onerror = end;
@@ -350,7 +382,7 @@ function useRecital() {
         a.play().catch(end);
       };
       a.src = tr.url;
-      if (tr.from > 0) { a.addEventListener("loadedmetadata", () => { if (cur.current.tok !== tok) return; a.currentTime = tr.from / 1000; go(); }, { once: true }); a.load(); } else go();
+      if (startAt > 0) { a.addEventListener("loadedmetadata", () => { if (cur.current.tok !== tok) return; a.currentTime = startAt / 1000; go(); }, { once: true }); a.load(); } else go();
     })().catch(end);
   }), [stop]);
   useEffect(() => stop, [stop]);
@@ -360,16 +392,16 @@ function useRecital() {
 /* ---------------- the question in the user's language ----------------
    Fixed translations ({s} = surah name). Machine translation refused Qur'an-related text, so these are written out. */
 const PROMPTS: Record<string, Record<string, string>> = {
-  ar: { surah: "خمّن السورة", finish: "أكمل الآية", next: "ما الآية التالية؟", prev: "ما الآية السابقة؟", number: "ما رقم هذه الآية في سورة {s}؟", begin: "بماذا تبدأ سورة {s}؟", end: "بماذا تنتهي سورة {s}؟", place: "هل سورة {s} مكية أم مدنية؟", mistake: "أين الخطأ؟", meaning: "ما معنى هذه الآية؟", arrange: "رتّب كلمات الآية", arrangeStart: "رتّب بداية الآية" },
-  fr: { surah: "Devine la sourate", finish: "Termine le verset", next: "Quel verset vient ensuite ?", prev: "Quel verset vient avant ?", number: "Quel est le numéro de ce verset dans la sourate {s} ?", begin: "Comment commence la sourate {s} ?", end: "Comment se termine la sourate {s} ?", place: "La sourate {s} a-t-elle été révélée à La Mecque ou à Médine ?", mistake: "Trouve l’erreur", meaning: "Que signifie ce verset ?", arrange: "Remets les mots du verset dans l’ordre", arrangeStart: "Remets le début du verset dans l’ordre" },
-  ur: { surah: "سورت پہچانیں", finish: "آیت مکمل کریں", next: "اگلی آیت کون سی ہے؟", prev: "پچھلی آیت کون سی ہے؟", number: "سورہ {s} میں یہ کون سی آیت ہے؟", begin: "سورہ {s} کیسے شروع ہوتی ہے؟", end: "سورہ {s} کیسے ختم ہوتی ہے؟", place: "کیا سورہ {s} مکہ میں نازل ہوئی یا مدینہ میں؟", mistake: "غلطی تلاش کریں", meaning: "اس آیت کا مطلب کیا ہے؟", arrange: "آیت کے الفاظ ترتیب دیں", arrangeStart: "آیت کے شروع کے الفاظ ترتیب دیں" },
-  ha: { surah: "Gane surar", finish: "Cika ayar", next: "Wace aya ce ta biyo baya?", prev: "Wace aya ce ta gabace ta?", number: "Wannan aya ta nawa ce a Surat {s}?", begin: "Da me Surat {s} ke farawa?", end: "Da me Surat {s} ke ƙarewa?", place: "An saukar da Surat {s} a Makka ne ko a Madina?", mistake: "Nemo kuskuren", meaning: "Mene ne ma’anar wannan aya?", arrange: "Jera kalmomin ayar", arrangeStart: "Jera farkon ayar" },
-  id: { surah: "Tebak suratnya", finish: "Lengkapi ayatnya", next: "Ayat apa selanjutnya?", prev: "Ayat apa sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimana Surah {s} dimulai?", end: "Bagaimana Surah {s} diakhiri?", place: "Apakah Surah {s} turun di Makkah atau Madinah?", mistake: "Temukan kesalahannya", meaning: "Apa arti ayat ini?", arrange: "Susun kata-kata ayat ini", arrangeStart: "Susun awal ayat ini" },
-  tl: { surah: "Hulaan ang surah", finish: "Tapusin ang ayah", next: "Ano ang susunod na ayah?", prev: "Ano ang naunang ayah?", number: "Pang-ilang ayah ito sa Surah {s}?", begin: "Paano nagsisimula ang Surah {s}?", end: "Paano nagtatapos ang Surah {s}?", place: "Ibinaba ba ang Surah {s} sa Makkah o sa Madinah?", mistake: "Hanapin ang mali", meaning: "Ano ang ibig sabihin ng ayah na ito?", arrange: "Ayusin ang mga salita ng ayah", arrangeStart: "Ayusin ang simula ng ayah" },
-  yo: { surah: "Dá sùúrà náà mọ̀", finish: "Parí àyá náà", next: "Àyá wo ló tẹ̀lé e?", prev: "Àyá wo ló ṣáájú rẹ̀?", number: "Àyá mélòó ni èyí nínú Sùúrà {s}?", begin: "Báwo ni Sùúrà {s} ṣe bẹ̀rẹ̀?", end: "Báwo ni Sùúrà {s} ṣe parí?", place: "Ṣé ní Mẹ́kà tàbí ní Mẹ́dínà ni wọ́n ti sọ Sùúrà {s} kalẹ̀?", mistake: "Wá àṣìṣe náà", meaning: "Kí ni ìtumọ̀ àyá yìí?", arrange: "To àwọn ọ̀rọ̀ àyá náà lẹ́sẹẹsẹ", arrangeStart: "To ìbẹ̀rẹ̀ àyá náà lẹ́sẹẹsẹ" },
-  ig: { surah: "Chọpụta surah ahụ", finish: "Mechaa ayah ahụ", next: "Kedu ayah na-esote?", prev: "Kedu ayah bu ụzọ?", number: "Ayah nke ole ka nke a bụ na Surah {s}?", begin: "Kedu ka Surah {s} si malite?", end: "Kedu ka Surah {s} si agwụ?", place: "E zitere Surah {s} na Makkah ka ọ bụ na Madinah?", mistake: "Chọta njehie ahụ", meaning: "Gịnị ka ayah a pụtara?", arrange: "Hazie okwu ayah ahụ n’usoro", arrangeStart: "Hazie mmalite ayah ahụ n’usoro" },
-  bn: { surah: "সূরাটি চিনুন", finish: "আয়াতটি সম্পূর্ণ করুন", next: "পরের আয়াত কোনটি?", prev: "আগের আয়াত কোনটি?", number: "সূরা {s}-এ এটি কত নম্বর আয়াত?", begin: "সূরা {s} কীভাবে শুরু হয়?", end: "সূরা {s} কীভাবে শেষ হয়?", place: "সূরা {s} কি মক্কায় নাকি মদিনায় নাযিল হয়েছে?", mistake: "ভুলটি খুঁজুন", meaning: "এই আয়াতের অর্থ কী?", arrange: "আয়াতের শব্দগুলো সাজান", arrangeStart: "আয়াতের শুরুটা সাজান" },
-  ms: { surah: "Teka surahnya", finish: "Lengkapkan ayat ini", next: "Apakah ayat seterusnya?", prev: "Apakah ayat sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimanakah Surah {s} bermula?", end: "Bagaimanakah Surah {s} berakhir?", place: "Adakah Surah {s} diturunkan di Makkah atau Madinah?", mistake: "Cari kesilapannya", meaning: "Apakah maksud ayat ini?", arrange: "Susun perkataan ayat ini", arrangeStart: "Susun permulaan ayat ini" },
+  ar: { fill: "أكمل الكلمات الناقصة", surah: "خمّن السورة", finish: "أكمل الآية", next: "ما الآية التالية؟", prev: "ما الآية السابقة؟", number: "ما رقم هذه الآية في سورة {s}؟", begin: "بماذا تبدأ سورة {s}؟", end: "بماذا تنتهي سورة {s}؟", place: "هل سورة {s} مكية أم مدنية؟", mistake: "أين الخطأ؟", meaning: "ما معنى هذه الآية؟", arrange: "رتّب كلمات الآية", arrangeStart: "رتّب بداية الآية" },
+  fr: { fill: "Complète les mots manquants", surah: "Devine la sourate", finish: "Termine le verset", next: "Quel verset vient ensuite ?", prev: "Quel verset vient avant ?", number: "Quel est le numéro de ce verset dans la sourate {s} ?", begin: "Comment commence la sourate {s} ?", end: "Comment se termine la sourate {s} ?", place: "La sourate {s} a-t-elle été révélée à La Mecque ou à Médine ?", mistake: "Trouve l’erreur", meaning: "Que signifie ce verset ?", arrange: "Remets les mots du verset dans l’ordre", arrangeStart: "Remets le début du verset dans l’ordre" },
+  ur: { fill: "غائب الفاظ مکمل کریں", surah: "سورت پہچانیں", finish: "آیت مکمل کریں", next: "اگلی آیت کون سی ہے؟", prev: "پچھلی آیت کون سی ہے؟", number: "سورہ {s} میں یہ کون سی آیت ہے؟", begin: "سورہ {s} کیسے شروع ہوتی ہے؟", end: "سورہ {s} کیسے ختم ہوتی ہے؟", place: "کیا سورہ {s} مکہ میں نازل ہوئی یا مدینہ میں؟", mistake: "غلطی تلاش کریں", meaning: "اس آیت کا مطلب کیا ہے؟", arrange: "آیت کے الفاظ ترتیب دیں", arrangeStart: "آیت کے شروع کے الفاظ ترتیب دیں" },
+  ha: { fill: "Cike kalmomin da suka ɓace", surah: "Gane surar", finish: "Cika ayar", next: "Wace aya ce ta biyo baya?", prev: "Wace aya ce ta gabace ta?", number: "Wannan aya ta nawa ce a Surat {s}?", begin: "Da me Surat {s} ke farawa?", end: "Da me Surat {s} ke ƙarewa?", place: "An saukar da Surat {s} a Makka ne ko a Madina?", mistake: "Nemo kuskuren", meaning: "Mene ne ma’anar wannan aya?", arrange: "Jera kalmomin ayar", arrangeStart: "Jera farkon ayar" },
+  id: { fill: "Lengkapi kata yang hilang", surah: "Tebak suratnya", finish: "Lengkapi ayatnya", next: "Ayat apa selanjutnya?", prev: "Ayat apa sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimana Surah {s} dimulai?", end: "Bagaimana Surah {s} diakhiri?", place: "Apakah Surah {s} turun di Makkah atau Madinah?", mistake: "Temukan kesalahannya", meaning: "Apa arti ayat ini?", arrange: "Susun kata-kata ayat ini", arrangeStart: "Susun awal ayat ini" },
+  tl: { fill: "Punan ang mga nawawalang salita", surah: "Hulaan ang surah", finish: "Tapusin ang ayah", next: "Ano ang susunod na ayah?", prev: "Ano ang naunang ayah?", number: "Pang-ilang ayah ito sa Surah {s}?", begin: "Paano nagsisimula ang Surah {s}?", end: "Paano nagtatapos ang Surah {s}?", place: "Ibinaba ba ang Surah {s} sa Makkah o sa Madinah?", mistake: "Hanapin ang mali", meaning: "Ano ang ibig sabihin ng ayah na ito?", arrange: "Ayusin ang mga salita ng ayah", arrangeStart: "Ayusin ang simula ng ayah" },
+  yo: { fill: "Fi àwọn ọ̀rọ̀ tó kù kún un", surah: "Dá sùúrà náà mọ̀", finish: "Parí àyá náà", next: "Àyá wo ló tẹ̀lé e?", prev: "Àyá wo ló ṣáájú rẹ̀?", number: "Àyá mélòó ni èyí nínú Sùúrà {s}?", begin: "Báwo ni Sùúrà {s} ṣe bẹ̀rẹ̀?", end: "Báwo ni Sùúrà {s} ṣe parí?", place: "Ṣé ní Mẹ́kà tàbí ní Mẹ́dínà ni wọ́n ti sọ Sùúrà {s} kalẹ̀?", mistake: "Wá àṣìṣe náà", meaning: "Kí ni ìtumọ̀ àyá yìí?", arrange: "To àwọn ọ̀rọ̀ àyá náà lẹ́sẹẹsẹ", arrangeStart: "To ìbẹ̀rẹ̀ àyá náà lẹ́sẹẹsẹ" },
+  ig: { fill: "Dejupụta okwu ndị na-efu", surah: "Chọpụta surah ahụ", finish: "Mechaa ayah ahụ", next: "Kedu ayah na-esote?", prev: "Kedu ayah bu ụzọ?", number: "Ayah nke ole ka nke a bụ na Surah {s}?", begin: "Kedu ka Surah {s} si malite?", end: "Kedu ka Surah {s} si agwụ?", place: "E zitere Surah {s} na Makkah ka ọ bụ na Madinah?", mistake: "Chọta njehie ahụ", meaning: "Gịnị ka ayah a pụtara?", arrange: "Hazie okwu ayah ahụ n’usoro", arrangeStart: "Hazie mmalite ayah ahụ n’usoro" },
+  bn: { fill: "হারানো শব্দগুলো পূরণ করুন", surah: "সূরাটি চিনুন", finish: "আয়াতটি সম্পূর্ণ করুন", next: "পরের আয়াত কোনটি?", prev: "আগের আয়াত কোনটি?", number: "সূরা {s}-এ এটি কত নম্বর আয়াত?", begin: "সূরা {s} কীভাবে শুরু হয়?", end: "সূরা {s} কীভাবে শেষ হয়?", place: "সূরা {s} কি মক্কায় নাকি মদিনায় নাযিল হয়েছে?", mistake: "ভুলটি খুঁজুন", meaning: "এই আয়াতের অর্থ কী?", arrange: "আয়াতের শব্দগুলো সাজান", arrangeStart: "আয়াতের শুরুটা সাজান" },
+  ms: { fill: "Lengkapkan perkataan yang hilang", surah: "Teka surahnya", finish: "Lengkapkan ayat ini", next: "Apakah ayat seterusnya?", prev: "Apakah ayat sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimanakah Surah {s} bermula?", end: "Bagaimanakah Surah {s} berakhir?", place: "Adakah Surah {s} diturunkan di Makkah atau Madinah?", mistake: "Cari kesilapannya", meaning: "Apakah maksud ayat ini?", arrange: "Susun perkataan ayat ini", arrangeStart: "Susun permulaan ayat ini" },
 };
 function promptFor(q: Q, lang: string): string {
   const t = lang === "en" ? undefined : PROMPTS[lang]?.[q.pk];
@@ -527,7 +559,10 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
       const t = promptFor(x, lang);
       setShown(t);
       if (guide) { setSpeaking(true); await rc.say(guideUrl(t, lang)); if (showTok.current !== tok) return; setSpeaking(false); }
-      if (x.preAudio && x.rec) await rc.play(x.rec, x.stopBefore);
+      if (x.preAudio && x.rec) {
+        if (x.stopBefore === 0) { if (x.preRec) await rc.play(x.preRec); } // hidden words at the start: recite the verse before instead
+        else await rc.play(x.rec, { to: x.stopBefore });
+      }
       if (showTok.current === tok) setReady(true);
     })();
   };
@@ -550,7 +585,8 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
     setSpeaking(false); setAfterRead(false);
     const tok = ++showTok.current;
     // the full verse after answering, then on to the next question
-    if (q?.rec) void rc.play(q.rec).then(() => { if (showTok.current === tok) setAfterRead(true); }); else setAfterRead(true);
+    // only the answer is recited (the verse isn't read again), except Find the mistake
+    if (q?.ans) void rc.play(q.ans.rec, q.ans).then(() => { if (showTok.current === tok) setAfterRead(true); }); else setAfterRead(true);
   };
   const finish = () => {
     rc.stop(); setFinished(true);
@@ -594,6 +630,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
   const done = answered !== null;
   const blankIdx = q && (q.kind === "choice" || q.kind === "reveal") ? q.blank : undefined;
+  const blankLen = q && q.kind === "choice" ? q.blankLen ?? 1 : 1;
   const blankShow = q && done ? (q.kind === "reveal" || q.kind === "choice" ? q.blankWord : undefined) : q?.kind === "reveal" && revealed ? q.blankWord : undefined;
   const chip = q ? LEVEL_CHIP[q.tag] ?? LEVEL_CHIP.Medium! : null;
   const secs = Math.ceil(left / 1000);
@@ -622,9 +659,11 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
         <h2 dir="auto" className="mt-4 font-serif text-3xl leading-tight sm:text-4xl">{shown || q.prompt}{speaking && <Volume2 className="ms-2 inline size-6 animate-pulse" />}</h2>
 
         {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className="mt-4 flex flex-wrap justify-center gap-x-2 gap-y-1 border-2 border-foreground bg-[#fdf8ec] px-4 py-5 font-arabic text-3xl leading-[2.1] text-[#1c1a17] sm:text-4xl">
+          {q.context && <span className="w-full text-center text-2xl opacity-50">{q.context.join(" ")} ۝</span>}
           {(q.vFrom ?? 0) > 0 && <span className="opacity-50">…</span>}
           {q.verse.slice(q.vFrom ?? 0, q.vTo ?? q.verse.length).map((w, j) => {
             const i = j + (q.vFrom ?? 0);
+            if (blankIdx !== undefined && i > blankIdx && i < blankIdx + blankLen) return null;
             if (i === blankIdx) return blankShow ? <span key={i} className="bg-[#c9f2dc] px-1 text-[#2f7352]">{blankShow}</span> : <span key={i} className="inline-block min-w-20 border-b-4" style={{ borderColor: GOLD }}>&nbsp;</span>;
             if (q.kind === "tap") {
               const st = !done ? "hover:bg-primary/50" : i === q.answer ? "bg-[#fdecef] text-[#c94653] line-through" : "";
@@ -640,7 +679,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {q.rec && (q.preAudio || q.kind === "arrange" || done) && <>
-            <Button size="sm" variant="outline" onClick={() => { unlockAudio(); void rc.play(q.rec!, done ? undefined : q.stopBefore); }}><Volume2 /> {q.kind === "arrange" && !done ? "Listen (hint)" : "Listen"}</Button>
+            <Button size="sm" variant="outline" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore }); }}><Volume2 /> {q.kind === "arrange" && !done ? "Listen (hint)" : "Listen"}</Button>
             <span className="text-xs text-muted-foreground">{rc.who ?? q.rec.reciter.name}</span>
           </>}
         </div>
@@ -677,8 +716,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
         {done && <div className="mt-4 grid gap-3">
           {picked === null && q.kind !== "reveal" && q.kind !== "arrange" && !answered && <p className="text-sm font-bold">⏱ Time’s up</p>}
           <QuizFeedback ok={!!answered} source={q.ref} text={<>
-            {q.fullArabic && <span dir="rtl" lang="ar" className="block text-right font-arabic text-xl leading-loose">{q.fullArabic}</span>}
-            {q.meaning && <span className="mt-1 block" dir="auto">{q.meaning}</span>}
+            {q.kind === "tap" && q.fullArabic && <span dir="rtl" lang="ar" className="block text-right font-arabic text-xl leading-loose">{q.fullArabic}</span>}
             {q.note && <span className="mt-1 block text-xs opacity-70">{q.note}</span>}
           </>} />
           <QuizNext label={round + 1 < total ? "Next question" : "See my score"} onClick={goNext} />
