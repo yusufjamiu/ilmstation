@@ -394,7 +394,62 @@ function toSay(w: Tok[]) {
   return syl.join("-");
 }
 const QLEVELS: [string, string][] = [["prep", "Letters & harakat"], ["b1", "Long vowels (madd)"], ["b2", "Sukun & tanween"], ["b3", "Shadda"]];
-type QCtx = { r: Rng; lv: number };
+type QCtx = { r: Rng; lv: number; bank: QWord[]; loaded: Set<number> };
+
+/* Real words from the Qur'an for reading practice: each has the reciter's own recording (Mishary Alafasy,
+   word by word, Quran.com) and Quran.com's reading guide, so nothing is read by a computer voice. */
+type QWord = { ar: string; tr: string; audio: string; surah: number; lv: number };
+const qWordCache = new Map<number, Promise<QWord[]>>();
+/** Which level a word belongs to: 0 short vowels only, 1 madd, 2 sukun or tanween, 3 shadda. Words with
+    Qur'an-only marks or hamzat al-wasl (later tajweed lessons) are left out. */
+function wordLevel(ar: string): number | null {
+  if (/[\u0610-\u061A\u06D6-\u06ED\u0671]/.test(ar)) return null;
+  const letters = ar.replace(/[\u064B-\u065F\u0670]/g, "").length;
+  if (letters < 2 || letters > 6) return null;
+  if (/\u0651/.test(ar)) return 3;
+  if (/[\u0652\u064B-\u064D\u08F0-\u08F2]/.test(ar)) return 2;
+  // a long vowel: و or ي with no vowel of its own after damma / kasra (هُوَ is not one), alif after fatha, dagger alif, maddah
+  if (/\u064E\u0627|\u0650\u064A(?![\u064B-\u0652])|\u064F\u0648(?![\u064B-\u0652])|\u0670|\u0653/.test(ar)) return 1;
+  return 0;
+}
+function loadQWords(n: number): Promise<QWord[]> {
+  if (!qWordCache.has(n)) {
+    const p = fetch(`https://api.quran.com/api/v4/verses/by_chapter/${n}?words=true&word_fields=text_uthmani&per_page=50`).then((r) => r.json())
+      .then((j: { verses: { words: { char_type_name: string; text_uthmani: string; audio_url: string | null; transliteration?: { text: string | null } }[] }[] }) =>
+        j.verses.flatMap((v) => v.words).filter((w) => w.char_type_name === "word" && w.audio_url && w.transliteration?.text)
+          .map((w) => ({ ar: w.text_uthmani, tr: w.transliteration!.text!, audio: `https://audio.qurancdn.com/${w.audio_url}`, surah: n, lv: wordLevel(w.text_uthmani) ?? -1 }))
+          .filter((w) => w.lv >= 0));
+    p.catch(() => qWordCache.delete(n));
+    qWordCache.set(n, p);
+  }
+  return qWordCache.get(n)!;
+}
+/** Enough words for this level (short surahs, Al-Fatiha and Juz ʿAmma). */
+async function qBank(c: QCtx) {
+  const pool = [1, ...Array.from({ length: 37 }, (_, i) => 78 + i)];
+  for (let t = 0; t < 12; t++) {
+    const fit = c.bank.filter((w) => w.lv <= c.lv);
+    if (fit.length >= 40 && fit.some((w) => w.lv === c.lv)) break;
+    const left = pool.filter((n) => !c.loaded.has(n)); if (!left.length) break;
+    const n = pick(c.r, left); c.loaded.add(n);
+    for (const w of await loadQWords(n)) if (!c.bank.some((x) => plain(x.ar) === plain(w.ar))) c.bank.push(w);
+  }
+  const fit = c.bank.filter((w) => w.lv <= c.lv);
+  if (fit.length < 4) throw new Error("not enough words");
+  return fit;
+}
+/** A close but wrong reading: one vowel changed, or long and short swapped. */
+function mutateTr(r: Rng, t: string) {
+  const m = [...t.matchAll(/aa|ii|uu|ā|ī|ū|a|i|u/g)];
+  if (!m.length) return t + "a";
+  const x = pick(r, m); const v = x[0]; const at = x.index!;
+  const LONG2 = { a: "ā", i: "ī", u: "ū" }; // Quran.com's style for long vowels
+  let to: string;
+  if (v.length === 2 || /[āīū]/.test(v)) to = v[0] === "ā" ? "a" : v[0] === "ī" ? "i" : v[0] === "ū" ? "u" : v[0]!;
+  else to = r() < 0.6 ? pick(r, ["a", "i", "u"].filter((y) => y !== v)) : LONG2[v as "a" | "i" | "u"];
+  return t.slice(0, at) + to + t.slice(at + v.length);
+}
+const SURAH_NAME = (n: number) => surahList.find((x) => x.n === n)?.name ?? "";
 /** A made-up practice word (as in Nour al-Bayan), using only what the level has taught; the level's newest rule is used often. */
 function qWord(c: QCtx, n: number): Tok[] {
   const w: Tok[] = [];
@@ -442,7 +497,7 @@ function qHearLetter(c: QCtx): Q {
   const opts = shuffle(c.r, [L, ...wrong]);
   const [, ar, , , said] = letterOf(L);
   return { kind: "choice", prompt: "Which letter do you hear?", pk: "qhear", options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(L),
-    preAudio: true, tts: { pre: readUrl(ar, said) }, tag: "Easy", ref: "", secs: 5 };
+    preAudio: true, tts: { pre: hadithUrl(ar) }, tag: "Easy", ref: "", secs: 5 };
 }
 function qNameLetter(c: QCtx): Q {
   const L = pick(c.r, LETTERS);
@@ -450,19 +505,27 @@ function qNameLetter(c: QCtx): Q {
   const wrong = [...new Map([...shuffle(c.r, near), ...shuffle(c.r, LETTERS.filter((x) => x[0] !== L[0]))].map((x) => [x[0], x])).values()].slice(0, 3);
   const opts = shuffle(c.r, [L, ...wrong]);
   return { kind: "choice", prompt: "Name this letter", pk: "qname", verse: [L[0]], big: true, options: opts.map((o) => ({ label: o[2], sub: o[1], ar: o[1] })), answer: opts.indexOf(L),
-    tts: { ans: readUrl(L[1], L[4]) }, tag: "Easy", ref: "", secs: 5 };
+    tts: { ans: hadithUrl(L[1]) }, tag: "Easy", ref: "", secs: 5 };
 }
-function qHearWord(c: QCtx): Q {
-  const w = qWord(c, qLen(c));
-  const opts = shuffle(c.r, [w, ...qWrong(c, w, toAr)]);
-  return { kind: "choice", prompt: "Which one do you hear?", pk: "qsound", options: opts.map((o) => ({ label: toAr(o), arabic: true })), answer: opts.indexOf(w),
-    preAudio: true, tts: { pre: readUrl(toAr(w), toSay(w)) }, tag: qTag(c), ref: "", secs: 10 };
+async function qHearWord(c: QCtx): Promise<Q> {
+  const fit = await qBank(c);
+  const w = pick(c.r, fit.some((x) => x.lv === c.lv) && c.r() < 0.7 ? fit.filter((x) => x.lv === c.lv) : fit);
+  const len = plain(w.ar).length;
+  // look-alike words first: same length, or starting with the same letter
+  const near = shuffle(c.r, fit.filter((x) => x.ar !== w.ar && (Math.abs(plain(x.ar).length - len) <= 1 || plain(x.ar)[0] === plain(w.ar)[0])));
+  const wrong = [...new Map([...near, ...shuffle(c.r, fit)].filter((x) => plain(x.ar) !== plain(w.ar)).map((x) => [plain(x.ar), x])).values()].slice(0, 3);
+  const opts = shuffle(c.r, [w, ...wrong]);
+  return { kind: "choice", prompt: "Which one do you hear?", pk: "qsound", options: opts.map((o) => ({ label: o.ar, arabic: true })), answer: opts.indexOf(w),
+    preAudio: true, tts: { pre: w.audio }, tag: qTag(c), ref: `Surah ${SURAH_NAME(w.surah)}`, secs: 7 };
 }
-function qReadWord(c: QCtx): Q {
-  const w = qWord(c, qLen(c));
-  const opts = shuffle(c.r, [w, ...qWrong(c, w, toSay, w.length === 1)]); // one syllable: only 3 vowels, so another letter is allowed too
-  return { kind: "choice", prompt: "How do you read it?", pk: "qread", verse: [toAr(w)], big: true, options: opts.map((o) => ({ label: toSay(o) })), answer: opts.indexOf(w),
-    tts: { ans: readUrl(toAr(w), toSay(w)) }, tag: qTag(c), ref: "", secs: 10 };
+async function qReadWord(c: QCtx): Promise<Q> {
+  const fit = await qBank(c);
+  const w = pick(c.r, fit.some((x) => x.lv === c.lv) && c.r() < 0.7 ? fit.filter((x) => x.lv === c.lv) : fit);
+  const seen = new Set([w.tr]); const wrong: string[] = [];
+  for (let k = 0; k < 30 && wrong.length < 3; k++) { const m = mutateTr(c.r, k < 15 ? w.tr : mutateTr(c.r, w.tr)); if (!seen.has(m)) { seen.add(m); wrong.push(m); } }
+  const opts = shuffle(c.r, [w.tr, ...wrong]);
+  return { kind: "choice", prompt: "How do you read it?", pk: "qread", verse: [w.ar], big: true, options: opts.map((o) => ({ label: o })), answer: opts.indexOf(w.tr),
+    tts: { ans: w.audio }, tag: qTag(c), ref: `Surah ${SURAH_NAME(w.surah)}`, secs: 7 };
 }
 const MARKS: [string, string, string][] = [["a", "Fatha", "فَتْحَة"], ["i", "Kasra", "كَسْرَة"], ["u", "Damma", "ضَمَّة"], ["madd", "Madd", "مَدّ"], ["sukun", "Sukun", "سُكُون"], ["tan", "Tanween", "تَنْوِين"], ["dbl", "Shadda", "شَدَّة"]];
 function qNameMark(c: QCtx): Q {
@@ -476,19 +539,19 @@ function qNameMark(c: QCtx): Q {
   const shown = new Set(w.filter((x) => x.v !== "" && !x.tan).map((x) => x.v as string));
   const opts = shuffle(c.r, [m, ...shuffle(c.r, MARKS.filter((x) => x[0] !== m[0] && !shown.has(x[0]))).slice(0, 3)]);
   return { kind: "choice", prompt: "Name the mark", pk: "qmark", verse: [toAr(w)], big: true, options: opts.map((o) => ({ label: o[1], sub: o[2], ar: o[2] })), answer: opts.indexOf(m),
-    tts: { ans: readUrl(toAr(w), toSay(w)) }, tag: qTag(c), ref: "", secs: 5 };
+    tag: qTag(c), ref: "", secs: 5 };
 }
-const QMAKERS: Record<string, (c: QCtx) => Q> = { qhear: qHearLetter, qname: qNameLetter, qsound: qHearWord, qread: qReadWord, qmark: qNameMark };
+const QMAKERS: Record<string, (c: QCtx) => Q | Promise<Q>> = { qhear: qHearLetter, qname: qNameLetter, qsound: qHearWord, qread: qReadWord, qmark: qNameMark };
 function qiraahSession(mode: string, level: string): Promise<Session> {
-  const c: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)) };
+  const c: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
   const keys = Object.keys(QMAKERS);
   return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((QMAKERS[mode === "qmixed" ? pick(c.r, keys) : mode] ?? qHearWord)(c)) });
 }
 const QIRAAH_MODES: Mode[] = [
   { id: "qhear", title: "Which letter do you hear?", emoji: "👂", blurb: "Listen, then pick the letter." },
   { id: "qname", title: "Name this letter", emoji: "🔤", blurb: "Pick the name of the letter." },
-  { id: "qsound", title: "Which one do you hear?", emoji: "🎧", blurb: "Listen, then pick what was read." },
-  { id: "qread", title: "How do you read it?", emoji: "📖", blurb: "Pick the right way to read it." },
+  { id: "qsound", title: "Which one do you hear?", emoji: "🎧", blurb: "Hear a word from the Qur’an, then pick it." },
+  { id: "qread", title: "How do you read it?", emoji: "📖", blurb: "A word from the Qur’an: pick how it’s read." },
   { id: "qmark", title: "Name the mark", emoji: "✒️", blurb: "Fatha, kasra, damma, sukun…" },
   { id: "qmixed", title: "Mixed", emoji: "🎲", blurb: "A bit of every game." },
 ];
@@ -927,6 +990,19 @@ function tick(last: boolean) {
   } catch { /* no sound */ }
 }
 
+/** A short happy sound for a right answer, a soft low one for a wrong answer. */
+function chime(ok: boolean) {
+  try {
+    actx ??= new AudioContext(); if (actx.state === "suspended") void actx.resume();
+    const t = actx.currentTime;
+    (ok ? [[660, 0], [990, 0.09]] : [[220, 0]]).forEach(([hz, at]) => {
+      const o = actx!.createOscillator(), g = actx!.createGain(); o.type = "sine"; o.frequency.value = hz!;
+      g.gain.setValueAtTime(0.0001, t + at!); g.gain.exponentialRampToValueAtTime(ok ? 0.18 : 0.12, t + at! + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + at! + (ok ? 0.18 : 0.3));
+      o.connect(g).connect(actx!.destination); o.start(t + at!); o.stop(t + at! + 0.35);
+    });
+  } catch { /* no sound */ }
+}
+
 /** IlmStation's own look: cream, charcoal and the logo's gold, bold borders. */
 const GOLD = "#e6b84a";
 function QiraahPack({ onBack }: { onBack: () => void }) {
@@ -986,6 +1062,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   const [total, setTotal] = useState(ROUNDS);
   const [round, setRound] = useState(0);
   const [score, setScore] = useState(0);
+  const [streak, setStreak] = useState(0);
   const [q, setQ] = useState<Q | null>(null);
   const [err, setErr] = useState(false);
   const [answered, setAnswered] = useState<boolean | null>(null); // null = not yet
@@ -1026,7 +1103,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
     p.then((x) => { show(x); prefetch.current = s.next(); prefetch.current.catch(() => { prefetch.current = null; }); }).catch(() => setErr(true));
   };
   const begin = () => {
-    setErr(false); setRound(0); setScore(0); setFinished(false); t0.current = Date.now();
+    setErr(false); setRound(0); setScore(0); setStreak(0); setFinished(false); t0.current = Date.now();
     start().then((s) => { session.current = s; setTotal(s.total); loadNext(true); }).catch(() => setErr(true));
   };
   useEffect(begin, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1034,6 +1111,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   const mark = (ok: boolean) => {
     if (answered !== null) return;
     setAnswered(ok); if (ok) setScore((n) => n + 1);
+    setStreak((n) => (ok ? n + 1 : 0)); chime(ok);
     setSpeaking(false); setAfterRead(false);
     const tok = ++showTok.current;
     // the full verse after answering, then on to the next question
@@ -1093,7 +1171,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   return <div className="iq-rise mx-auto grid max-w-3xl gap-2 pb-28 md:pb-0">
     <div className="flex items-center justify-between gap-3">
       <Button size="sm" variant="outline" onClick={() => { showTok.current++; rc.stop(); onExit(); }}>← {tr("Games")}</Button>
-      <span className="flex items-center gap-2 text-sm font-bold">{pt.left >= 0 && <span className="border-2 border-foreground px-2 py-0.5">⏱ {Math.ceil(pt.left / 60)} min</span>}<span className="border-2 border-foreground bg-primary px-3 py-0.5">✓ {score}</span></span>
+      <span className="flex items-center gap-2 text-sm font-bold">{pt.left >= 0 && <span className="border-2 border-foreground px-2 py-0.5">⏱ {Math.ceil(pt.left / 60)} min</span>}{streak >= 2 && <span key={streak} className="iq-rise border-2 border-foreground bg-[#f7d9c4] px-2 py-0.5 text-[#1c1a17]">🔥 {streak}</span>}<span className="border-2 border-foreground bg-primary px-3 py-0.5">✓ {score}</span></span>
     </div>
 
     <section ref={cardRef} className="scroll-mt-20 border-2 border-foreground bg-background p-4 shadow-brutal">
@@ -1244,9 +1322,9 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   const plan = mode.endsWith("mixed") ? [...shuffle(Math.random, games)].slice(0, n) : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
   const hc: HCtx = { r: Math.random, used: new Set() };
-  const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)) };
+  const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
   for (const m of plan) {
-    const q = pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? (QMAKERS[m] ?? qHearWord)(qc)
+    const q = pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
       : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } }));
     if (q.kind === "choice" || q.kind === "tap") out.push(q);
   }

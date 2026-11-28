@@ -250,7 +250,7 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Pr
 }
 /** Hadith and Qira'ah questions: the app's readers (same site), made once and kept. */
 async function prepSpoken(dec: BaseAudioContext, q: ReelQ): Promise<Prepared> {
-  const clip = async (url?: string) => (url ? await loadBuf(dec, url).then((buf) => ({ buf, from: 0 })).catch(() => undefined) : undefined);
+  const clip = async (url?: string) => (url ? await loadBuf(dec, url.startsWith("/") ? url : proxied(url)).then((buf) => ({ buf, from: 0 })).catch(() => undefined) : undefined);
   const textOptions = q.kind === "choice" && q.options.some((o) => !o.arabic);
   return { q, reciter: "", pre: q.preAudio ? await clip(q.tts?.pre) : undefined, ans: await clip(q.tts?.ans), secs: textOptions ? 7 : SECS };
 }
