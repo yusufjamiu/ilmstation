@@ -428,8 +428,112 @@ const PROMPTS: Record<string, Record<string, string>> = {
 function promptFor(q: Q, lang: string): string {
   const t = lang === "en" ? undefined : PROMPTS[lang]?.[q.pk];
   if (!t) return q.prompt;
-  const name = q.ps ? (lang === "ar" || lang === "ur" ? q.ps.arabic : q.ps.name) : "";
+  // plain spelling for the title (the Qur'anic marks don't show well outside the Qur'an font)
+  const name = q.ps ? (lang === "ar" || lang === "ur" ? q.ps.arabic.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, "").replace(/ٱ/g, "ا") : q.ps.name) : "";
   return t.replace("{s}", name);
+}
+const QT: Record<string, Partial<Record<string, string>>> = {
+  "Play and learn": {ar: "العب وتعلّم", fr: "Joue et apprends", ur: "کھیلیں اور سیکھیں", ha: "Yi wasa ka koya", id: "Bermain dan belajar", tl: "Maglaro at matuto", yo: "Ṣeré kí o kọ́ ẹ̀kọ́", ig: "Gwuo egwu ma mụta", bn: "খেলুন ও শিখুন", ms: "Bermain dan belajar"},
+  "Games & quizzes": {ar: "ألعاب ومسابقات", fr: "Jeux et quiz", ur: "گیمز اور کوئز", ha: "Wasanni da tambayoyi", id: "Permainan & kuis", tl: "Mga laro at pagsusulit", yo: "Eré àti ìdánwò", ig: "Egwuregwu na ajụjụ", bn: "গেম ও কুইজ", ms: "Permainan & kuiz"},
+  "Pick a subject. Every right answer earns XP.": {ar: "اختر مادة. كل إجابة صحيحة تمنحك نقاط XP.", fr: "Choisis une matière. Chaque bonne réponse rapporte des XP.", ur: "ایک مضمون چنیں۔ ہر درست جواب پر XP ملتے ہیں۔", ha: "Zaɓi darasi. Kowace amsa daidai tana ba ka XP.", id: "Pilih pelajaran. Setiap jawaban benar mendapat XP.", tl: "Pumili ng paksa. Bawat tamang sagot ay may XP.", yo: "Yan ẹ̀kọ́ kan. Gbogbo ìdáhùn tó tọ́ ló ń mú XP wá.", ig: "Họrọ isiokwu. Azịza ọ bụla ziri ezi na-enye XP.", bn: "একটি বিষয় বেছে নিন। প্রতিটি সঠিক উত্তরে XP পাবেন।", ms: "Pilih subjek. Setiap jawapan betul mendapat XP."},
+  "Coming soon": {ar: "قريبًا", fr: "Bientôt", ur: "جلد آ رہا ہے", ha: "Nan ba da daɗewa ba", id: "Segera hadir", tl: "Malapit na", yo: "Ó ń bọ̀ láìpẹ́", ig: "Na-abịa n’oge na-adịghị anya", bn: "শীঘ্রই আসছে", ms: "Akan datang"},
+  "{n} games · ▶ Play": {ar: "{n} ألعاب · ▶ العب", fr: "{n} jeux · ▶ Jouer", ur: "{n} گیمز · ▶ کھیلیں", ha: "Wasanni {n} · ▶ Fara", id: "{n} permainan · ▶ Main", tl: "{n} laro · ▶ Laro", yo: "Eré {n} · ▶ Ṣeré", ig: "Egwuregwu {n} · ▶ Gwuo", bn: "{n}টি গেম · ▶ খেলুন", ms: "{n} permainan · ▶ Main"},
+  "More games": {ar: "ألعاب أخرى", fr: "Plus de jeux", ur: "مزید گیمز", ha: "Ƙarin wasanni", id: "Permainan lainnya", tl: "Iba pang laro", yo: "Àwọn eré míì", ig: "Egwuregwu ndị ọzọ", bn: "আরও গেম", ms: "Lagi permainan"},
+  "{n} from the IlmStation team": {ar: "{n} من فريق IlmStation", fr: "{n} de l’équipe IlmStation", ur: "IlmStation ٹیم کی طرف سے {n}", ha: "{n} daga ƙungiyar IlmStation", id: "{n} dari tim IlmStation", tl: "{n} mula sa IlmStation team", yo: "{n} láti ọ̀dọ̀ ẹgbẹ́ IlmStation", ig: "{n} sitere n’otu IlmStation", bn: "IlmStation টিম থেকে {n}টি", ms: "{n} daripada pasukan IlmStation"},
+  "Subjects": {ar: "المواد", fr: "Matières", ur: "مضامین", ha: "Darussa", id: "Pelajaran", tl: "Mga paksa", yo: "Àwọn ẹ̀kọ́", ig: "Isiokwu", bn: "বিষয়সমূহ", ms: "Subjek"},
+  "Qur’an": {ar: "القرآن", fr: "Coran", ur: "قرآن", ha: "Alƙur’ani", id: "Al-Qur’an", tl: "Qur’an", yo: "Kùránì", ig: "Kọran", bn: "কুরআন", ms: "Al-Quran"},
+  "Daily challenge": {ar: "التحدي اليومي", fr: "Défi du jour", ur: "روزانہ چیلنج", ha: "Ƙalubalen yau", id: "Tantangan harian", tl: "Hamon sa araw-araw", yo: "Ìpèníjà ojoojúmọ́", ig: "Ihe ịma aka kwa ụbọchị", bn: "দৈনিক চ্যালেঞ্জ", ms: "Cabaran harian"},
+  "{n} questions · one try a day": {ar: "{n} أسئلة · محاولة واحدة يوميًا", fr: "{n} questions · un essai par jour", ur: "{n} سوالات · روزانہ ایک کوشش", ha: "Tambayoyi {n} · gwaji ɗaya a rana", id: "{n} soal · satu kali sehari", tl: "{n} tanong · isang subok bawat araw", yo: "Ìbéèrè {n} · ẹ̀ẹ̀kan lójúmọ́", ig: "Ajụjụ {n} · otu ugboro kwa ụbọchị", bn: "{n}টি প্রশ্ন · দিনে একবার", ms: "{n} soalan · sekali sehari"},
+  "You scored {s}/{n} today · new one tomorrow": {ar: "نتيجتك اليوم {s}/{n} · تحدٍّ جديد غدًا", fr: "Ton score : {s}/{n} aujourd’hui · nouveau défi demain", ur: "آج آپ کا اسکور {s}/{n} · کل نیا چیلنج", ha: "Maki {s}/{n} yau · sabo gobe", id: "Skor kamu hari ini {s}/{n} · yang baru besok", tl: "Iskor mo ngayon: {s}/{n} · bago bukas", yo: "O gba {s}/{n} lónìí · tuntun lọ́la", ig: "Ị nwetara {s}/{n} taa · ọhụrụ echi", bn: "আজ আপনার স্কোর {s}/{n} · কাল নতুন", ms: "Skor anda hari ini {s}/{n} · baharu esok"},
+  "Start": {ar: "ابدأ", fr: "Commencer", ur: "شروع کریں", ha: "Fara", id: "Mulai", tl: "Simulan", yo: "Bẹ̀rẹ̀", ig: "Malite", bn: "শুরু", ms: "Mula"},
+  "Board": {ar: "الترتيب", fr: "Classement", ur: "بورڈ", ha: "Jadawali", id: "Papan skor", tl: "Ranggo", yo: "Àtẹ", ig: "Bọọdụ", bn: "বোর্ড", ms: "Papan"},
+  "Questions from": {ar: "الأسئلة من", fr: "Questions tirées de", ur: "سوالات کہاں سے", ha: "Tambayoyi daga", id: "Soal dari", tl: "Mga tanong mula sa", yo: "Àwọn ìbéèrè láti", ig: "Ajụjụ sitere na", bn: "প্রশ্ন কোথা থেকে", ms: "Soalan daripada"},
+  "Short surahs (Juz ʿAmma)": {ar: "قصار السور (جزء عمّ)", fr: "Sourates courtes (Juz ʿAmma)", ur: "چھوٹی سورتیں (پارہ عم)", ha: "Gajerun surori (Juz ʿAmma)", id: "Surah pendek (Juz ʿAmma)", tl: "Maiikling surah (Juz ʿAmma)", yo: "Àwọn sùúrà kúkúrú (Juz ʿAmma)", ig: "Surah ndị dị mkpụmkpụ (Juz ʿAmma)", bn: "ছোট সূরা (আম্মা পারা)", ms: "Surah pendek (Juz ʿAmma)"},
+  "Last 3 juz (28–30)": {ar: "آخر 3 أجزاء (28–30)", fr: "Les 3 derniers juz (28–30)", ur: "آخری 3 پارے (28–30)", ha: "Juz 3 na ƙarshe (28–30)", id: "3 juz terakhir (28–30)", tl: "Huling 3 juz (28–30)", yo: "Juz 3 tó gbẹ̀yìn (28–30)", ig: "Juz 3 ikpeazụ (28–30)", bn: "শেষ ৩ পারা (২৮–৩০)", ms: "3 juz terakhir (28–30)"},
+  "Whole Qur’an": {ar: "القرآن كاملًا", fr: "Tout le Coran", ur: "پورا قرآن", ha: "Alƙur’ani duka", id: "Seluruh Al-Qur’an", tl: "Buong Qur’an", yo: "Gbogbo Kùránì", ig: "Kọran niile", bn: "পুরো কুরআন", ms: "Seluruh Al-Quran"},
+  "Memorisation": {ar: "الحفظ", fr: "Mémorisation", ur: "حفظ", ha: "Haddacewa", id: "Hafalan", tl: "Pagsasaulo", yo: "Àkọ́sórí", ig: "Ncheta", bn: "হিফজ", ms: "Hafazan"},
+  "Know the Qur’an": {ar: "اعرف القرآن", fr: "Connaître le Coran", ur: "قرآن کو جانیں", ha: "San Alƙur’ani", id: "Mengenal Al-Qur’an", tl: "Kilalanin ang Qur’an", yo: "Mọ Kùránì", ig: "Mara Kọran", bn: "কুরআন জানুন", ms: "Kenali Al-Quran"},
+  "Finish the ayah": {ar: "أكمل الآية", fr: "Termine le verset", ur: "آیت مکمل کریں", ha: "Cika ayar", id: "Lengkapi ayatnya", tl: "Tapusin ang ayah", yo: "Parí àyá náà", ig: "Mechaa ayah ahụ", bn: "আয়াতটি সম্পূর্ণ করুন", ms: "Lengkapkan ayat ini"},
+  "Fill in the missing words": {ar: "أكمل الكلمات الناقصة", fr: "Complète les mots manquants", ur: "غائب الفاظ مکمل کریں", ha: "Cike kalmomin da suka ɓace", id: "Lengkapi kata yang hilang", tl: "Punan ang mga nawawalang salita", yo: "Fi àwọn ọ̀rọ̀ tó kù kún un", ig: "Dejupụta okwu ndị na-efu", bn: "হারানো শব্দগুলো পূরণ করুন", ms: "Lengkapkan perkataan yang hilang"},
+  "Pick the next verse": {ar: "اختر الآية التالية", fr: "Choisis le verset suivant", ur: "اگلی آیت چنیں", ha: "Zaɓi aya ta gaba", id: "Pilih ayat berikutnya", tl: "Piliin ang susunod na ayah", yo: "Yan àyá tó kàn", ig: "Họrọ ayah na-esote", bn: "পরের আয়াত বেছে নিন", ms: "Pilih ayat seterusnya"},
+  "Hifz check": {ar: "اختبار الحفظ", fr: "Test de mémorisation", ur: "حفظ کی جانچ", ha: "Gwajin haddace", id: "Cek hafalan", tl: "Pagsusulit sa hifz", yo: "Ìdánwò hifz", ig: "Nlele hifz", bn: "হিফজ পরীক্ষা", ms: "Semak hafazan"},
+  "What comes before?": {ar: "ما الآية السابقة؟", fr: "Quel verset vient avant ?", ur: "پچھلی آیت کون سی ہے؟", ha: "Wace aya ce ta gabace ta?", id: "Ayat apa sebelumnya?", tl: "Ano ang naunang ayah?", yo: "Àyá wo ló ṣáájú rẹ̀?", ig: "Kedu ayah bu ụzọ?", bn: "আগের আয়াত কোনটি?", ms: "Apakah ayat sebelumnya?"},
+  "Arrange the verse": {ar: "رتّب كلمات الآية", fr: "Remets les mots du verset dans l’ordre", ur: "آیت کے الفاظ ترتیب دیں", ha: "Jera kalmomin ayar", id: "Susun kata-kata ayat ini", tl: "Ayusin ang mga salita ng ayah", yo: "To àwọn ọ̀rọ̀ àyá náà lẹ́sẹẹsẹ", ig: "Hazie okwu ayah ahụ n’usoro", bn: "আয়াতের শব্দগুলো সাজান", ms: "Susun perkataan ayat ini"},
+  "How does it begin?": {ar: "بماذا تبدأ؟", fr: "Comment commence-t-elle ?", ur: "کیسے شروع ہوتی ہے؟", ha: "Da me take farawa?", id: "Bagaimana awalnya?", tl: "Paano ito nagsisimula?", yo: "Báwo ló ṣe bẹ̀rẹ̀?", ig: "Kedu ka o si malite?", bn: "কীভাবে শুরু হয়?", ms: "Bagaimana ia bermula?"},
+  "How does it end?": {ar: "بماذا تنتهي؟", fr: "Comment se termine-t-elle ?", ur: "کیسے ختم ہوتی ہے؟", ha: "Da me take ƙarewa?", id: "Bagaimana akhirnya?", tl: "Paano ito nagtatapos?", yo: "Báwo ló ṣe parí?", ig: "Kedu ka o si agwụ?", bn: "কীভাবে শেষ হয়?", ms: "Bagaimana ia berakhir?"},
+  "Find the mistake": {ar: "أين الخطأ؟", fr: "Trouve l’erreur", ur: "غلطی تلاش کریں", ha: "Nemo kuskuren", id: "Temukan kesalahannya", tl: "Hanapin ang mali", yo: "Wá àṣìṣe náà", ig: "Chọta njehie ahụ", bn: "ভুলটি খুঁজুন", ms: "Cari kesilapannya"},
+  "Guess the surah": {ar: "خمّن السورة", fr: "Devine la sourate", ur: "سورت پہچانیں", ha: "Gane surar", id: "Tebak suratnya", tl: "Hulaan ang surah", yo: "Dá sùúrà náà mọ̀", ig: "Chọpụta surah ahụ", bn: "সূরাটি চিনুন", ms: "Teka surahnya"},
+  "Which ayah number?": {ar: "ما رقم الآية؟", fr: "Quel numéro de verset ?", ur: "آیت نمبر کون سا؟", ha: "Aya ta nawa?", id: "Ayat ke berapa?", tl: "Anong numero ng ayah?", yo: "Àyá mélòó?", ig: "Ayah nke ole?", bn: "কত নম্বর আয়াত?", ms: "Ayat ke berapa?"},
+  "Makkah or Madinah?": {ar: "مكية أم مدنية؟", fr: "La Mecque ou Médine ?", ur: "مکی یا مدنی؟", ha: "Makka ko Madina?", id: "Makkah atau Madinah?", tl: "Makkah o Madinah?", yo: "Mẹ́kà tàbí Mẹ́dínà?", ig: "Makkah ka ọ bụ Madinah?", bn: "মক্কা না মদিনা?", ms: "Makkah atau Madinah?"},
+  "What does it mean?": {ar: "ما معناها؟", fr: "Que signifie-t-il ?", ur: "اس کا مطلب کیا ہے؟", ha: "Mene ne ma’anarta?", id: "Apa artinya?", tl: "Ano ang ibig sabihin?", yo: "Kí ni ìtumọ̀ rẹ̀?", ig: "Gịnị ka ọ pụtara?", bn: "এর অর্থ কী?", ms: "Apakah maksudnya?"},
+  "Mixed": {ar: "منوّعة", fr: "Mélange", ur: "ملی جلی", ha: "Gauraye", id: "Campuran", tl: "Halo-halo", yo: "Àdàlù", ig: "Agwakọtara", bn: "মিশ্র", ms: "Campuran"},
+  "The last word is missing. Pick it.": {ar: "الكلمة الأخيرة ناقصة. اخترها.", fr: "Le dernier mot manque. Choisis-le.", ur: "آخری لفظ غائب ہے۔ اسے چنیں۔", ha: "Kalmar ƙarshe ta ɓace. Zaɓe ta.", id: "Kata terakhir hilang. Pilihlah.", tl: "Nawawala ang huling salita. Piliin ito.", yo: "Ọ̀rọ̀ ìkẹyìn kò sí. Yàn án.", ig: "Okwu ikpeazụ na-efu. Họrọ ya.", bn: "শেষ শব্দটি নেই। বেছে নিন।", ms: "Perkataan terakhir hilang. Pilihlah."},
+  "A few words are missing. Pick the right ones.": {ar: "بعض الكلمات ناقصة. اختر الصحيحة.", fr: "Quelques mots manquent. Choisis les bons.", ur: "کچھ الفاظ غائب ہیں۔ صحیح چنیں۔", ha: "Wasu kalmomi sun ɓace. Zaɓi daidai.", id: "Beberapa kata hilang. Pilih yang benar.", tl: "May ilang nawawalang salita. Piliin ang tama.", yo: "Ọ̀rọ̀ díẹ̀ kò sí. Yan èyí tó tọ́.", ig: "Okwu ole na ole na-efu. Họrọ nke ziri ezi.", bn: "কয়েকটি শব্দ নেই। সঠিকগুলো বেছে নিন।", ms: "Beberapa perkataan hilang. Pilih yang betul."},
+  "Go through a surah, one verse after another.": {ar: "تنقّل في السورة آيةً بعد آية.", fr: "Parcours une sourate, verset après verset.", ur: "سورت میں آیت بہ آیت آگے بڑھیں۔", ha: "Bi sura aya bayan aya.", id: "Telusuri surah, ayat demi ayat.", tl: "Daanan ang surah, isa-isang ayah.", yo: "Lọ nínú sùúrà, àyá kan lẹ́yìn òmíràn.", ig: "Gaa n’ime surah, otu ayah n’otu n’otu.", bn: "সূরা ধরে আয়াতের পর আয়াত এগোন।", ms: "Lalui surah, ayat demi ayat."},
+  "No choices. Recite the missing word from memory.": {ar: "بلا خيارات. اقرأ الكلمة الناقصة من حفظك.", fr: "Sans choix. Récite le mot manquant de mémoire.", ur: "کوئی آپشن نہیں۔ غائب لفظ زبانی پڑھیں۔", ha: "Babu zaɓi. Karanta kalmar da ta ɓace daga haddarka.", id: "Tanpa pilihan. Lafalkan kata yang hilang dari hafalan.", tl: "Walang pagpipilian. Bigkasin ang nawawalang salita mula sa memorya.", yo: "Kò sí àṣàyàn. Ka ọ̀rọ̀ tó kù láti orí.", ig: "Enweghị nhọrọ. Gụọ okwu na-efu site n’isi.", bn: "কোনো বিকল্প নেই। মুখস্থ থেকে হারানো শব্দটি পড়ুন।", ms: "Tiada pilihan. Baca perkataan yang hilang dari hafalan."},
+  "Pick the verse before this one.": {ar: "اختر الآية التي قبلها.", fr: "Choisis le verset d’avant.", ur: "اس سے پہلے والی آیت چنیں۔", ha: "Zaɓi ayar da ke gabanta.", id: "Pilih ayat sebelum ini.", tl: "Piliin ang ayah bago nito.", yo: "Yan àyá tó ṣáájú èyí.", ig: "Họrọ ayah tupu nke a.", bn: "এর আগের আয়াতটি বেছে নিন।", ms: "Pilih ayat sebelum ini."},
+  "Tap the words in the right order.": {ar: "اضغط الكلمات بالترتيب الصحيح.", fr: "Touche les mots dans le bon ordre.", ur: "الفاظ کو درست ترتیب میں دبائیں۔", ha: "Taɓa kalmomin bisa tsari.", id: "Ketuk kata-kata sesuai urutan.", tl: "I-tap ang mga salita sa tamang ayos.", yo: "Tẹ àwọn ọ̀rọ̀ ní ètò tó tọ́.", ig: "Pịa okwu ndị ahụ n’usoro ziri ezi.", bn: "সঠিক ক্রমে শব্দগুলোতে চাপুন।", ms: "Ketik perkataan mengikut susunan."},
+  "Pick the first verse of a surah.": {ar: "اختر أول آية في السورة.", fr: "Choisis le premier verset d’une sourate.", ur: "سورت کی پہلی آیت چنیں۔", ha: "Zaɓi ayar farko ta sura.", id: "Pilih ayat pertama surah.", tl: "Piliin ang unang ayah ng surah.", yo: "Yan àyá àkọ́kọ́ sùúrà.", ig: "Họrọ ayah mbụ nke surah.", bn: "সূরার প্রথম আয়াতটি বেছে নিন।", ms: "Pilih ayat pertama surah."},
+  "Pick the last verse of a surah.": {ar: "اختر آخر آية في السورة.", fr: "Choisis le dernier verset d’une sourate.", ur: "سورت کی آخری آیت چنیں۔", ha: "Zaɓi ayar ƙarshe ta sura.", id: "Pilih ayat terakhir surah.", tl: "Piliin ang huling ayah ng surah.", yo: "Yan àyá ìkẹyìn sùúrà.", ig: "Họrọ ayah ikpeazụ nke surah.", bn: "সূরার শেষ আয়াতটি বেছে নিন।", ms: "Pilih ayat terakhir surah."},
+  "One word was swapped. Tap it.": {ar: "تم تبديل كلمة. اضغط عليها.", fr: "Un mot a été changé. Touche-le.", ur: "ایک لفظ بدل دیا گیا ہے۔ اسے دبائیں۔", ha: "An canza kalma ɗaya. Taɓa ta.", id: "Satu kata ditukar. Ketuk kata itu.", tl: "May isang salitang pinalitan. I-tap ito.", yo: "Wọ́n pààrọ̀ ọ̀rọ̀ kan. Tẹ̀ ẹ́.", ig: "Agbanwere otu okwu. Pịa ya.", bn: "একটি শব্দ বদলানো হয়েছে। সেটিতে চাপুন।", ms: "Satu perkataan ditukar. Ketiklah."},
+  "Hear a reciter. Which surah is it?": {ar: "استمع إلى القارئ. ما السورة؟", fr: "Écoute un récitateur. Quelle sourate ?", ur: "قاری کو سنیں۔ کون سی سورت ہے؟", ha: "Saurari mai karatu. Wace sura ce?", id: "Dengarkan qari. Surah apa ini?", tl: "Pakinggan ang qari. Anong surah ito?", yo: "Tẹ́tí sí olùkà. Sùúrà wo ni?", ig: "Gee onye na-agụ ntị. Kedu surah ọ bụ?", bn: "কারীর তিলাওয়াত শুনুন। কোন সূরা?", ms: "Dengar qari. Surah apakah ini?"},
+  "Pick the verse number.": {ar: "اختر رقم الآية.", fr: "Choisis le numéro du verset.", ur: "آیت کا نمبر چنیں۔", ha: "Zaɓi lambar ayar.", id: "Pilih nomor ayat.", tl: "Piliin ang numero ng ayah.", yo: "Yan nọ́mbà àyá náà.", ig: "Họrọ nọmba ayah.", bn: "আয়াতের নম্বর বেছে নিন।", ms: "Pilih nombor ayat."},
+  "Where was this surah revealed?": {ar: "أين نزلت هذه السورة؟", fr: "Où cette sourate a-t-elle été révélée ?", ur: "یہ سورت کہاں نازل ہوئی؟", ha: "A ina aka saukar da wannan sura?", id: "Di mana surah ini turun?", tl: "Saan ibinaba ang surah na ito?", yo: "Níbo ni wọ́n ti sọ sùúrà yìí kalẹ̀?", ig: "Ebee ka e zitere surah a?", bn: "এই সূরা কোথায় নাযিল হয়েছে?", ms: "Di manakah surah ini diturunkan?"},
+  "Pick the meaning in your language.": {ar: "اختر المعنى بلغتك.", fr: "Choisis le sens dans ta langue.", ur: "اپنی زبان میں مطلب چنیں۔", ha: "Zaɓi ma’ana a yarenka.", id: "Pilih artinya dalam bahasamu.", tl: "Piliin ang kahulugan sa iyong wika.", yo: "Yan ìtumọ̀ ní èdè rẹ.", ig: "Họrọ ihe ọ pụtara n’asụsụ gị.", bn: "আপনার ভাষায় অর্থটি বেছে নিন।", ms: "Pilih maksud dalam bahasa anda."},
+  "A bit of every game.": {ar: "شيء من كل لعبة.", fr: "Un peu de chaque jeu.", ur: "ہر گیم سے تھوڑا سا۔", ha: "Kaɗan daga kowane wasa.", id: "Sedikit dari setiap permainan.", tl: "Kaunti sa bawat laro.", yo: "Díẹ̀ nínú gbogbo eré.", ig: "Ntakịrị n’egwuregwu ọ bụla.", bn: "প্রতিটি গেম থেকে একটু।", ms: "Sedikit daripada setiap permainan."},
+  "Games": {ar: "الألعاب", fr: "Jeux", ur: "گیمز", ha: "Wasanni", id: "Permainan", tl: "Mga laro", yo: "Eré", ig: "Egwuregwu", bn: "গেম", ms: "Permainan"},
+  "Question {n} of {t}": {ar: "السؤال {n} من {t}", fr: "Question {n} sur {t}", ur: "سوال {n} از {t}", ha: "Tambaya {n} cikin {t}", id: "Soal {n} dari {t}", tl: "Tanong {n} sa {t}", yo: "Ìbéèrè {n} nínú {t}", ig: "Ajụjụ {n} n’ime {t}", bn: "প্রশ্ন {n} / {t}", ms: "Soalan {n} daripada {t}"},
+  "Easy": {ar: "سهل", fr: "Facile", ur: "آسان", ha: "Mai sauƙi", id: "Mudah", tl: "Madali", yo: "Rọrùn", ig: "Dị mfe", bn: "সহজ", ms: "Mudah"},
+  "Medium": {ar: "متوسط", fr: "Moyen", ur: "درمیانہ", ha: "Matsakaici", id: "Sedang", tl: "Katamtaman", yo: "Àárín", ig: "Etiti", bn: "মাঝারি", ms: "Sederhana"},
+  "Hard": {ar: "صعب", fr: "Difficile", ur: "مشکل", ha: "Mai wuya", id: "Sulit", tl: "Mahirap", yo: "Le", ig: "Siri ike", bn: "কঠিন", ms: "Sukar"},
+  "From memory": {ar: "من الحفظ", fr: "De mémoire", ur: "زبانی", ha: "Daga hadda", id: "Dari hafalan", tl: "Mula sa memorya", yo: "Láti orí", ig: "Site n’isi", bn: "মুখস্থ থেকে", ms: "Dari hafalan"},
+  "Listen": {ar: "استمع", fr: "Écouter", ur: "سنیں", ha: "Saurara", id: "Dengar", tl: "Pakinggan", yo: "Gbọ́", ig: "Gee ntị", bn: "শুনুন", ms: "Dengar"},
+  "Listen (hint)": {ar: "استمع (تلميح)", fr: "Écouter (indice)", ur: "سنیں (اشارہ)", ha: "Saurara (alama)", id: "Dengar (petunjuk)", tl: "Pakinggan (pahiwatig)", yo: "Gbọ́ (àmì)", ig: "Gee ntị (ntụaka)", bn: "শুনুন (ইঙ্গিত)", ms: "Dengar (petunjuk)"},
+  "Next question": {ar: "السؤال التالي", fr: "Question suivante", ur: "اگلا سوال", ha: "Tambaya ta gaba", id: "Soal berikutnya", tl: "Susunod na tanong", yo: "Ìbéèrè tó kàn", ig: "Ajụjụ ọzọ", bn: "পরের প্রশ্ন", ms: "Soalan seterusnya"},
+  "See my score": {ar: "اعرض نتيجتي", fr: "Voir mon score", ur: "میرا اسکور دیکھیں", ha: "Duba makina", id: "Lihat skorku", tl: "Tingnan ang iskor ko", yo: "Wo àmì mi", ig: "Lee akara m", bn: "আমার স্কোর দেখুন", ms: "Lihat skor saya"},
+  "Moving on…": {ar: "ننتقل…", fr: "On continue…", ur: "آگے بڑھ رہے ہیں…", ha: "Ana ci gaba…", id: "Lanjut…", tl: "Susunod na…", yo: "À ń tẹ̀síwájú…", ig: "Na-aga n’ihu…", bn: "এগোচ্ছি…", ms: "Seterusnya…"},
+  "Stay here": {ar: "ابقَ هنا", fr: "Rester ici", ur: "یہیں رکیں", ha: "Tsaya nan", id: "Tetap di sini", tl: "Manatili rito", yo: "Dúró síbí", ig: "Nọrọ ebe a", bn: "এখানে থাকুন", ms: "Kekal di sini"},
+  "Tap Next when you’re ready.": {ar: "اضغط «التالي» عندما تكون جاهزًا.", fr: "Touche Suivant quand tu es prêt.", ur: "تیار ہوں تو اگلا دبائیں۔", ha: "Taɓa Gaba idan ka shirya.", id: "Ketuk Berikutnya jika sudah siap.", tl: "I-tap ang Susunod kapag handa ka na.", yo: "Tẹ Èyí tó kàn nígbà tí o bá ṣetán.", ig: "Pịa Ọzọ mgbe ị dị njikere.", bn: "প্রস্তুত হলে পরেরটিতে চাপুন।", ms: "Ketik Seterusnya apabila sedia."},
+  "Listening to the verse…": {ar: "الاستماع إلى الآية…", fr: "Écoute du verset…", ur: "آیت سنی جا رہی ہے…", ha: "Ana sauraron ayar…", id: "Mendengarkan ayat…", tl: "Pinakikinggan ang ayah…", yo: "À ń gbọ́ àyá náà…", ig: "Na-ege ayah ntị…", bn: "আয়াত শোনা হচ্ছে…", ms: "Mendengar ayat…"},
+  "Recite the missing word from memory, then tap to check.": {ar: "اقرأ الكلمة الناقصة من حفظك، ثم اضغط للتحقق.", fr: "Récite le mot manquant de mémoire, puis touche pour vérifier.", ur: "غائب لفظ زبانی پڑھیں، پھر جانچنے کے لیے دبائیں۔", ha: "Karanta kalmar da ta ɓace daga hadda, sannan ka taɓa don dubawa.", id: "Lafalkan kata yang hilang dari hafalan, lalu ketuk untuk cek.", tl: "Bigkasin ang nawawalang salita mula sa memorya, saka i-tap para tingnan.", yo: "Ka ọ̀rọ̀ tó kù láti orí, lẹ́yìn náà tẹ̀ láti wò ó.", ig: "Gụọ okwu na-efu site n’isi, wee pịa ka i lelee.", bn: "মুখস্থ থেকে হারানো শব্দটি পড়ুন, তারপর যাচাই করতে চাপুন।", ms: "Baca perkataan yang hilang dari hafalan, kemudian ketik untuk semak."},
+  "I knew it": {ar: "عرفتها", fr: "Je savais", ur: "مجھے یاد تھا", ha: "Na sani", id: "Aku tahu", tl: "Alam ko", yo: "Mo mọ̀ ọ́n", ig: "Amaara m ya", bn: "আমি জানতাম", ms: "Saya tahu"},
+  "I didn’t": {ar: "لم أعرفها", fr: "Je ne savais pas", ur: "یاد نہیں تھا", ha: "Ban sani ba", id: "Aku tidak tahu", tl: "Hindi ko alam", yo: "Mi ò mọ̀ ọ́n", ig: "Amaghị m", bn: "জানতাম না", ms: "Saya tidak tahu"},
+  "The reciter reads it after you answer, so the mistake isn’t given away.": {ar: "يقرؤها القارئ بعد إجابتك حتى لا يُكشف الخطأ.", fr: "Le récitateur la lit après ta réponse, pour ne pas révéler l’erreur.", ur: "قاری آپ کے جواب کے بعد پڑھے گا تاکہ غلطی ظاہر نہ ہو۔", ha: "Mai karatu zai karanta bayan ka amsa, don kada a tona kuskuren.", id: "Qari membacanya setelah kamu menjawab, agar kesalahannya tidak ketahuan.", tl: "Bibigkasin ito ng qari pagkasagot mo, para hindi mabunyag ang mali.", yo: "Olùkà yóò kà á lẹ́yìn ìdáhùn rẹ, kí àṣìṣe náà má bàa hàn.", ig: "Onye na-agụ ga-agụ ya mgbe ị zachara, ka njehie ahụ ghara ịpụta ìhè.", bn: "উত্তর দেওয়ার পর কারী পড়বেন, যাতে ভুলটি ধরা না পড়ে।", ms: "Qari membacanya selepas anda menjawab supaya kesilapan tidak terdedah."},
+  "The right word:": {ar: "الكلمة الصحيحة:", fr: "Le bon mot :", ur: "درست لفظ:", ha: "Kalmar da ta dace:", id: "Kata yang benar:", tl: "Ang tamang salita:", yo: "Ọ̀rọ̀ tó tọ́:", ig: "Okwu ziri ezi:", bn: "সঠিক শব্দ:", ms: "Perkataan yang betul:"},
+  "Time’s up": {ar: "انتهى الوقت", fr: "Temps écoulé", ur: "وقت ختم", ha: "Lokaci ya ƙare", id: "Waktu habis", tl: "Ubos na ang oras", yo: "Àkókò ti tán", ig: "Oge agwụla", bn: "সময় শেষ", ms: "Masa tamat"},
+  "Tap the words below, starting with the first word (right to left).": {ar: "اضغط الكلمات بالأسفل، بدءًا بالكلمة الأولى (من اليمين إلى اليسار).", fr: "Touche les mots ci-dessous, en commençant par le premier (de droite à gauche).", ur: "نیچے کے الفاظ دبائیں، پہلے لفظ سے شروع کریں (دائیں سے بائیں)۔", ha: "Taɓa kalmomin da ke ƙasa, farawa da kalma ta farko (daga dama zuwa hagu).", id: "Ketuk kata di bawah, mulai dari kata pertama (kanan ke kiri).", tl: "I-tap ang mga salita sa ibaba, simula sa unang salita (kanan pakaliwa).", yo: "Tẹ àwọn ọ̀rọ̀ ìsàlẹ̀, bẹ̀rẹ̀ láti ọ̀rọ̀ àkọ́kọ́ (ọ̀tún sí òsì).", ig: "Pịa okwu ndị dị n’okpuru, bido n’okwu mbụ (site n’aka nri gaa n’aka ekpe).", bn: "নিচের শব্দগুলোতে চাপুন, প্রথম শব্দ থেকে শুরু করে (ডান থেকে বামে)।", ms: "Ketik perkataan di bawah, bermula dengan perkataan pertama (kanan ke kiri)."},
+  "Clear": {ar: "مسح", fr: "Effacer", ur: "صاف کریں", ha: "Share", id: "Hapus", tl: "Burahin", yo: "Pa á rẹ́", ig: "Hichapụ", bn: "মুছুন", ms: "Kosongkan"},
+  "Couldn’t load the question. Check your internet.": {ar: "تعذّر تحميل السؤال. تحقّق من الإنترنت.", fr: "Impossible de charger la question. Vérifie ta connexion.", ur: "سوال لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کریں۔", ha: "Ba a iya loda tambayar ba. Duba intanet ɗinka.", id: "Soal gagal dimuat. Periksa internetmu.", tl: "Hindi ma-load ang tanong. Suriin ang internet mo.", yo: "Kò ṣeé ṣí ìbéèrè náà. Ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ.", ig: "Enweghị ike ibudata ajụjụ ahụ. Lelee ịntanetị gị.", bn: "প্রশ্ন লোড হয়নি। ইন্টারনেট দেখুন।", ms: "Soalan gagal dimuatkan. Semak internet anda."},
+  "Try again": {ar: "حاول مرة أخرى", fr: "Réessayer", ur: "دوبارہ کوشش کریں", ha: "Sake gwadawa", id: "Coba lagi", tl: "Subukan muli", yo: "Gbìyànjú lẹ́ẹ̀kan sí i", ig: "Nwaa ọzọ", bn: "আবার চেষ্টা করুন", ms: "Cuba lagi"},
+  "Ayah {n}": {ar: "الآية {n}", fr: "Verset {n}", ur: "آیت {n}", ha: "Aya ta {n}", id: "Ayat {n}", tl: "Ayah {n}", yo: "Àyá {n}", ig: "Ayah {n}", bn: "আয়াত {n}", ms: "Ayat {n}"},
+  "Makkah": {ar: "مكة", fr: "La Mecque", ur: "مکہ", ha: "Makka", id: "Makkah", tl: "Makkah", yo: "Mẹ́kà", ig: "Makkah", bn: "মক্কা", ms: "Makkah"},
+  "Madinah": {ar: "المدينة", fr: "Médine", ur: "مدینہ", ha: "Madina", id: "Madinah", tl: "Madinah", yo: "Mẹ́dínà", ig: "Madinah", bn: "মদিনা", ms: "Madinah"},
+  "Surah": {ar: "سورة", fr: "Sourate", ur: "سورہ", ha: "Surat", id: "Surah", tl: "Surah", yo: "Sùúrà", ig: "Surah", bn: "সূরা", ms: "Surah"},
+  "Mā shā’ Allāh!": {ar: "ما شاء الله!", fr: "Mā shā’ Allāh !", ur: "ماشاءاللہ!", ha: "Mā shā’ Allāh!", id: "Mā shā’ Allāh!", tl: "Mā shā’ Allāh!", yo: "Mā shā’ Allāh!", ig: "Mā shā’ Allāh!", bn: "মাশাআল্লাহ!", ms: "Mā shā’ Allāh!"},
+  "Bārak Allāhu fīk!": {ar: "بارك الله فيك!", fr: "Bārak Allāhu fīk !", ur: "بارک اللہ فیک!", ha: "Bārak Allāhu fīk!", id: "Bārak Allāhu fīk!", tl: "Bārak Allāhu fīk!", yo: "Bārak Allāhu fīk!", ig: "Bārak Allāhu fīk!", bn: "বারাকাল্লাহু ফিক!", ms: "Bārak Allāhu fīk!"},
+  "Keep going!": {ar: "واصل!", fr: "Continue !", ur: "جاری رکھیں!", ha: "Ci gaba!", id: "Terus semangat!", tl: "Ituloy mo!", yo: "Máa bá a lọ!", ig: "Gaa n’ihu!", bn: "চালিয়ে যান!", ms: "Teruskan!"},
+  "{s} out of {t}": {ar: "{s} من {t}", fr: "{s} sur {t}", ur: "{t} میں سے {s}", ha: "{s} cikin {t}", id: "{s} dari {t}", tl: "{s} sa {t}", yo: "{s} nínú {t}", ig: "{s} n’ime {t}", bn: "{t}-এর মধ্যে {s}", ms: "{s} daripada {t}"},
+  "Play again": {ar: "العب مرة أخرى", fr: "Rejouer", ur: "دوبارہ کھیلیں", ha: "Sake wasa", id: "Main lagi", tl: "Maglaro muli", yo: "Tún ṣeré", ig: "Gwuo ọzọ", bn: "আবার খেলুন", ms: "Main lagi"},
+  "Back to games": {ar: "العودة إلى الألعاب", fr: "Retour aux jeux", ur: "گیمز پر واپس", ha: "Koma wasanni", id: "Kembali ke permainan", tl: "Bumalik sa mga laro", yo: "Padà sí eré", ig: "Laghachi na egwuregwu", bn: "গেমে ফিরে যান", ms: "Kembali ke permainan"},
+  "Couldn’t save your score to the board.": {ar: "تعذّر حفظ نتيجتك في الترتيب.", fr: "Impossible d’enregistrer ton score.", ur: "آپ کا اسکور محفوظ نہیں ہو سکا۔", ha: "Ba a iya ajiye makinka ba.", id: "Skormu gagal disimpan.", tl: "Hindi na-save ang iskor mo.", yo: "Kò ṣeé fi àmì rẹ pamọ́.", ig: "Enweghị ike ịchekwa akara gị.", bn: "আপনার স্কোর সংরক্ষণ করা যায়নি।", ms: "Skor anda gagal disimpan."},
+  "Today’s board": {ar: "ترتيب اليوم", fr: "Classement du jour", ur: "آج کا بورڈ", ha: "Jadawalin yau", id: "Papan skor hari ini", tl: "Ranggo ngayong araw", yo: "Àtẹ ti òní", ig: "Bọọdụ taa", bn: "আজকের বোর্ড", ms: "Papan hari ini"},
+  "Couldn’t load the board.": {ar: "تعذّر تحميل الترتيب.", fr: "Impossible de charger le classement.", ur: "بورڈ لوڈ نہیں ہو سکا۔", ha: "Ba a iya loda jadawali ba.", id: "Papan skor gagal dimuat.", tl: "Hindi ma-load ang ranggo.", yo: "Kò ṣeé ṣí àtẹ náà.", ig: "Enweghị ike ibudata bọọdụ.", bn: "বোর্ড লোড হয়নি।", ms: "Papan gagal dimuatkan."},
+  "{n} players today": {ar: "{n} لاعبين اليوم", fr: "{n} joueurs aujourd’hui", ur: "آج {n} کھلاڑی", ha: "’Yan wasa {n} yau", id: "{n} pemain hari ini", tl: "{n} manlalaro ngayon", yo: "Òṣèré {n} lónìí", ig: "Ndị egwuregwu {n} taa", bn: "আজ {n} জন খেলোয়াড়", ms: "{n} pemain hari ini"},
+  " · you are #{n}": {ar: " · ترتيبك #{n}", fr: " · tu es n°{n}", ur: " · آپ #{n} ہیں", ha: " · kai ne na {n}", id: " · kamu #{n}", tl: " · ikaw ay #{n}", yo: " · ìwọ ni #{n}", ig: " · ị bụ #{n}", bn: " · আপনি #{n}", ms: " · anda #{n}"},
+  "No one yet. Be the first!": {ar: "لا أحد بعد. كن الأول!", fr: "Personne encore. Sois le premier !", ur: "ابھی کوئی نہیں۔ پہلے بنیں!", ha: "Babu kowa tukuna. Ka zama na farko!", id: "Belum ada. Jadilah yang pertama!", tl: "Wala pa. Maging una!", yo: "Kò sí ẹnìkan síbẹ̀. Jẹ́ àkọ́kọ́!", ig: "Ọ dịbeghị onye. Bụrụ onye mbụ!", bn: "এখনও কেউ নেই। প্রথম হন!", ms: "Belum ada. Jadilah yang pertama!"},
+  "(you)": {ar: "(أنت)", fr: "(toi)", ur: "(آپ)", ha: "(kai)", id: "(kamu)", tl: "(ikaw)", yo: "(ìwọ)", ig: "(gị)", bn: "(আপনি)", ms: "(anda)"},
+  "Pick the next verse: which surah?": {ar: "اختر الآية التالية: أي سورة؟", fr: "Verset suivant : quelle sourate ?", ur: "اگلی آیت: کون سی سورت؟", ha: "Aya ta gaba: wace sura?", id: "Ayat berikutnya: surah apa?", tl: "Susunod na ayah: aling surah?", yo: "Àyá tó kàn: sùúrà wo?", ig: "Ayah na-esote: kedu surah?", bn: "পরের আয়াত: কোন সূরা?", ms: "Ayat seterusnya: surah mana?"},
+  "Surprise me": {ar: "فاجئني", fr: "Surprends-moi", ur: "حیران کریں", ha: "Zaɓa mini", id: "Pilihkan acak", tl: "Sorpresahin mo ako", yo: "Yàn fún mi", ig: "Họrọọ m", bn: "চমকে দিন", ms: "Pilih rawak"},
+  "Next verse": {ar: "الآية التالية", fr: "Verset suivant", ur: "اگلی آیت", ha: "Aya ta gaba", id: "Ayat berikutnya", tl: "Susunod na ayah", yo: "Àyá tó kàn", ig: "Ayah na-esote", bn: "পরের আয়াত", ms: "Ayat seterusnya"},
+};
+/** Quiz screen text in the user's language ({n}, {s}, {t} filled in). */
+function useT() {
+  const { lang } = useLanguage();
+  return (en: string, vars: Record<string, string | number> = {}) => {
+    let out = lang === "en" ? en : QT[en]?.[lang] ?? en;
+    for (const [k, v] of Object.entries(vars)) out = out.replace(`{${k}}`, String(v));
+    return out;
+  };
 }
 const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURIComponent(text)}&lang=${lang}&who=adult`;
 
@@ -437,28 +541,30 @@ const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURICompo
 
 /** Adult Play → Games & quizzes. */
 export function AdultGames() {
+  const tr = useT();
   const [pack, setPack] = useState<Pack | null>(null);
   const [more, setMore] = useState(false);
   const adminGames = useAdminGames("all");
-  if (more) return <div><Button variant="outline" onClick={() => setMore(false)}>← Games &amp; quizzes</Button><div className="mt-4"><KidGames audience="all" /></div></div>;
+  if (more) return <div><Button variant="outline" onClick={() => setMore(false)}>← {tr("Games & quizzes")}</Button><div className="mt-4"><KidGames audience="all" /></div></div>;
   if (pack) return <QuranPack onBack={() => setPack(null)} />;
   return <div className="iq-rise">
-    <p className="text-xs font-bold uppercase text-muted-foreground">Play and learn</p>
-    <h1 className="font-serif text-5xl leading-none">Games &amp; quizzes</h1>
-    <p className="mt-3 text-lg text-muted-foreground">Pick a subject. Every right answer earns XP.</p>
+    <p className="text-xs font-bold uppercase text-muted-foreground">{tr("Play and learn")}</p>
+    <h1 className="font-serif text-5xl leading-none">{tr("Games & quizzes")}</h1>
+    <p className="mt-3 text-lg text-muted-foreground">{tr("Pick a subject. Every right answer earns XP.")}</p>
     <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">{PACKS.map((p) => <button key={p.id} disabled={!p.live} onClick={() => setPack(p)}
       className={cn("flex min-h-40 flex-col justify-between border-2 border-foreground p-5 text-start shadow-brutal transition", p.tint, p.live ? "hover:-translate-y-1" : "opacity-60")}>
       <span className="text-5xl">{p.emoji}</span>
-      <span><b className="block font-serif text-3xl leading-none">{p.title}</b><span dir="rtl" lang="ar" className="font-arabic text-lg">{p.arabic}</span>
-        <span className="mt-1 block text-sm font-semibold">{p.live ? `${p.games} games · ▶ Play` : "Coming soon"}</span></span>
+      <span><b className="block font-serif text-3xl leading-none">{tr(p.title)}</b><span dir="rtl" lang="ar" className="font-arabic text-lg">{p.arabic}</span>
+        <span className="mt-1 block text-sm font-semibold">{p.live ? tr("{n} games · ▶ Play", { n: p.games }) : tr("Coming soon")}</span></span>
     </button>)}</div>
     {adminGames.length > 0 && <button onClick={() => setMore(true)} className="mt-6 flex w-full items-center justify-between border-2 border-foreground bg-background p-5 text-start shadow-brutal">
-      <span><b className="block font-serif text-2xl">More games</b><span className="text-sm text-muted-foreground">{adminGames.length} from the IlmStation team</span></span><ChevronRight />
+      <span><b className="block font-serif text-2xl">{tr("More games")}</b><span className="text-sm text-muted-foreground">{tr("{n} from the IlmStation team", { n: adminGames.length })}</span></span><ChevronRight />
     </button>}
   </div>;
 }
 
 function QuranPack({ onBack }: { onBack: () => void }) {
+  const tr = useT();
   const [mode, setMode] = useState<Mode | null>(null);
   const [daily, setDaily] = useState<"play" | "board" | null>(null);
   const [choosingSurah, setChoosingSurah] = useState(false);
@@ -471,45 +577,45 @@ function QuranPack({ onBack }: { onBack: () => void }) {
   const played = (() => { try { return localStorage.getItem(`iq_qdaily_${today}`); } catch { return null; } })();
   const lv = LEVELS.find(([id]) => id === level) ?? LEVELS[0]!;
 
-  if (daily === "board") return <div className="iq-rise mx-auto max-w-2xl"><Button variant="outline" onClick={() => setDaily(null)}>← Qur’an</Button><div className="mt-4"><DailyBoard date={today} /></div></div>;
+  if (daily === "board") return <div className="iq-rise mx-auto max-w-2xl"><Button variant="outline" onClick={() => setDaily(null)}>← {tr("Qur’an")}</Button><div className="mt-4"><DailyBoard date={today} /></div></div>;
   if (daily === "play") return <QuizRun title="Daily challenge" daily guide={guide} start={() => quranSession("daily", { level: "medium", reciter: "mixed" })} xpLevel="Intermediate" topic="Qur’an: Daily challenge" onExit={() => setDaily(null)} />;
   if (mode) return <QuizRun title={mode.title} guide={guide} start={() => quranSession(mode.id, { level, reciter, surah })} xpLevel={lv[3]} topic={`Qur’an: ${mode.title}`} onExit={() => { setMode(null); setSurah(undefined); }} />;
 
   if (choosingSurah) return <div className="iq-rise">
-    <Button variant="outline" onClick={() => setChoosingSurah(false)}>← Qur’an</Button>
-    <h1 className="mt-4 font-serif text-4xl">📿 Pick the next verse: which surah?</h1>
+    <Button variant="outline" onClick={() => setChoosingSurah(false)}>← {tr("Qur’an")}</Button>
+    <h1 className="mt-4 font-serif text-4xl">📿 {tr("Pick the next verse: which surah?")}</h1>
     <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <button onClick={() => { setChoosingSurah(false); setMode({ id: "chain", title: "Pick the next verse", emoji: "📿", blurb: "" }); }} className="border-2 border-foreground bg-primary p-3 font-bold">🎲 Surprise me</button>
-      {levelSurahs(level).filter((s) => s.ayahs >= 3).map((s) => <button key={s.n} onClick={() => { setSurah(s.n); setChoosingSurah(false); setMode({ id: "chain", title: `Next verse · ${s.name}`, emoji: "📿", blurb: "" }); }}
+      <button onClick={() => { setChoosingSurah(false); setMode({ id: "chain", title: "Pick the next verse", emoji: "📿", blurb: "" }); }} className="border-2 border-foreground bg-primary p-3 font-bold">🎲 {tr("Surprise me")}</button>
+      {levelSurahs(level).filter((s) => s.ayahs >= 3).map((s) => <button key={s.n} onClick={() => { setSurah(s.n); setChoosingSurah(false); setMode({ id: "chain", title: `${tr("Next verse")} · ${s.name}`, emoji: "📿", blurb: "" }); }}
         className="flex items-center justify-between gap-2 border-2 border-foreground bg-background p-3 text-start"><span className="text-sm font-semibold">{s.n}. {s.name}</span><span dir="rtl" lang="ar" className="font-arabic">{s.arabic}</span></button>)}
     </div>
   </div>;
 
   return <div className="iq-rise">
-    <Button variant="outline" onClick={onBack}>← Subjects</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">📖 Qur’an</h1>
+    <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
+    <h1 className="mt-4 font-serif text-5xl leading-none">📖 {tr("Qur’an")}</h1>
 
     <div className="mt-5 flex items-center gap-3 border-2 border-foreground bg-secondary p-3 text-secondary-foreground shadow-brutal">
       <span className="text-3xl">🏆</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-xl leading-tight">Daily challenge</b>
-        <span className="text-xs opacity-90">{played !== null ? `You scored ${played}/${DAILY_N} today · new one tomorrow` : `${DAILY_N} questions · one try a day`}</span></span>
+      <span className="min-w-0 flex-1"><b className="block font-serif text-xl leading-tight">{tr("Daily challenge")}</b>
+        <span className="text-xs opacity-90">{played !== null ? tr("You scored {s}/{n} today · new one tomorrow", { s: played, n: DAILY_N }) : tr("{n} questions · one try a day", { n: DAILY_N })}</span></span>
       {played === null
-        ? <button onClick={() => { unlockAudio(); setDaily("play"); }} className="shrink-0 animate-pulse border-2 border-foreground bg-primary px-3 py-1.5 text-sm font-bold text-foreground shadow-brutal-sm">▶ Start</button>
-        : <button onClick={() => setDaily("board")} className="shrink-0 border-2 border-foreground bg-background px-3 py-1.5 text-sm font-bold text-foreground shadow-brutal-sm"><Trophy className="inline size-4" /> Board</button>}
+        ? <button onClick={() => { unlockAudio(); setDaily("play"); }} className="shrink-0 animate-pulse border-2 border-foreground bg-primary px-3 py-1.5 text-sm font-bold text-foreground shadow-brutal-sm">▶ {tr("Start")}</button>
+        : <button onClick={() => setDaily("board")} className="shrink-0 border-2 border-foreground bg-background px-3 py-1.5 text-sm font-bold text-foreground shadow-brutal-sm"><Trophy className="inline size-4" /> {tr("Board")}</button>}
     </div>
 
     <div className="mt-5 grid gap-3 border-2 border-foreground bg-background p-4">
-      <div><p className="text-xs font-bold uppercase">Questions from</p>
-        <div className="mt-2 flex flex-wrap gap-2">{LEVELS.map(([id, label]) => <Button key={id} size="sm" variant={level === id ? "default" : "outline"} onClick={() => setLevel(id)}>{label}</Button>)}</div></div>
+      <div><p className="text-xs font-bold uppercase">{tr("Questions from")}</p>
+        <div className="mt-2 flex flex-wrap gap-2">{LEVELS.map(([id, label]) => <Button key={id} size="sm" variant={level === id ? "default" : "outline"} onClick={() => setLevel(id)}>{tr(label)}</Button>)}</div></div>
     </div>
 
     {QURAN_GROUPS.map(([group, modes]) => <section key={group} className="mt-6">
-      <h2 className="font-serif text-3xl">{group}</h2>
+      <h2 className="font-serif text-3xl">{tr(group)}</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">{modes.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); if (m.id === "chain") setChoosingSurah(true); else setMode(m); }}
         className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
         <span className="text-4xl">{m.emoji}</span>
-        <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{m.title}</b><span className="text-sm">{m.blurb}</span></span>
-        <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ Start</span>
+        <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
+        <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
       </button>)}</div>
     </section>)}
   </div>;
@@ -538,6 +644,7 @@ const LEVEL_CHIP: Record<string, [string, string]> = { Easy: ["🌱", "bg-[#d7ec
 
 function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = true }: { title: string; start: () => Promise<Session>; onExit: () => void; xpLevel: string; topic: string; daily?: boolean; guide?: boolean }) {
   const { lang } = useLanguage();
+  const tr = useT();
   const [shown, setShown] = useState("");      // the question, in the user's language
   const [speaking, setSpeaking] = useState(false);
   const [ready, setReady] = useState(false);       // the question has been read: the countdown can start
@@ -629,12 +736,12 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   if (finished) return <div className="iq-rise mx-auto grid max-w-2xl gap-4">
     <div className="border-2 border-foreground bg-primary p-8 text-center shadow-brutal">
       <p className="text-6xl">{score >= total * 0.8 ? "🏆" : score >= total / 2 ? "🌟" : "🤲"}</p>
-      <h2 className="mt-3 font-serif text-5xl">{score >= total * 0.8 ? "Mā shā’ Allāh!" : score >= total / 2 ? "Bārak Allāhu fīk!" : "Keep going!"}</h2>
-      <p className="mt-2 text-xl font-semibold">{score} out of {total} · {title}</p>
-      {daily && sent === "fail" && <p className="mt-2 text-sm font-semibold text-[#c94653]">Couldn’t save your score to the board.</p>}
+      <h2 className="mt-3 font-serif text-5xl">{tr(score >= total * 0.8 ? "Mā shā’ Allāh!" : score >= total / 2 ? "Bārak Allāhu fīk!" : "Keep going!")}</h2>
+      <p className="mt-2 text-xl font-semibold">{tr("{s} out of {t}", { s: score, t: total })} · {tr(title)}</p>
+      {daily && sent === "fail" && <p className="mt-2 text-sm font-semibold text-[#c94653]">{tr("Couldn’t save your score to the board.")}</p>}
       <div className="mt-6 flex flex-wrap justify-center gap-3">
-        {!daily && <Button size="lg" variant="outline" className="bg-background" onClick={begin}><RotateCcw /> Play again</Button>}
-        <Button size="lg" variant="outline" className="bg-background" onClick={onExit}>Back to games</Button>
+        {!daily && <Button size="lg" variant="outline" className="bg-background" onClick={begin}><RotateCcw /> {tr("Play again")}</Button>}
+        <Button size="lg" variant="outline" className="bg-background" onClick={onExit}>{tr("Back to games")}</Button>
       </div>
     </div>
     {daily && sent !== "idle" && <DailyBoard date={utcDay()} />}
@@ -649,7 +756,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
   return <div className="iq-rise mx-auto grid max-w-3xl gap-3 pb-28 md:pb-0">
     <div className="flex items-center justify-between gap-3">
-      <Button variant="outline" onClick={() => { showTok.current++; rc.stop(); onExit(); }}>← Games</Button>
+      <Button variant="outline" onClick={() => { showTok.current++; rc.stop(); onExit(); }}>← {tr("Games")}</Button>
       <span className="flex items-center gap-2 text-sm font-bold">{pt.left >= 0 && <span className="border-2 border-foreground px-2 py-1">⏱ {Math.ceil(pt.left / 60)} min</span>}<span className="border-2 border-foreground bg-primary px-3 py-1">✓ {score}</span></span>
     </div>
 
@@ -657,14 +764,14 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
       <div className="-mx-5 -mt-5 mb-4 h-1.5" style={{ background: GOLD }} />
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold uppercase text-muted-foreground">Question {round + 1} of {total}</p>
+          <p className="text-xs font-bold uppercase text-muted-foreground">{tr("Question {n} of {t}", { n: round + 1, t: total })}</p>
           <div className="mt-2"><QuizProgress value={(round + (done ? 1 : 0)) / total * 100} /></div>
         </div>
-        {q && chip && <span className={cn("shrink-0 border-2 border-foreground px-2 py-1 text-xs font-bold", chip[1])}>{chip[0]} {q.tag}</span>}
+        {q && chip && <span className={cn("shrink-0 border-2 border-foreground px-2 py-1 text-xs font-bold", chip[1])}>{chip[0]} {tr(q.tag)}</span>}
         {q && <span aria-label="Seconds left" className={cn("grid size-12 shrink-0 place-items-center border-2 border-foreground text-xl font-extrabold tabular-nums shadow-brutal-sm", !waiting || !ready ? "bg-muted text-muted-foreground" : secs <= 5 ? "animate-pulse bg-[#c94653] text-white" : "bg-background")}>{secs}</span>}
       </div>
 
-      {err && <div className="py-10 text-center"><p>Couldn’t load the question. Check your internet.</p><Button className="mt-3" onClick={() => (session.current ? loadNext(true) : begin())}>Try again</Button></div>}
+      {err && <div className="py-10 text-center"><p>{tr("Couldn’t load the question. Check your internet.")}</p><Button className="mt-3" onClick={() => (session.current ? loadNext(true) : begin())}>{tr("Try again")}</Button></div>}
       {!q && !err && <div className="grid place-items-center py-16"><Loader2 className="size-8 animate-spin" /></div>}
 
       {q && <>
@@ -686,12 +793,12 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
           })}
           {(q.vTo ?? q.verse.length) < q.verse.length && <span className="opacity-50">…</span>}
         </div>}
-        {q.kind === "tap" && !done && <p className="mt-2 text-center text-xs text-muted-foreground">The reciter reads it after you answer, so the mistake isn’t given away.</p>}
-        {q.kind === "tap" && done && <p className="mt-2 text-center text-sm">The right word: <span dir="rtl" lang="ar" className="font-arabic text-2xl text-[#2f7352]">{q.correctWord}</span></p>}
+        {q.kind === "tap" && !done && <p className="mt-2 text-center text-xs text-muted-foreground">{tr("The reciter reads it after you answer, so the mistake isn’t given away.")}</p>}
+        {q.kind === "tap" && done && <p className="mt-2 text-center text-sm">{tr("The right word:")} <span dir="rtl" lang="ar" className="font-arabic text-2xl text-[#2f7352]">{q.correctWord}</span></p>}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {q.rec && (q.preAudio || q.kind === "arrange" || done) && <>
-            <Button size="sm" variant="outline" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore, hide: true }); }}><Volume2 /> {q.kind === "arrange" && !done ? "Listen (hint)" : "Listen"}</Button>
+            <Button size="sm" variant="outline" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore, hide: true }); }}><Volume2 /> {tr(q.kind === "arrange" && !done ? "Listen (hint)" : "Listen")}</Button>
             <span className="text-xs text-muted-foreground">{rc.who ?? q.rec.reciter.name}</span>
           </>}
         </div>
@@ -703,9 +810,9 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
             <button data-plain disabled={done} onClick={() => { unlockAudio(); setPicked(k); mark(k === q.answer); }}
               className={cn("flex min-w-0 flex-1 items-center gap-3 rounded-2xl border-2 border-foreground px-3 py-2.5 text-start shadow-[0_3px_0_var(--foreground)] transition active:translate-y-0.5", st)}>
               <span className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-current text-sm font-bold">{"ABCD"[k]}</span>
-              {o.arabic && !o.sub && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-2xl leading-loose">{o.label}</span>}
-              {o.arabic && o.sub && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-2xl leading-loose">{o.label}</span></span>}
-              {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{o.label}</span>{o.sub && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
+              {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-2xl leading-loose">{o.label}</span>}
+              {o.arabic && o.sub && lang !== "ar" && lang !== "ur" && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-2xl leading-loose">{o.label}</span></span>}
+              {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{/^Ayah \d+$/.test(o.label) ? tr("Ayah {n}", { n: o.label.slice(5) }) : tr(o.label)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
               {done && k === q.answer && <span className="shrink-0 font-bold">✓</span>}
             </button>
             {listen && <button data-plain aria-label="Listen to this verse" onClick={() => { unlockAudio(); void rc.play(listen); }} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground bg-background shadow-[0_3px_0_var(--foreground)]"><Volume2 className="size-5" /></button>}
@@ -716,21 +823,21 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
           <button data-plain disabled={revealed} onClick={() => setRevealed(true)} className={cn("mx-auto grid h-24 w-full max-w-xs place-items-center border-2 border-foreground", revealed ? "bg-[#c9f2dc] text-[#2f7352]" : "border-dashed bg-muted")}>
             {revealed ? <span dir="rtl" lang="ar" className="font-arabic text-4xl">{q.blankWord}</span> : <span className="font-serif text-5xl">?</span>}
           </button>
-          {!revealed && <p className="text-center text-sm text-muted-foreground">Recite the missing word from memory, then tap to check.</p>}
+          {!revealed && <p className="text-center text-sm text-muted-foreground">{tr("Recite the missing word from memory, then tap to check.")}</p>}
           {revealed && !done && <div className="grid grid-cols-2 gap-3">
-            <Button size="lg" className="bg-[#2f7352] text-white hover:bg-[#2f7352]/90" onClick={() => mark(true)}>✓ I knew it</Button>
-            <Button size="lg" variant="outline" onClick={() => mark(false)}>✗ I didn’t</Button>
+            <Button size="lg" className="bg-[#2f7352] text-white hover:bg-[#2f7352]/90" onClick={() => mark(true)}>✓ {tr("I knew it")}</Button>
+            <Button size="lg" variant="outline" onClick={() => mark(false)}>✗ {tr("I didn’t")}</Button>
           </div>}
         </div>}
 
         {q.kind === "arrange" && <ArrangeBoard q={q} order={order} built={built} setBuilt={setBuilt} answered={answered} onCheck={mark} />}
 
         {done && <div className="mt-4 grid gap-3">
-          {picked === null && q.kind !== "reveal" && q.kind !== "arrange" && !answered && <p className="text-sm font-bold">⏱ Time’s up</p>}
+          {picked === null && q.kind !== "reveal" && q.kind !== "arrange" && !answered && <p className="text-sm font-bold">⏱ {tr("Time’s up")}</p>}
           {q.kind === "tap" && q.fullArabic && <p dir="rtl" lang="ar" className="border-2 border-foreground bg-[#fdf8ec] p-3 text-right font-arabic text-xl leading-loose text-[#1c1a17]">{q.fullArabic}</p>}
-          <p className="text-center font-mono text-xs text-muted-foreground">{q.ref}{q.note && <span className="mt-1 block font-sans">{q.note}</span>}</p>
-          <QuizNext label={round + 1 < total ? "Next question" : "See my score"} onClick={goNext} />
-          <p className="text-center text-xs text-muted-foreground">{hold ? "Tap Next when you’re ready." : rc.playing ? "Listening to the verse…" : afterRead ? <>Moving on… <button data-plain className="font-bold underline" onClick={() => setHold(true)}>Stay here</button></> : null}</p>
+          <p dir="auto" className="text-center font-mono text-xs text-muted-foreground">{q.ref.replace(/^Surah /, `${tr("Surah")} `)}{q.note && lang === "en" && <span className="mt-1 block font-sans">{q.note}</span>}</p>
+          <QuizNext label={tr(round + 1 < total ? "Next question" : "See my score")} onClick={goNext} />
+          <p className="text-center text-xs text-muted-foreground">{hold ? tr("Tap Next when you’re ready.") : rc.playing ? tr("Listening to the verse…") : afterRead ? <>{tr("Moving on…")} <button data-plain className="font-bold underline" onClick={() => setHold(true)}>{tr("Stay here")}</button></> : null}</p>
         </div>}
       </>}
     </section>
@@ -738,6 +845,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 }
 
 function ArrangeBoard({ q, order, built, setBuilt, answered, onCheck }: { q: ArrangeQ; order: number[]; built: number[]; setBuilt: (b: number[]) => void; answered: boolean | null; onCheck: (ok: boolean) => void }) {
+  const tr = useT();
   const done = answered !== null;
   // compare words, not positions, so repeated words in a verse don't count as wrong
   const ok = built.length === q.words.length && built.every((idx, i) => q.words[idx] === q.words[i]);
@@ -745,15 +853,16 @@ function ArrangeBoard({ q, order, built, setBuilt, answered, onCheck }: { q: Arr
   const chip = "border-2 border-foreground px-3 py-1 font-arabic text-2xl shadow-brutal-sm transition active:translate-y-0.5";
   return <div className="mt-4 grid gap-3">
     <div dir="rtl" className={cn("flex min-h-20 flex-wrap items-center justify-center gap-2 border-2 border-dashed border-foreground p-3", done ? (answered ? "bg-[#c9f2dc]" : "bg-[#fdecef]") : "bg-[#fdf8ec] text-[#1c1a17]")}>
-      {built.length === 0 && <span dir="ltr" className="text-sm text-muted-foreground">Tap the words below, starting with the first word (right to left).</span>}
+      {built.length === 0 && <span dir="auto" className="text-sm text-muted-foreground">{tr("Tap the words below, starting with the first word (right to left).")}</span>}
       {built.map((idx, i) => <button key={`${idx}-${i}`} data-plain disabled={done} onClick={() => setBuilt(built.filter((_, j) => j !== i))} lang="ar" className={cn(chip, "bg-primary text-foreground")}>{q.words[idx]}</button>)}
     </div>
     {!done && <div dir="rtl" className="flex flex-wrap justify-center gap-2">{order.filter((idx) => !built.includes(idx)).map((idx) => <button key={idx} data-plain onClick={() => setBuilt([...built, idx])} lang="ar" className={cn(chip, "bg-background")}>{q.words[idx]}</button>)}</div>}
-    {!done && built.length > 0 && <Button variant="outline" size="sm" className="justify-self-center" onClick={() => setBuilt([])}><RotateCcw /> Clear</Button>}
+    {!done && built.length > 0 && <Button variant="outline" size="sm" className="justify-self-center" onClick={() => setBuilt([])}><RotateCcw /> {tr("Clear")}</Button>}
   </div>;
 }
 
 function DailyBoard({ date }: { date: string }) {
+  const tr = useT();
   type Row = { name: string; score: number; total: number; secs: number; me: boolean };
   const [data, setData] = useState<{ top: Row[]; mine: Row | null; rank: number | null; players: number } | null>(null);
   const [err, setErr] = useState(false);
@@ -766,14 +875,14 @@ function DailyBoard({ date }: { date: string }) {
     })();
   }, [date]);
   return <div className="border-2 border-foreground bg-background p-5 shadow-brutal">
-    <h2 className="flex items-center gap-2 font-serif text-3xl"><Trophy className="text-[#e6b84a]" /> Today’s board</h2>
-    {err && <p className="mt-3 text-sm text-muted-foreground">Couldn’t load the board.</p>}
+    <h2 className="flex items-center gap-2 font-serif text-3xl"><Trophy className="text-[#e6b84a]" /> {tr("Today’s board")}</h2>
+    {err && <p className="mt-3 text-sm text-muted-foreground">{tr("Couldn’t load the board.")}</p>}
     {!data && !err && <Loader2 className="mt-4 size-6 animate-spin" />}
     {data && <>
-      <p className="mt-1 text-sm text-muted-foreground">{data.players} {data.players === 1 ? "player" : "players"} today{data.rank ? ` · you are #${data.rank}` : ""}</p>
-      {data.top.length === 0 ? <p className="mt-4 text-sm">No one yet. Be the first!</p>
+      <p className="mt-1 text-sm text-muted-foreground">{tr("{n} players today", { n: data.players })}{data.rank ? tr(" · you are #{n}", { n: data.rank }) : ""}</p>
+      {data.top.length === 0 ? <p className="mt-4 text-sm">{tr("No one yet. Be the first!")}</p>
         : <ol className="mt-4 grid gap-1.5">{data.top.map((r, i) => <li key={i} className={cn("flex items-center gap-3 border-2 border-foreground px-3 py-2", r.me ? "bg-primary" : "bg-background")}>
-          <span className="w-7 font-bold">{i < 3 ? ["🥇", "🥈", "🥉"][i] : `#${i + 1}`}</span><span className="flex-1 font-semibold">{r.name}{r.me ? " (you)" : ""}</span>
+          <span className="w-7 font-bold">{i < 3 ? ["🥇", "🥈", "🥉"][i] : `#${i + 1}`}</span><span className="flex-1 font-semibold">{r.name}{r.me ? ` ${tr("(you)")}` : ""}</span>
           <span className="font-bold">{r.score}/{r.total}</span><span className="w-12 text-end text-xs text-muted-foreground">{r.secs}s</span></li>)}</ol>}
     </>}
   </div>;
