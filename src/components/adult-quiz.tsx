@@ -165,7 +165,7 @@ async function fillMissing(c: Ctx): Promise<Q> {
   return { kind: "choice", prompt: "Fill in the missing words", pk: "fill", verse: w, blank, blankLen: len, blankWord: right, context,
     options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
     rec, preAudio: true, stopBefore: blank, preRec: blank === 0 && prev ? { ...rec, ayah: prev.n, global: prev.global } : undefined,
-    ans: { rec, from: blank, ...(blank + len < w.length ? { to: blank + len } : {}) }, secs: 20, ...about(v) };
+    ans: { rec, from: blank }, secs: 20, ...about(v) }; // after answering: from the missing words to the end of the verse
 }
 
 async function onlyHuffaz(c: Ctx): Promise<Q> {
