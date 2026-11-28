@@ -37,7 +37,7 @@ const RECITERS: Reciter[] = [
 ];
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
 type Opt = { label: string; sub?: string; arabic?: boolean };
-type Span = { from?: number; to?: number };
+type Span = { from?: number; to?: number; hide?: boolean };
 type Base = { ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
 type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
@@ -339,7 +339,7 @@ function useRecital() {
     stop(); const tok = cur.current.tok; cur.current.done = resolve;
     const a = player();
     const end = () => { if (cur.current.tok !== tok) return; cur.current.done = undefined; resolve(); };
-    a.onended = end; a.onerror = end; a.src = url;
+    a.onended = end; a.onerror = end; a.volume = 1; a.src = url;
     a.play().catch(end);
   }), [stop]);
   /** Plays one verse, or part of it: `from` = first word (0-based), `to` = stop just before this word.
@@ -352,7 +352,15 @@ function useRecital() {
       if (!t) return null;
       let a = t.from, b = t.to;
       if (part.from) { const w = t.words.find((x) => x[0] === part.from! + 1); if (!w) return null; a = w[1]!; }
-      if (part.to !== undefined) { const c = t.words.find((x) => x[0] === part.to! + 1)?.[1] ?? t.words.find((x) => x[0] === part.to)?.[2]; if (c === undefined) return null; b = c - 60; }
+      if (part.to !== undefined) {
+        // reciters join words, so the next word's sound starts a little before its mark: when hiding it, stop at the
+        // end of the word before (or earlier), with a safety margin
+        const prevEnd = t.words.find((x) => x[0] === part.to)?.[2], nextStart = t.words.find((x) => x[0] === part.to! + 1)?.[1];
+        const c = Math.min(prevEnd ?? Infinity, nextStart ?? Infinity);
+        if (!Number.isFinite(c)) return null;
+        b = c - (part.hide ? 350 : 60);
+        if (b <= a) return null;
+      }
       return [a, b];
     };
     void (async () => {
@@ -372,10 +380,12 @@ function useRecital() {
       a.onended = end; a.onerror = end;
       const go = () => {
         if (cur.current.tok !== tok) return;
+        a.volume = 1;
         setPlaying(true);
         cur.current.t = window.setInterval(() => {
           const ms = a.currentTime * 1000;
           if (ms >= endAt) { end(); return; }
+          a.volume = endAt - ms < 250 && endAt < tr.to ? Math.max(0, (endAt - ms) / 250) : 1;
           let w = -1; for (const x of words) if (ms >= x[1]!) w = x[0]! - 1;
           setActive(w);
         }, 50);
@@ -561,7 +571,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
       if (guide) { setSpeaking(true); await rc.say(guideUrl(t, lang)); if (showTok.current !== tok) return; setSpeaking(false); }
       if (x.preAudio && x.rec) {
         if (x.stopBefore === 0) { if (x.preRec) await rc.play(x.preRec); } // hidden words at the start: recite the verse before instead
-        else await rc.play(x.rec, { to: x.stopBefore });
+        else await rc.play(x.rec, { to: x.stopBefore, hide: true });
       }
       if (showTok.current === tok) setReady(true);
     })();
@@ -679,7 +689,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {q.rec && (q.preAudio || q.kind === "arrange" || done) && <>
-            <Button size="sm" variant="outline" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore }); }}><Volume2 /> {q.kind === "arrange" && !done ? "Listen (hint)" : "Listen"}</Button>
+            <Button size="sm" variant="outline" onClick={() => { unlockAudio(); if (done) void rc.play(q.ans?.rec ?? q.rec!, q.ans ?? {}); else if (q.stopBefore === 0) { if (q.preRec) void rc.play(q.preRec); } else void rc.play(q.rec!, { to: q.stopBefore, hide: true }); }}><Volume2 /> {q.kind === "arrange" && !done ? "Listen (hint)" : "Listen"}</Button>
             <span className="text-xs text-muted-foreground">{rc.who ?? q.rec.reciter.name}</span>
           </>}
         </div>
