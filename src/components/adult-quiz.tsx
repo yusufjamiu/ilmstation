@@ -646,6 +646,8 @@ function promptFor(q: Q, lang: string): string {
   return t.replace("{s}", name);
 }
 const QT: Record<string, Partial<Record<string, string>>> = {
+  "Hadith quiz": {ar: "مسابقة الحديث", fr: "Quiz de hadith", ur: "حدیث کوئز", ha: "Gasar tambayoyin Hadisi", id: "Kuis Hadits", tl: "Pagsusulit sa Hadith", yo: "Ìdánwò Hadith", ig: "Asọmpi Hadith", bn: "হাদিস কুইজ", ms: "Kuiz Hadis"},
+  "Qira’ah quiz": {ar: "مسابقة القراءة", fr: "Quiz de lecture", ur: "قراءت کوئز", ha: "Gasar tambayoyin karatu", id: "Kuis Qira’ah", tl: "Pagsusulit sa Qira’ah", yo: "Ìdánwò kíkà", ig: "Asọmpi ịgụ", bn: "কিরাআত কুইজ", ms: "Kuiz Qira’ah"},
   "Qur’an quiz": {ar: "مسابقة القرآن", fr: "Quiz du Coran", ur: "قرآن کوئز", ha: "Gasar tambayoyin Alƙur’ani", id: "Kuis Al-Qur’an", tl: "Pagsusulit sa Qur’an", yo: "Ìdánwò Kùránì", ig: "Asọmpi Kọran", bn: "কুরআন কুইজ", ms: "Kuiz Al-Quran"},
   "{n} questions": {ar: "{n} أسئلة", fr: "{n} questions", ur: "{n} سوالات", ha: "Tambayoyi {n}", id: "{n} soal", tl: "{n} tanong", yo: "Ìbéèrè {n}", ig: "Ajụjụ {n}", bn: "{n}টি প্রশ্ন", ms: "{n} soalan"},
   "Can you get them all?": {ar: "هل تستطيع الإجابة عنها كلها؟", fr: "Arriveras-tu à tout trouver ?", ur: "کیا آپ سب درست کر سکتے ہیں؟", ha: "Za ka iya amsa duka?", id: "Bisakah kamu menjawab semuanya?", tl: "Masasagot mo ba lahat?", yo: "Ṣé o lè gba gbogbo rẹ̀?", ig: "Ị nwere ike ịza ha niile?", bn: "সবগুলো পারবেন তো?", ms: "Bolehkah anda jawab semuanya?"},
@@ -1225,14 +1227,29 @@ function DailyBoard({ date }: { date: string }) {
 }
 
 /* ---------------- for the Reel maker (Admin → Reels) ---------------- */
-export type ReelQ = ChoiceQ;
-export const REEL_GAMES: [string, string][] = [["surah", "Guess the surah"], ["finish", "Finish the ayah"], ["fill", "Fill in the missing words"], ["mixed", "Mixed"]];
-export const REEL_LEVELS = LEVELS.map(([id, label]) => [id, label] as [string, string]);
-/** n multiple-choice Qur'an questions for a reel. */
-export async function reelQuestions(mode: string, level: string, n = 4): Promise<ReelQ[]> {
-  const plan = mode === "mixed" ? shuffle(Math.random, ["surah", "finish", "fill", pick(Math.random, ["surah", "finish", "fill"])]) : Array.from({ length: n }, () => mode);
+export type ReelQ = ChoiceQ | TapQ;
+export type ReelPack = { id: string; title: string; emoji: string; games: [string, string][]; levels: [string, string][] };
+export const REEL_PACKS: ReelPack[] = [
+  { id: "quran", title: "Qur’an quiz", emoji: "📖", levels: LEVELS.map(([id, label]) => [id, label] as [string, string]),
+    games: [["surah", "Guess the surah"], ["finish", "Finish the ayah"], ["fill", "Fill in the missing words"], ["next", "Pick the next verse"], ["first", "How does it begin?"], ["last", "How does it end?"], ["mistake", "Find the mistake"], ["place", "Makkah or Madinah?"], ["mixed", "Mixed"]] },
+  { id: "hadith", title: "Hadith quiz", emoji: "📜", levels: [],
+    games: [["hfinish", "Finish the hadith"], ["hfill", "Fill in the missing words"], ["hnarr", "Who narrated this hadith?"], ["hsource", "Which book reported this hadith?"], ["hteach", "What does this hadith teach?"], ["hmixed", "Mixed"]] },
+  { id: "qiraah", title: "Qira’ah quiz", emoji: "🔤", levels: QLEVELS,
+    games: [["qhear", "Which letter do you hear?"], ["qsound", "Which one do you hear?"], ["qread", "How do you read it?"], ["qmark", "Name the mark"], ["qmixed", "Mixed"]] },
+];
+/** n questions for a reel (multiple choice, or Find the mistake). */
+export async function reelQuestions(pack: string, mode: string, level: string, n = 4): Promise<ReelQ[]> {
+  const P = REEL_PACKS.find((x) => x.id === pack) ?? REEL_PACKS[0]!;
+  const games = P.games.map(([id]) => id).filter((id) => !id.endsWith("mixed"));
+  const plan = mode.endsWith("mixed") ? [...shuffle(Math.random, games)].slice(0, n) : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
-  for (const m of plan.slice(0, n)) { const q = await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }); if (q.kind === "choice") out.push(q); }
+  const hc: HCtx = { r: Math.random, used: new Set() };
+  const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)) };
+  for (const m of plan) {
+    const q = pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? (QMAKERS[m] ?? qHearWord)(qc)
+      : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } }));
+    if (q.kind === "choice" || q.kind === "tap") out.push(q);
+  }
   return out;
 }
 export const reelPrompt = (q: ReelQ, lang: string) => promptFor(q, lang);
