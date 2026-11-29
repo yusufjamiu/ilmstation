@@ -35,6 +35,7 @@ const RECITERS: Reciter[] = [
   { key: "juhani", name: "Abdullah Al-Juhani", words: false },
   { key: "ghamdi", name: "Saad Al-Ghamdi", words: false },
   { key: "alijaber", name: "Ali Jaber", words: false },
+  { key: "hudhaify", name: "Ali Al-Hudhaify", words: false },
   { key: "baleela", name: "Bandar Baleela", words: false },
   { key: "maher", name: "Maher Al-Muaiqly", words: false, cdn: "ar.mahermuaiqly", bitrate: 128 },
   { key: "ayyub", name: "Muhammad Ayyub", words: false, cdn: "ar.muhammadayyoub", bitrate: 128 },
@@ -122,7 +123,7 @@ const tagOf = (s: SurahMeta) => (s.n >= 78 ? "Easy" : s.n >= 58 ? "Medium" : "Ha
 /** Bigger surahs come up more often (so the whole Qur'an is fair), but every surah can appear. */
 const pickSurah = (r: Rng, list: SurahMeta[]) => { const total = list.reduce((s, x) => s + Math.sqrt(x.ayahs), 0); let v = r() * total; for (const s of list) { v -= Math.sqrt(s.ayahs); if (v <= 0) return s; } return list[list.length - 1]!; };
 /** "Different reciter each question" deals these out evenly, like cards: everyone plays once before anyone repeats. */
-const MIX = ["dosari", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher"];
+const MIX = ["dosari", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher", "alijaber", "hudhaify"];
 let bag: string[] = [];
 function nextMixed(words: boolean): Reciter {
   for (let round = 0; round < 2; round++) {

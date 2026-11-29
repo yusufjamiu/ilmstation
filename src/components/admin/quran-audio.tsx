@@ -7,7 +7,7 @@ import { Field, inputCls, Page, Panel } from "./ui";
 /** Reciters whose recordings have no word timings: we make them with ElevenLabs, so their words light up in the Qur'an quiz. */
 const TO_ALIGN: [string, string, boolean][] = [
   ["raad", "Raad Al-Kurdi", false], ["ghamdi", "Saad Al-Ghamdi", false], ["maher", "Maher Al-Muaiqly", true], ["juhani", "Abdullah Al-Juhani", false],
-  ["alijaber", "Ali Jaber", false], ["baleela", "Bandar Baleela", false], ["ayyub", "Muhammad Ayyub", true],
+  ["alijaber", "Ali Jaber", false], ["hudhaify", "Ali Al-Hudhaify", false], ["baleela", "Bandar Baleela", false], ["ayyub", "Muhammad Ayyub", true],
 ];
 
 export function QuranAudioSection() {
