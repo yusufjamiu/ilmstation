@@ -24,6 +24,7 @@ type View = { scene: "intro" | "q" | "outro"; i: number; phase: "listen" | "coun
 /** One stretch of the reel: what is on screen, and the sound that plays (all times in seconds). */
 type Ev = { start: number; end: number; view: Omit<View, "active">; audio?: { buf: AudioBuffer; from: number }; words?: number[][]; tick?: boolean };
 const FPS = 30, RATE = 48000;
+const MAX_READ = 8, MAX_ANSWER = 6; // seconds: reels keep moving, long verses fade out
 
 const proxied = (u: string) => `/api/audio?u=${encodeURIComponent(u)}`;
 async function loadBuf(ac: BaseAudioContext, url: string) {
@@ -207,7 +208,13 @@ async function mixAudio(ev: Ev[]) {
   const total = ev[ev.length - 1]!.end;
   const oac = new OfflineAudioContext(2, Math.ceil(total * RATE), RATE);
   for (const e of ev) {
-    if (e.audio) { const src = oac.createBufferSource(); src.buffer = e.audio.buf; src.connect(oac.destination); src.start(e.start, e.audio.from, e.end - e.start); }
+    if (e.audio) {
+      const src = oac.createBufferSource(); src.buffer = e.audio.buf;
+      const g = oac.createGain(); src.connect(g); g.connect(oac.destination);
+      const dur = e.end - e.start;
+      if (e.audio.from + dur < e.audio.buf.duration - 0.05 && dur > 0.6) { g.gain.setValueAtTime(1, e.end - 0.4); g.gain.linearRampToValueAtTime(0, e.end); } // cut short: fade out
+      src.start(e.start, e.audio.from, dur);
+    }
     if (e.tick) {
       const last = e.view.left <= 3, o = oac.createOscillator(), g = oac.createGain();
       o.type = "square"; o.frequency.value = last ? 1320 : 880;
@@ -235,14 +242,18 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Pr
     if (q.preAudio) {
       if (q.stopBefore === 0) { if (q.preRec) { const b = await other(q.preRec.ayah); if (b) pre = { buf: b, from: 0 }; } }
       else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: 0, to: (c - 350) / 1000, words: segs }; }
-      else pre = { buf, from: 0, words: segs };
+      else {
+        // only the part of the verse that is on screen, and at most 8 seconds (it fades out)
+        const shownEnd = q.vTo !== undefined && q.verse && q.vTo < q.verse.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;
+        pre = { buf, from: 0, to: Math.min((shownEnd ?? buf.duration * 1000) / 1000, MAX_READ), words: segs };
+      }
     }
     if (q.ans) {
       if (q.ans.rec.ayah === rec.ayah) {
         const from = q.ans.from ? start(q.ans.from) : 0; if (from === undefined) continue;
         const to = q.ans.to !== undefined ? cutBefore(q.ans.to) : undefined;
-        ans = { buf, from: from / 1000, to: to !== undefined ? to / 1000 : undefined, words: segs };
-      } else { const b = await other(q.ans.rec.ayah); if (b) ans = { buf: b, from: 0 }; }
+        ans = { buf, from: from / 1000, to: Math.min(to !== undefined ? to / 1000 : buf.duration, from / 1000 + MAX_ANSWER), words: segs };
+      } else { const b = await other(q.ans.rec.ayah); if (b) ans = { buf: b, from: 0, to: Math.min(b.duration, MAX_ANSWER) }; }
     }
     return { q, reciter: name, pre, ans, secs: SECS };
   }

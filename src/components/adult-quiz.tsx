@@ -93,7 +93,28 @@ function loadSurah(n: number): Promise<Verse[]> {
 }
 
 const LEVELS: [string, string, number, string][] = [["easy", "Short surahs (Juz ʿAmma)", 78, "Beginner"], ["medium", "Last 3 juz (28–30)", 58, "Intermediate"], ["hard", "Whole Qur’an", 1, "Advanced"]];
-const levelSurahs = (l: string) => surahList.filter((s) => s.n >= (LEVELS.find(([id]) => id === l)?.[2] ?? 78));
+/** Where each juz starts (surah, ayah), Hafs / Madani muṣḥaf. */
+const JUZ_START: [number, number][] = [[1, 1], [2, 142], [2, 253], [3, 93], [4, 24], [4, 148], [5, 82], [6, 111], [7, 88], [8, 41], [9, 93], [11, 6], [12, 53], [15, 1], [17, 1],
+  [18, 75], [21, 1], [23, 1], [25, 21], [27, 56], [29, 46], [33, 31], [36, 28], [39, 32], [41, 47], [46, 1], [51, 31], [58, 1], [67, 1], [78, 1]];
+const gAyah = (s: number, a: number) => surahList.find((x) => x.n === s)!.start + a - 1;
+/** Juz n as a range of verse numbers (1–6236). */
+const juzRange = (n: number): [number, number] => [gAyah(...JUZ_START[n - 1]!), n === 30 ? 6236 : gAyah(...JUZ_START[n]!) - 1];
+/** "Questions from": a preset (easy / medium / hard) or the juz the user picked ("juz:1,2,30"). */
+function juzOf(l: string): number[] {
+  if (l.startsWith("juz:")) { const j = l.slice(4).split(",").map(Number).filter((n) => n >= 1 && n <= 30); if (j.length) return [...new Set(j)].sort((a, b) => a - b); }
+  return l === "hard" ? Array.from({ length: 30 }, (_, i) => i + 1) : l === "medium" ? [28, 29, 30] : [30];
+}
+const inScope = (l: string, global: number) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return global >= a && global <= b; });
+/** Surahs with at least one verse in the chosen juz. */
+const levelSurahs = (l: string) => surahList.filter((s) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return s.start <= b && s.start + s.ayahs - 1 >= a; }));
+/** Other surahs for wrong choices: from the chosen juz first, then the nearest ones. */
+const otherSurahs = (r: Rng, l: string, not: number, n = 3) => {
+  const own = shuffle(r, levelSurahs(l).filter((x) => x.n !== not));
+  const near = surahList.filter((x) => x.n !== not && !own.includes(x)).sort((a, b) => Math.abs(a.n - not) - Math.abs(b.n - not));
+  return [...own, ...near].slice(0, n);
+};
+/** How hard, from how much of the Qur'an is in play (for XP). */
+const xpLevelOf = (l: string) => { const n = juzOf(l).length; return n <= 3 ? "Beginner" : n <= 10 ? "Intermediate" : "Advanced"; };
 const tagOf = (s: SurahMeta) => (s.n >= 78 ? "Easy" : s.n >= 58 ? "Medium" : "Hard");
 /** Bigger surahs come up more often (so the whole Qur'an is fair), but every surah can appear. */
 const pickSurah = (r: Rng, list: SurahMeta[]) => { const total = list.reduce((s, x) => s + Math.sqrt(x.ayahs), 0); let v = r() * total; for (const s of list) { v -= Math.sqrt(s.ayahs); if (v <= 0) return s; } return list[list.length - 1]!; };
@@ -123,7 +144,7 @@ async function verseFrom(c: Ctx, ok: (v: Verse, all: Verse[]) => boolean, surahs
   for (let t = 0; t < 10; t++) {
     const s = pickSurah(c.r, surahs);
     const all = await loadSurah(s.n);
-    const good = all.filter((v) => ok(v, all));
+    const good = all.filter((v) => ok(v, all) && inScope(c.s.level, v.global));
     if (good.length) return { v: pick(c.r, good), all };
   }
   throw new Error("No verse found");
@@ -141,9 +162,8 @@ async function gather<T>(c: Ctx, s: SurahMeta, need: number, from: (all: Verse[]
 
 /* ---------------- Qur'an games ---------------- */
 async function guessSurah(c: Ctx): Promise<Q> {
-  const list = levelSurahs(c.s.level);
   const { v } = await verseFrom(c, wc(4, 18));
-  const opts = shuffle(c.r, [v.surah, ...shuffle(c.r, list.filter((x) => x.n !== v.surah.n)).slice(0, 3)]);
+  const opts = shuffle(c.r, [v.surah, ...otherSurahs(c.r, c.s.level, v.surah.n)]);
   return { kind: "choice", prompt: "Guess the surah", pk: "surah", verse: words(v.text), ...win(words(v.text).length), options: opts.map((o) => ({ label: o.arabic, sub: o.name, arabic: true })), answer: opts.indexOf(v.surah),
     rec: recOf(c, v), preAudio: true, secs: 20, ...about(v), fullArabic: undefined };
 }
@@ -214,7 +234,7 @@ async function edgeVerse(c: Ctx, end: "first" | "last"): Promise<Q> {
   const at = async (x: SurahMeta) => { const all = await loadSurah(x.n); return end === "first" ? all[0]! : all[all.length - 1]!; };
   const right = await at(s);
   const seen = new Set([plain(short(right.text))]); const others: Verse[] = [];
-  for (const x of shuffle(c.r, list.filter((y) => y.n !== s.n))) { if (others.length >= 3) break; const v = await at(x); const k = plain(short(v.text)); if (!seen.has(k)) { seen.add(k); others.push(v); } }
+  for (const x of otherSurahs(c.r, c.s.level, s.n, 10)) { if (others.length >= 3) break; const v = await at(x); const k = plain(short(v.text)); if (!seen.has(k)) { seen.add(k); others.push(v); } }
   const opts = shuffle(c.r, [right, ...others]);
   return { kind: "choice", prompt: end === "first" ? `How does Surah ${s.name} begin?` : `How does Surah ${s.name} end?`, pk: end === "first" ? "begin" : "end", ps: s,
     options: opts.map((o) => ({ label: end === "first" ? short(o.text, 9) : shortEnd(o.text), arabic: true })), answer: opts.indexOf(right),
@@ -709,6 +729,10 @@ function promptFor(q: Q, lang: string): string {
   return t.replace("{s}", name);
 }
 const QT: Record<string, Partial<Record<string, string>>> = {
+  "Juz {n}": {ar: "الجزء {n}", fr: "Juz {n}", ur: "پارہ {n}", ha: "Juz’i {n}", id: "Juz {n}", tl: "Juz {n}", yo: "Juz {n}", ig: "Juz {n}", bn: "পারা {n}", ms: "Juzuk {n}"},
+  "{n} juz": {ar: "{n} أجزاء", fr: "{n} juz", ur: "{n} پارے", ha: "Juz’i {n}", id: "{n} juz", tl: "{n} juz", yo: "Juz {n}", ig: "Juz {n}", bn: "{n} পারা", ms: "{n} juzuk"},
+  "Done": {ar: "تم", fr: "OK", ur: "ہو گیا", ha: "Shi ke nan", id: "Selesai", tl: "Tapos", yo: "Ó ti parí", ig: "Emechaala", bn: "হয়ে গেছে", ms: "Selesai"},
+  "Pick one or more juz": {ar: "اختر جزءًا أو أكثر", fr: "Choisis un ou plusieurs juz", ur: "ایک یا زیادہ پارے چنیں", ha: "Zaɓi juz’i ɗaya ko fiye", id: "Pilih satu juz atau lebih", tl: "Pumili ng isa o higit pang juz", yo: "Yan juz kan tàbí jù bẹ́ẹ̀ lọ", ig: "Họrọ otu juz ma ọ bụ karịa", bn: "এক বা একাধিক পারা বেছে নিন", ms: "Pilih satu juzuk atau lebih"},
   "Hadith quiz": {ar: "مسابقة الحديث", fr: "Quiz de hadith", ur: "حدیث کوئز", ha: "Gasar tambayoyin Hadisi", id: "Kuis Hadits", tl: "Pagsusulit sa Hadith", yo: "Ìdánwò Hadith", ig: "Asọmpi Hadith", bn: "হাদিস কুইজ", ms: "Kuiz Hadis"},
   "Qira’ah quiz": {ar: "مسابقة القراءة", fr: "Quiz de lecture", ur: "قراءت کوئز", ha: "Gasar tambayoyin karatu", id: "Kuis Qira’ah", tl: "Pagsusulit sa Qira’ah", yo: "Ìdánwò kíkà", ig: "Asọmpi ịgụ", bn: "কিরাআত কুইজ", ms: "Kuiz Qira’ah"},
   "Qur’an quiz": {ar: "مسابقة القرآن", fr: "Quiz du Coran", ur: "قرآن کوئز", ha: "Gasar tambayoyin Alƙur’ani", id: "Kuis Al-Qur’an", tl: "Pagsusulit sa Qur’an", yo: "Ìdánwò Kùránì", ig: "Asọmpi Kọran", bn: "কুরআন কুইজ", ms: "Kuiz Al-Quran"},
@@ -927,11 +951,11 @@ function QuranPack({ onBack }: { onBack: () => void }) {
   const guide = true; // questions are always read aloud in the user's language
   const today = utcDay();
   const played = (() => { try { return localStorage.getItem(`iq_qdaily_${today}`); } catch { return null; } })();
-  const lv = LEVELS.find(([id]) => id === level) ?? LEVELS[0]!;
+  const [pickingJuz, setPickingJuz] = useState(false);
 
   if (daily === "board") return <div className="iq-rise mx-auto max-w-2xl"><Button variant="outline" onClick={() => setDaily(null)}>← {tr("Qur’an")}</Button><div className="mt-4"><DailyBoard date={today} /></div></div>;
   if (daily === "play") return <QuizRun title="Daily challenge" daily guide={guide} start={() => quranSession("daily", { level: "medium", reciter: "mixed" })} xpLevel="Intermediate" topic="Qur’an: Daily challenge" onExit={() => setDaily(null)} />;
-  if (mode) return <QuizRun title={mode.title} guide={guide} start={() => quranSession(mode.id, { level, reciter, surah })} xpLevel={lv[3]} topic={`Qur’an: ${mode.title}`} onExit={() => { setMode(null); setSurah(undefined); }} />;
+  if (mode) return <QuizRun title={mode.title} guide={guide} start={() => quranSession(mode.id, { level, reciter, surah })} xpLevel={xpLevelOf(level)} topic={`Qur’an: ${mode.title}`} onExit={() => { setMode(null); setSurah(undefined); }} />;
 
   if (choosingSurah) return <div className="iq-rise">
     <Button variant="outline" onClick={() => setChoosingSurah(false)}>← {tr("Qur’an")}</Button>
@@ -956,9 +980,9 @@ function QuranPack({ onBack }: { onBack: () => void }) {
         : <button onClick={() => setDaily("board")} className="shrink-0 border-2 border-foreground bg-background px-3 py-1.5 text-sm font-bold text-foreground shadow-brutal-sm"><Trophy className="inline size-4" /> {tr("Board")}</button>}
     </div>
 
-    <div className="mt-5 grid gap-3 border-2 border-foreground bg-background p-4">
-      <div><p className="text-xs font-bold uppercase">{tr("Questions from")}</p>
-        <div className="mt-2 flex flex-wrap gap-2">{LEVELS.map(([id, label]) => <Button key={id} size="sm" variant={level === id ? "default" : "outline"} onClick={() => setLevel(id)}>{tr(label)}</Button>)}</div></div>
+    <div className="mt-5 border-2 border-foreground bg-background p-4">
+      <p className="text-xs font-bold uppercase">{tr("Questions from")}</p>
+      <JuzPicker value={level} onChange={setLevel} open={pickingJuz} setOpen={setPickingJuz} />
     </div>
 
     {QURAN_GROUPS.map(([group, modes]) => <section key={group} className="mt-6">
@@ -1005,6 +1029,28 @@ function chime(ok: boolean) {
 
 /** IlmStation's own look: cream, charcoal and the logo's gold, bold borders. */
 const GOLD = "#e6b84a";
+/** "Questions from": tap to open, pick any juz (one or several), or a quick preset. */
+function JuzPicker({ value, onChange, open, setOpen }: { value: string; onChange: (v: string) => void; open: boolean; setOpen: (o: boolean) => void }) {
+  const tr = useT();
+  const sel = juzOf(value);
+  const label = sel.length === 30 ? tr("Whole Qur’an") : sel.length === 1 ? tr("Juz {n}", { n: sel[0]! }) + (sel[0] === 30 ? " (ʿAmma)" : "")
+    : sel.every((j, i) => i === 0 || j === sel[i - 1]! + 1) ? `${tr("Juz {n}", { n: sel[0]! })}–${sel.at(-1)}` : tr("{n} juz", { n: sel.length });
+  const toggle = (j: number) => { const next = sel.includes(j) ? sel.filter((x) => x !== j) : [...sel, j]; if (next.length) onChange(`juz:${next.sort((a, b) => a - b).join(",")}`); };
+  return <div className="mt-2">
+    <button data-plain onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-foreground bg-primary px-4 py-2.5 text-start font-bold shadow-[0_3px_0_var(--foreground)]">
+      <span>📖 {label}</span><ChevronRight className={cn("size-5 transition", open && "rotate-90")} />
+    </button>
+    {open && <div className="mt-3 grid gap-3">
+      <div className="flex flex-wrap gap-2">{([["Short surahs (Juz ʿAmma)", "juz:30"], ["Last 3 juz (28–30)", "juz:28,29,30"], ["Whole Qur’an", "hard"]] as const).map(([t, v]) =>
+        <Button key={v} size="sm" variant={juzOf(value).join() === juzOf(v).join() ? "default" : "outline"} onClick={() => onChange(v)}>{tr(t)}</Button>)}</div>
+      <p className="text-xs text-muted-foreground">{tr("Pick one or more juz")}</p>
+      <div className="grid grid-cols-6 gap-2">{Array.from({ length: 30 }, (_, i) => i + 1).map((j) =>
+        <button key={j} data-plain onClick={() => toggle(j)} className={cn("h-10 rounded-xl border-2 border-foreground text-sm font-bold", sel.includes(j) ? "bg-secondary text-secondary-foreground" : "bg-background")}>{j}</button>)}</div>
+      <Button size="sm" className="justify-self-start" onClick={() => setOpen(false)}>✓ {tr("Done")}</Button>
+    </div>}
+  </div>;
+}
+
 function QiraahPack({ onBack }: { onBack: () => void }) {
   const tr = useT();
   const [mode, setMode] = useState<Mode | null>(null);
