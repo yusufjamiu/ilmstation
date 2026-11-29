@@ -697,9 +697,7 @@ const spick = <T,>(c: SCtx, list: T[], key: (x: T) => string) => {
 };
 const personOpt = (k: string) => { const [en, ar, ur, bn] = PEOPLE[k]!; return { label: en, loc: { ar, ur, bn } }; };
 const placeOpt = (k: string) => { const [en, ar, fr, ur, id, bn] = PLACES[k]!; return { label: en, loc: { ar, fr, ur, id, ms: id, bn } }; };
-/** Seerah questions that say "he / his" get the Prophet's name in front, so a viewer knows who is meant. */
-const PROPHET: Record<string, string> = { en: "Prophet Muhammad ﷺ", ar: "النبي محمد ﷺ", fr: "Le Prophète Muhammad ﷺ", ur: "نبی کریم ﷺ", ha: "Annabi Muhammadu ﷺ", id: "Nabi Muhammad ﷺ", tl: "Propeta Muhammad ﷺ", yo: "Ànábì Muhammad ﷺ", ig: "Onye amụma Muhammad ﷺ", bn: "নবী মুহাম্মাদ ﷺ", ms: "Nabi Muhammad ﷺ" };
-const named = (t: Record<string, string>) => (/Prophet/.test(t.en!) || !/\b(he|his|him|uncle|grandfather|daughters?|sons?|wives|wife)\b/i.test(t.en!) ? t : Object.fromEntries(Object.entries(t).map(([l, x]) => [l, `${PROPHET[l] ?? PROPHET.en}: ${x}`])));
+const named = (t: Record<string, string>) => t; // every question now names the Prophet ﷺ in its own words
 function sChoice(c: SCtx, list: SQ[], keys: string[], opt: (k: string) => Opt, pk: string): Q {
   const sq = spick(c, list, (x) => x.q[0]);
   const opts = shuffle(c.r, [sq.a, ...shuffle(c.r, keys.filter((k) => k !== sq.a)).slice(0, 3)]);
