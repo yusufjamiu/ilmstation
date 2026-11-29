@@ -1072,6 +1072,7 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Tap one on the left, then its partner on the right.": {ar: "اضغط على عنصر في اليمين ثم على ما يناسبه.", fr: "Touche un élément à gauche, puis son partenaire à droite.", ur: "بائیں طرف ایک چیز چنیں، پھر دائیں طرف اس کی جوڑی۔", ha: "Taɓa ɗaya a hagu, sannan abokinsa a dama.", id: "Ketuk satu di kiri, lalu pasangannya di kanan.", tl: "Pindutin ang isa sa kaliwa, saka ang kapareha nito sa kanan.", yo: "Tẹ ọ̀kan ní òsì, lẹ́yìn náà ẹnìkejì rẹ̀ ní ọ̀tún.", ig: "Pịa otu n’aka ekpe, wee pịa onye ya n’aka nri.", bn: "বাঁ দিকে একটি চাপুন, তারপর ডান দিকে তার জোড়া।", ms: "Ketik satu di kiri, kemudian pasangannya di kanan."},
   "The right pairs have the same colour.": {ar: "الأزواج الصحيحة بنفس اللون.", fr: "Les bonnes paires ont la même couleur.", ur: "صحیح جوڑیاں ایک ہی رنگ کی ہیں۔", ha: "Ma’aurata daidai suna da launi ɗaya.", id: "Pasangan yang benar berwarna sama.", tl: "Magkapareho ang kulay ng tamang magkapares.", yo: "Àwọn tọkọtaya tó tọ́ ní àwọ̀ kan náà.", ig: "Ụzọ abụọ ziri ezi nwere otu agba.", bn: "সঠিক জোড়াগুলো একই রঙের।", ms: "Pasangan yang betul berwarna sama."},
   "Mistakes: {n}": {ar: "الأخطاء: {n}", fr: "Erreurs : {n}", ur: "غلطیاں: {n}", ha: "Kurakurai: {n}", id: "Kesalahan: {n}", tl: "Mga mali: {n}", yo: "Àṣìṣe: {n}", ig: "Mmejọ: {n}", bn: "ভুল: {n}", ms: "Kesilapan: {n}"},
+  "Say it from memory!": {ar: "اقرأها من حفظك!", fr: "Récite-le de mémoire !", ur: "زبانی پڑھیں!", ha: "Faɗe shi daga haddace!", id: "Ucapkan dari hafalan!", tl: "Bigkasin mula sa memorya!", yo: "Kà á láti orí!", ig: "Kwuo ya site n’isi!", bn: "মুখস্থ থেকে বলুন!", ms: "Sebut dari hafalan!"},
   "All hadith": {ar: "كل الأحاديث", fr: "Tous les hadiths", ur: "تمام احادیث", ha: "Dukkan hadisai", id: "Semua hadis", tl: "Lahat ng hadith", yo: "Gbogbo hadith", ig: "Hadith niile", bn: "সব হাদিস", ms: "Semua hadis"},
   "Hadith {a}–{b}": {ar: "الأحاديث {a}–{b}", fr: "Hadiths {a}–{b}", ur: "احادیث {a}–{b}", ha: "Hadisi {a}–{b}", id: "Hadis {a}–{b}", tl: "Hadith {a}–{b}", yo: "Hadith {a}–{b}", ig: "Hadith {a}–{b}", bn: "হাদিস {a}–{b}", ms: "Hadis {a}–{b}"},
   "{n} hadith": {ar: "{n} أحاديث", fr: "{n} hadiths", ur: "{n} احادیث", ha: "Hadisai {n}", id: "{n} hadis", tl: "{n} hadith", yo: "Hadith {n}", ig: "Hadith {n}", bn: "{n}টি হাদিস", ms: "{n} hadis"},
@@ -1832,11 +1833,12 @@ function DailyBoard({ date }: { date: string }) {
 }
 
 /* ---------------- for the Reel maker (Admin → Reels) ---------------- */
-export type ReelQ = ChoiceQ | TapQ | MatchQ;
+export type ReelQ = ChoiceQ | TapQ | MatchQ | RevealQ | ArrangeQ;
 export type ReelPack = { id: string; title: string; emoji: string; games: [string, string][]; levels: [string, string][] };
 export const REEL_PACKS: ReelPack[] = [
   { id: "quran", title: "Qur’an quiz", emoji: "📖", levels: LEVELS.map(([id, label]) => [id, label] as [string, string]),
-    games: [["surah", "Guess the surah"], ["finish", "Finish the ayah"], ["fill", "Fill in the missing words"], ["next", "Pick the next verse"], ["first", "How does it begin?"], ["last", "How does it end?"], ["mistake", "Find the mistake"], ["place", "Makkah or Madinah?"], ["mixed", "Mixed"]] },
+    games: [["surah", "Guess the surah"], ["finish", "Finish the ayah"], ["fill", "Fill in the missing words"], ["next", "Pick the next verse"], ["first", "How does it begin?"], ["last", "How does it end?"], ["mistake", "Find the mistake"], ["place", "Makkah or Madinah?"],
+      ["prev", "What comes before?"], ["number", "Which ayah number?"], ["meaning", "What does it mean?"], ["arrange", "Arrange the verse"], ["huffaz", "Hifz check"], ["mixed", "Mixed"]] },
   { id: "hadith", title: "Hadith quiz", emoji: "📜", levels: [],
     games: [["hfinish", "Finish the hadith"], ["hfill", "Fill in the missing words"], ["hnarr", "Who narrated this hadith?"], ["hsource", "Which book reported this hadith?"], ["hteach", "What does this hadith teach?"], ["hmixed", "Mixed"]] },
   { id: "qiraah", title: "Qira’ah quiz", emoji: "🔤", levels: QLEVELS,
@@ -1866,7 +1868,7 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
     const q = pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc)
       : pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
       : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } }));
-    if (q.kind === "choice" || q.kind === "tap" || q.kind === "match") out.push(q);
+    out.push(q);
   }
   return out;
 }

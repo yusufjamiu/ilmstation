@@ -57,7 +57,7 @@ function brand(ctx: CanvasRenderingContext2D) {
 function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, revealed: boolean) {
   const all = ("verse" in q ? q.verse : undefined) ?? [];
   const from = q.vFrom ?? 0, to = q.vTo ?? all.length;
-  const blank = q.kind === "choice" ? q.blank : undefined, len = q.kind === "choice" ? q.blankLen ?? 1 : 1;
+  const blank = q.kind === "choice" || q.kind === "reveal" ? q.blank : undefined, len = q.kind === "choice" ? q.blankLen ?? 1 : 1;
   const big = !!q.big;
   const tap = q.kind === "tap" ? q : null;
   ctx.font = big ? "170px Amiri" : "72px Amiri"; ctx.direction = "rtl"; ctx.textBaseline = "middle";
@@ -139,9 +139,11 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   let y = center(reelPrompt(q, lang), 410, "84px 'Instrument Serif'", C.ink, W - PAD * 2, 96);
   // verse / hadith / letter
   if (q.kind === "match") { drawMatch(ctx, q, lang, y + 60, revealed); return; }
+  if (q.kind === "arrange") { drawArrange(ctx, q, y + 40, revealed); return; }
   if ("verse" in q && q.verse) y = drawVerse(ctx, q, v, y + 40, revealed) + 30;
   if (p.reciter) { ctx.font = "500 32px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.fillText(p.reciter, W / 2, y + 10); }
   y += 70;
+  if (q.kind === "reveal" && !revealed) center(trIn(lang, "Say it from memory!"), y + 40, "600 56px 'Work Sans'", C.green);
   if (q.kind !== "choice") return;
   // options: Arabic on the right; names, topics and readings in Latin letters on the left
   const two = q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length <= 12));
@@ -164,7 +166,7 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
       ctx.direction = "ltr";
       if (o.sub && !RTL.has(lang)) { ctx.font = "600 34px 'Work Sans'"; ctx.textAlign = "left"; ctx.fillText(o.sub, x + 116, yy + bh / 2); }
     } else {
-      const text = o.loc ? (o.loc[lang] ?? o.label) : trIn(lang, o.label);
+      const text = o.loc ? (o.loc[lang] ?? o.label) : /^Ayah \d+$/.test(o.label) ? trIn(lang, "Ayah {n}", { n: o.label.slice(5) }) : trIn(lang, o.label);
       ctx.font = long ? "600 40px 'Work Sans'" : "600 46px 'Work Sans'"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr"; ctx.textAlign = "left";
       const labelW = ctx.measureText(text).width;
       ctx.font = "44px Amiri"; const subW = o.sub ? ctx.measureText(o.sub).width : 0;
@@ -180,6 +182,23 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   });
 }
 
+/** Arrange the verse: the words mixed up as tiles; at the reveal, the verse in the right order. */
+function drawArrange(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "arrange" }>, y: number, revealed: boolean) {
+  // the same mixed-up order every frame (no randomness while drawing)
+  const hash = (t: string) => [...t].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  let order = q.words.map((_, i) => i).sort((a, b) => hash(q.words[a]! + a) - hash(q.words[b]! + b));
+  if (order.every((x, i) => x === i)) order = [...order].reverse();
+  const list = revealed ? q.words.map((_, i) => i) : order;
+  ctx.font = "68px Amiri"; ctx.direction = "rtl"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+  const max = W - PAD * 2, sp = 26, th = 130; const rows: number[][] = [[]]; let lw = 0;
+  for (const i of list) { const w = ctx.measureText(q.words[i]!).width + 60; if (lw + w > max && rows.at(-1)!.length) { rows.push([]); lw = 0; } rows.at(-1)!.push(i); lw += w + sp; }
+  rows.forEach((row, ri) => {
+    const widths = row.map((i) => ctx.measureText(q.words[i]!).width + 60); const total = widths.reduce((a, b) => a + b, 0) + sp * (row.length - 1);
+    let x = W / 2 + total / 2; const yy = y + ri * (th + 30);
+    row.forEach((i, k) => { const w = widths[k]!; box(ctx, x - w, yy, w, th, revealed ? "#c9f2dc" : C.cream, 22); ctx.fillStyle = C.ink; ctx.font = "68px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillText(q.words[i]!, x - w / 2, yy + th / 2 + 6); x -= w + sp; });
+  });
+  ctx.direction = "ltr";
+}
 const PAIRS = ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"];
 /** A matching board: words on the left, partners on the right; at the reveal, pairs take one colour and a line joins them. */
 function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "match" }>, lang: string, y: number, revealed: boolean) {
