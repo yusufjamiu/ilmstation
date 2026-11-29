@@ -26,6 +26,8 @@ const TOPICS = ["Qur'an", "Hadith", "Qira'ah", "Arabiyyah", "Seerah", "Fiqh", "K
 function Waitlist() {
   const [email, setEmail] = useState("");
   const [trap, setTrap] = useState("");
+  const [tester, setTester] = useState(false);
+  const [key, setKey] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
 
   async function submit(e: React.FormEvent) {
@@ -101,7 +103,24 @@ function Waitlist() {
         </div>
         <p style={{ marginTop: 6, fontSize: 12, color: "#9a9384" }}>@ilmstation_hq</p>
 
-        <p style={{ marginTop: 40, fontSize: 12, color: "#7d776a" }}>
+        {tester ? (
+          <form
+            onSubmit={(e) => { e.preventDefault(); if (key.trim()) window.location.href = "/app?preview=" + encodeURIComponent(key.trim()); }}
+            style={{ marginTop: 28, display: "flex", gap: 8, justifyContent: "center" }}
+          >
+            <input
+              type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Tester key" aria-label="Tester key"
+              style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #4a463d", background: "#25231f", color: "#f4efe4", fontSize: 14, minWidth: 0 }}
+            />
+            <button type="submit" style={{ padding: "10px 14px", borderRadius: 10, border: "1px solid #4a463d", background: "transparent", color: "#f4efe4", fontSize: 14 }}>Enter</button>
+          </form>
+        ) : (
+          <button onClick={() => setTester(true)} style={{ marginTop: 28, background: "none", border: "none", color: "#7d776a", fontSize: 12, textDecoration: "underline", cursor: "pointer" }}>
+            Tester access
+          </button>
+        )}
+
+        <p style={{ marginTop: 24, fontSize: 12, color: "#7d776a" }}>
           <a href="/privacy" style={{ color: "inherit" }}>Privacy</a> · <a href="/terms" style={{ color: "inherit" }}>Terms</a> · © {new Date().getFullYear()} IlmStation Limited
         </p>
       </div>
