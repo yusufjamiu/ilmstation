@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
 import { NAWAWI, type Hadith } from "@/components/hadith-data";
-import { BREAKS, FNUMS, TERMS } from "@/components/fiqh-data";
+import { BREAKS, FNUMS, HUKM, TERMS } from "@/components/fiqh-data";
 import { ANGELS, BEFORE, EVENTS, INYEAR, NUMS, PEOPLE, PLACES, SL, WHERE, WHO, WOMEN, loc, type SQ } from "@/components/seerah-data";
 import { AWORDS, PERSONS, conjugate, type AWord } from "@/components/arabiyyah-data";
 import { quranEdition, useLanguage } from "@/components/language";
@@ -776,7 +776,13 @@ function fBreak(c: SCtx): Q {
   const x = spick(c, BREAKS, (y) => y.q[0]);
   return { kind: "choice", prompt: x.q[0], pt: loc(x.q), pk: "fbreak", options: [{ label: "Yes" }, { label: "No" }], answer: x.yes ? 0 : 1, tag: "Easy", ref: "", secs: 5 };
 }
-const FMAKERS: Record<string, (c: SCtx) => Q> = { fterm: fTerm, fmean: fMean, fnum: fNum, fbreak: fBreak };
+const HQ: Record<string, string> = { en: "Obligatory or recommended?", ar: "فرض أم سنة؟", fr: "Obligatoire ou recommandé ?", ur: "فرض یا سنت؟", ha: "Farilla ne ko sunna?", id: "Wajib atau sunnah?", tl: "Obligado o inirerekomenda?", yo: "Ọ̀ranyàn ni tàbí sunnah?", ig: "Iwu ka ọ bụ sunnah?", bn: "ফরজ নাকি সুন্নত?", ms: "Wajib atau sunat?" };
+function fHukm(c: SCtx): Q {
+  const x = spick(c, HUKM, (y) => y.q[0]);
+  return { kind: "choice", prompt: `${HQ.en} ${x.q[0]}`, pt: Object.fromEntries(Object.entries(loc(x.q)).map(([l, t]) => [l, `${HQ[l] ?? HQ.en} ${t}`])), pk: "fhukm",
+    options: [{ label: "Obligatory (fard)", sub: "فرض", ar: "فرض" }, { label: "Recommended (sunnah)", sub: "سنة", ar: "سنة" }], answer: x.fard ? 0 : 1, tag: "Medium", ref: "", secs: 7 };
+}
+const FMAKERS: Record<string, (c: SCtx) => Q> = { fterm: fTerm, fmean: fMean, fnum: fNum, fbreak: fBreak, fhukm: fHukm };
 function fiqhSession(mode: string): Promise<Session> {
   const c: SCtx = { r: Math.random, used: new Set() }; const keys = Object.keys(FMAKERS);
   return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((FMAKERS[mode === "fmixed" ? pick(c.r, keys) : mode] ?? fTerm)(c)) });
@@ -785,6 +791,7 @@ const FIQH_MODES: Mode[] = [
   { id: "fterm", title: "What is it called?", emoji: "🏷️", blurb: "Wudu’, tayammum, i‘tikaf, nisab…" },
   { id: "fmean", title: "What does it mean?", emoji: "💬", blurb: "See the word, pick its meaning." },
   { id: "fnum", title: "How many?", emoji: "🔢", blurb: "Rak‘ahs, takbirs, rounds of tawaf, zakat…" },
+  { id: "fhukm", title: "Obligatory or recommended?", emoji: "⚖️", blurb: "Fard or sunnah?" },
   { id: "fbreak", title: "Does it break it?", emoji: "⚠️", blurb: "Wudu’, the fast and the prayer." },
   { id: "fmixed", title: "Mixed", emoji: "🎲", blurb: "A bit of every game." },
 ];
@@ -817,7 +824,7 @@ const PACKS: Pack[] = [
   { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5 },
   { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 8 },
   { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 7 },
-  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 5 },
+  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 6 },
 ];
 
 /* ---------------- reciter with words lighting up ---------------- */
@@ -1006,6 +1013,13 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Wudu’, the fast and the prayer.": {ar: "الوضوء والصوم والصلاة.", fr: "Les ablutions, le jeûne et la prière.", ur: "وضو، روزہ اور نماز۔", ha: "Alwala, azumi da sallah.", id: "Wudhu, puasa, dan shalat.", tl: "Wudu’, ayuno at dasal.", yo: "Àlùwàlá, ààwẹ̀ àti ìrun.", ig: "Wudu’, ibu ọnụ na ekpere.", bn: "অজু, রোজা ও নামাজ।", ms: "Wuduk, puasa dan solat."},
   "Yes": {ar: "نعم", fr: "Oui", ur: "ہاں", ha: "Ee", id: "Ya", tl: "Oo", yo: "Bẹ́ẹ̀ ni", ig: "Ee", bn: "হ্যাঁ", ms: "Ya"},
   "No": {ar: "لا", fr: "Non", ur: "نہیں", ha: "A’a", id: "Tidak", tl: "Hindi", yo: "Rárá", ig: "Mba", bn: "না", ms: "Tidak"},
+  "Arabiyyah quiz": {ar: "مسابقة العربية", fr: "Quiz d’arabe", ur: "عربی کوئز", ha: "Gasar Larabci", id: "Kuis Bahasa Arab", tl: "Pagsusulit sa Arabe", yo: "Ìdánwò Lárúbáwá", ig: "Ajụjụ Arabik", bn: "আরবি কুইজ", ms: "Kuiz Bahasa Arab"},
+  "Seerah quiz": {ar: "مسابقة السيرة", fr: "Quiz de Sîra", ur: "سیرت کوئز", ha: "Gasar Sira", id: "Kuis Sirah", tl: "Pagsusulit sa Seerah", yo: "Ìdánwò Seerah", ig: "Ajụjụ Seerah", bn: "সীরাত কুইজ", ms: "Kuiz Sirah"},
+  "Fiqh quiz": {ar: "مسابقة الفقه", fr: "Quiz de fiqh", ur: "فقہ کوئز", ha: "Gasar Fiƙihu", id: "Kuis Fikih", tl: "Pagsusulit sa Fiqh", yo: "Ìdánwò Fiqh", ig: "Ajụjụ Fiqh", bn: "ফিকহ কুইজ", ms: "Kuiz Fiqah"},
+  "Obligatory or recommended?": {ar: "فرض أم سنة؟", fr: "Obligatoire ou recommandé ?", ur: "فرض یا سنت؟", ha: "Farilla ne ko sunna?", id: "Wajib atau sunnah?", tl: "Obligado o inirerekomenda?", yo: "Ọ̀ranyàn ni tàbí sunnah?", ig: "Iwu ka ọ bụ sunnah?", bn: "ফরজ নাকি সুন্নত?", ms: "Wajib atau sunat?"},
+  "Fard or sunnah?": {ar: "فرض أم سنة؟", fr: "Fard ou sunna ?", ur: "فرض یا سنت؟", ha: "Farilla ko sunna?", id: "Fardu atau sunnah?", tl: "Fard o sunnah?", yo: "Fard tàbí sunnah?", ig: "Fard ka sunnah?", bn: "ফরজ নাকি সুন্নত?", ms: "Fardu atau sunat?"},
+  "Obligatory (fard)": {ar: "فرض", fr: "Obligatoire (fard)", ur: "فرض", ha: "Farilla", id: "Wajib (fardu)", tl: "Obligado (fard)", yo: "Ọ̀ranyàn (fard)", ig: "Iwu (fard)", bn: "ফরজ", ms: "Wajib (fardu)"},
+  "Recommended (sunnah)": {ar: "سنة", fr: "Recommandé (sunna)", ur: "سنت", ha: "Sunna", id: "Sunnah", tl: "Inirerekomenda (sunnah)", yo: "Sunnah", ig: "Sunnah", bn: "সুন্নত", ms: "Sunat"},
   "All hadith": {ar: "كل الأحاديث", fr: "Tous les hadiths", ur: "تمام احادیث", ha: "Dukkan hadisai", id: "Semua hadis", tl: "Lahat ng hadith", yo: "Gbogbo hadith", ig: "Hadith niile", bn: "সব হাদিস", ms: "Semua hadis"},
   "Hadith {a}–{b}": {ar: "الأحاديث {a}–{b}", fr: "Hadiths {a}–{b}", ur: "احادیث {a}–{b}", ha: "Hadisi {a}–{b}", id: "Hadis {a}–{b}", tl: "Hadith {a}–{b}", yo: "Hadith {a}–{b}", ig: "Hadith {a}–{b}", bn: "হাদিস {a}–{b}", ms: "Hadis {a}–{b}"},
   "{n} hadith": {ar: "{n} أحاديث", fr: "{n} hadiths", ur: "{n} احادیث", ha: "Hadisai {n}", id: "{n} hadis", tl: "{n} hadith", yo: "Hadith {n}", ig: "Hadith {n}", bn: "{n}টি হাদিস", ms: "{n} hadis"},
@@ -1728,7 +1742,10 @@ export const REEL_PACKS: ReelPack[] = [
   { id: "hadith", title: "Hadith quiz", emoji: "📜", levels: [],
     games: [["hfinish", "Finish the hadith"], ["hfill", "Fill in the missing words"], ["hnarr", "Who narrated this hadith?"], ["hsource", "Which book reported this hadith?"], ["hteach", "What does this hadith teach?"], ["hmixed", "Mixed"]] },
   { id: "qiraah", title: "Qira’ah quiz", emoji: "🔤", levels: QLEVELS,
-    games: [["qhear", "Which letter do you hear?"], ["qsound", "Which one do you hear?"], ["qread", "How do you read it?"], ["qmark", "Name the mark"], ["qmixed", "Mixed"]] },
+    games: [["qhear", "Which letter do you hear?"], ["qsound", "Which one do you hear?"], ["qread", "How do you read it?"], ["qmark", "Name the mark"], ["qsun", "Sun or moon letter?"], ["qmixed", "Mixed"]] },
+  { id: "arabiyyah", title: "Arabiyyah quiz", emoji: "✍️", levels: [], games: ARABIYYAH_MODES.map((m) => [m.id, m.title]) },
+  { id: "seerah", title: "Seerah quiz", emoji: "🌙", levels: [], games: SEERAH_MODES.map((m) => [m.id, m.title]) },
+  { id: "fiqh", title: "Fiqh quiz", emoji: "🕌", levels: [], games: FIQH_MODES.map((m) => [m.id, m.title]) },
 ];
 /** n questions for a reel (multiple choice, or Find the mistake). */
 export async function reelQuestions(pack: string, mode: string, level: string, n = 4): Promise<ReelQ[]> {
@@ -1738,8 +1755,10 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   const out: ReelQ[] = [];
   const hc: HCtx = { r: Math.random, used: new Set() };
   const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
+  const ac: ACtx = { r: Math.random, used: new Set() }; const sc: SCtx = { r: Math.random, used: new Set() };
   for (const m of plan) {
-    const q = pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
+    const q = pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc)
+      : pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
       : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } }));
     if (q.kind === "choice" || q.kind === "tap") out.push(q);
   }

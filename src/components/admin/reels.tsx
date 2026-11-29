@@ -154,16 +154,16 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
     ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x + 60, yy + bh / 2, 32, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = ink; ctx.font = "700 34px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ABCD"[k]!, x + 60, yy + bh / 2);
     const inner = bw - 150;
-    const arabicLabel = o.arabic || (RTL.has(lang) && !!o.ar);
-    if (arabicLabel) {
-      const text = o.arabic ? o.label : o.ar!;
+    const arText = o.arabic ? o.label : RTL.has(lang) ? (o.loc?.[lang] ?? o.ar) : undefined;
+    if (arText) {
+      const text = arText;
       ctx.font = long ? "50px Amiri" : "60px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right";
       const lines = wrap(ctx, text, inner).slice(0, 2); const lh2 = long ? 68 : 0;
       lines.forEach((l, li) => ctx.fillText(l, x + bw - 36, yy + bh / 2 + (li - (lines.length - 1) / 2) * lh2));
       ctx.direction = "ltr";
       if (o.sub && !RTL.has(lang)) { ctx.font = "600 34px 'Work Sans'"; ctx.textAlign = "left"; ctx.fillText(o.sub, x + 116, yy + bh / 2); }
     } else {
-      const text = trIn(lang, o.label);
+      const text = o.loc ? (o.loc[lang] ?? o.label) : trIn(lang, o.label);
       ctx.font = long ? "600 40px 'Work Sans'" : "600 46px 'Work Sans'"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr"; ctx.textAlign = "left";
       const labelW = ctx.measureText(text).width;
       ctx.font = "44px Amiri"; const subW = o.sub ? ctx.measureText(o.sub).width : 0;
