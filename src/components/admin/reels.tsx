@@ -16,7 +16,23 @@ const SECS = 5;
 const LANGS: [string, string][] = [["en", "English"], ["ar", "العربية"], ["fr", "Français"], ["ur", "اردو"], ["ha", "Hausa"], ["yo", "Yorùbá"], ["ig", "Igbo"], ["id", "Indonesia"], ["tl", "Filipino"], ["bn", "বাংলা"], ["ms", "Melayu"]];
 // reciters with one-verse files and word times (Quran.com), so the words light up and a hidden word is never heard
 /** Reciters a reel can use: those with word timings on Quran.com (so the reel can stop before a hidden word). */
-const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.husary", "Mahmoud Al-Husary"], ["ar.minshawi", "Al-Minshawi"], ["ar.abdulbasitmurattal", "Abdul Basit"], ["ar.abdurrahmaansudais", "Abdur-Rahman As-Sudais"], ["ar.shaatree", "Abu Bakr Ash-Shatri"], ["ar.hanirifai", "Hani Ar-Rifai"]];
+const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.husary", "Mahmoud Al-Husary"], ["ar.minshawi", "Al-Minshawi"], ["ar.abdulbasitmurattal", "Abdul Basit"], ["ar.abdurrahmaansudais", "Abdur-Rahman As-Sudais"], ["ar.shaatree", "Abu Bakr Ash-Shatri"], ["ar.hanirifai", "Hani Ar-Rifai"],
+  // the app's other reciters (through /api/recite). Dosari and Shuraim have word times; the rest only when Admin → Quiz reciters has made them,
+  // otherwise they read whole verses (Guess the surah, next verse…) and a reciter with word times steps in for "hidden word" questions.
+  // Their audio is one file per surah, so only surahs up to about 8 MB (most short surahs) can be used; longer ones fall back to another reciter.
+  ["app:dosari", "Yasser Al-Dosari"], ["app:shuraim", "Saud Ash-Shuraim"], ["app:maher", "Maher Al-Muaiqly"], ["app:ayyub", "Muhammad Ayyub"], ["app:raad", "Raad Al-Kurdi"],
+  ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"]];
+type Src = { url: string; base: number; end?: number; segs: number[][] }; // base/end: where the verse is in the file (ms)
+const appCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; url?: string; words?: number[][] }> } | null>>();
+/** Where one verse is, for any reciter: its file, where the verse starts and ends in it, and the word times (if any). */
+async function verseSource(id: string, surah: number, ayah: number): Promise<Src | null> {
+  if (!id.startsWith("app:")) { const t = await wordTimings(id, surah, ayah).catch(() => null); return t?.segs.length ? { url: t.url, base: 0, segs: t.segs.map((x) => [x.word, x.start, x.end]) } : null; }
+  const key = `${id}:${surah}`;
+  if (!appCache.has(key)) appCache.set(key, fetch(`/api/recite?r=${id.slice(4)}&s=${surah}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const j = await appCache.get(key)!; const v = j?.verses[ayah]; if (!j || !v) return null;
+  if (v.url) return { url: v.url, base: 0, segs: v.words ?? [] }; // one file per verse
+  return { url: j.url, base: v.from, end: v.to, segs: v.words ?? [] };
+}
 const C = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17" };
 const RTL = new Set(["ar", "ur"]);
 
@@ -304,31 +320,37 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
   // the chosen reciters take turns (question 1 → first, question 2 → second…); the others are backups if one has no timing
   const mine = RECITERS.filter(([id]) => picked.includes(id)); const list = mine.length ? mine : RECITERS;
   const order = [...list.slice(k % list.length), ...list.slice(0, k % list.length), ...RECITERS.filter((r) => !list.includes(r))];
+  // this question needs word times if the reciter must stop before a hidden word or start in the middle of the verse
+  const needWords = q.stopBefore !== undefined && q.stopBefore > 0 || !!q.ans?.from || q.ans?.to !== undefined;
+  const bufs = new Map<string, Promise<AudioBuffer | null>>();
+  const load = (url: string) => { if (!bufs.has(url)) bufs.set(url, loadBuf(dec, proxied(url)).catch(() => null)); return bufs.get(url)!; };
   for (const [id, name] of order) {
-    const t = await wordTimings(id, rec.surah, rec.ayah).catch(() => null);
-    if (!t?.segs.length) continue;
-    const segs = t.segs.map((x) => [x.word, x.start, x.end]);
-    const buf = await loadBuf(dec, proxied(t.url)).catch(() => null);
-    if (!buf) continue;
+    const src = await verseSource(id, rec.surah, rec.ayah);
+    if (!src || (needWords && !src.segs.length)) continue;
+    const segs = src.segs;
+    const buf = await load(src.url);
+    if (!buf) continue; // too big or not reachable: the next reciter
+    const vEnd = (src.end ?? buf.duration * 1000) / 1000, base = src.base / 1000;
     const start = (w: number) => segs.find((x) => x[0] === w + 1)?.[1];
     const cutBefore = (w: number) => { const c = Math.min(segs.find((x) => x[0] === w)?.[2] ?? Infinity, start(w) ?? Infinity); return Number.isFinite(c) ? c : undefined; };
-    const other = async (ayah: number) => { const o = await wordTimings(id, rec.surah, ayah).catch(() => null); return o ? loadBuf(dec, proxied(o.url)).catch(() => null) : null; };
+    /** Another whole verse by the same reciter (the verse before, or the answer verse). */
+    const other = async (ayah: number): Promise<Clip | null> => { const o = await verseSource(id, rec.surah, ayah); const b = o ? await load(o.url) : null; return o && b ? { buf: b, from: o.base / 1000, to: (o.end ?? b.duration * 1000) / 1000 } : null; };
     let pre: Clip | undefined, ans: Clip | undefined;
     if (q.preAudio) {
-      if (q.stopBefore === 0) { if (q.preRec) { const b = await other(q.preRec.ayah); if (b) pre = { buf: b, from: 0 }; } }
-      else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: 0, to: (c - 120) / 1000, words: segs }; }
+      if (q.stopBefore === 0) { if (q.preRec) { const c = await other(q.preRec.ayah); if (c) pre = c; } }
+      else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: base, to: (c - 120) / 1000, words: segs }; }
       else {
         // only the part of the verse that is on screen, and at most 8 seconds (it fades out)
         const vv = "verse" in q ? q.verse : undefined; const shownEnd = q.vTo !== undefined && vv && q.vTo < vv.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;
-        pre = { buf, from: 0, to: Math.min((shownEnd ?? buf.duration * 1000) / 1000, MAX_READ), words: segs };
+        pre = { buf, from: base, to: Math.min(shownEnd !== undefined ? shownEnd / 1000 : vEnd, base + MAX_READ), words: segs };
       }
     }
     if (q.ans) {
       if (q.ans.rec.ayah === rec.ayah) {
-        const from = q.ans.from ? start(q.ans.from) : 0; if (from === undefined) continue;
+        const fromMs = q.ans.from ? start(q.ans.from) : src.base; if (fromMs === undefined) continue;
         const to = q.ans.to !== undefined ? cutBefore(q.ans.to) : undefined;
-        ans = { buf, from: from / 1000, to: Math.min(to !== undefined ? to / 1000 : buf.duration, from / 1000 + MAX_ANSWER), words: segs };
-      } else { const b = await other(q.ans.rec.ayah); if (b) ans = { buf: b, from: 0, to: Math.min(b.duration, MAX_ANSWER) }; }
+        ans = { buf, from: fromMs / 1000, to: Math.min(to !== undefined ? to / 1000 : vEnd, fromMs / 1000 + MAX_ANSWER), words: segs };
+      } else { const c = await other(q.ans.rec.ayah); if (c) ans = { ...c, to: Math.min(c.to ?? c.buf.duration, c.from + MAX_ANSWER) }; }
     }
     return { q, reciter: name, pre, ans, secs: SECS };
   }

@@ -7,7 +7,7 @@ export async function handleAudio(request: Request): Promise<Response> {
   const bad = (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } });
   let target: URL;
   try { target = new URL(new URL(request.url).searchParams.get("u") ?? ""); } catch { return bad(400, "bad-url"); }
-  if (target.protocol !== "https:" || !HOSTS.has(target.hostname)) return bad(400, "host-not-allowed");
+  if (target.protocol !== "https:" || !(HOSTS.has(target.hostname) || target.hostname.endsWith(".mp3quran.net"))) return bad(400, "host-not-allowed");
   const r = await fetch(target).catch(() => null);
   if (!r?.ok || !r.body) return bad(502, "source-failed");
   if (Number(r.headers.get("content-length") ?? 0) > 8 * 1024 * 1024) return bad(413, "too-big");
