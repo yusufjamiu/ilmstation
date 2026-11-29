@@ -1,7 +1,8 @@
+import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { REEL_PACKS, answerText, markReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { JuzPicker, REEL_PACKS, answerText, markReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { Field, inputCls, Page, Panel } from "./ui";
 
@@ -14,7 +15,8 @@ const W = 1080, H = 1920, PAD = 72;
 const SECS = 5;
 const LANGS: [string, string][] = [["en", "English"], ["ar", "العربية"], ["fr", "Français"], ["ur", "اردو"], ["ha", "Hausa"], ["yo", "Yorùbá"], ["ig", "Igbo"], ["id", "Indonesia"], ["tl", "Filipino"], ["bn", "বাংলা"], ["ms", "Melayu"]];
 // reciters with one-verse files and word times (Quran.com), so the words light up and a hidden word is never heard
-const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.husary", "Mahmoud Al-Husary"], ["ar.minshawi", "Al-Minshawi"], ["ar.abdulbasitmurattal", "Abdul Basit"], ["ar.abdurrahmaansudais", "Abdur-Rahman As-Sudais"]];
+/** Reciters a reel can use: those with word timings on Quran.com (so the reel can stop before a hidden word). */
+const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.husary", "Mahmoud Al-Husary"], ["ar.minshawi", "Al-Minshawi"], ["ar.abdulbasitmurattal", "Abdul Basit"], ["ar.abdurrahmaansudais", "Abdur-Rahman As-Sudais"], ["ar.shaatree", "Abu Bakr Ash-Shatri"], ["ar.hanirifai", "Hani Ar-Rifai"]];
 const C = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17" };
 const RTL = new Set(["ar", "ur"]);
 
@@ -148,7 +150,7 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   // options: Arabic on the right; names, topics and readings in Latin letters on the left
   const two = q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length <= 12));
   const long = q.options.some((o) => (o.arabic ? o.label.split(" ").length > 4 : o.label.length > 26));
-  const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = long ? 180 : 150;
+  const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = long && !q.options.every((o) => o.arabic) ? 180 : 150;
   // full verse meanings: smaller text, up to 5 lines, boxes as tall as the longest meaning (and all of it fitting on screen)
   if (q.options.some((o) => !o.arabic && !o.loc && o.label.length > 60)) { drawParagraphs(ctx, q, lang, y, revealed); return; }
   q.options.forEach((o, k) => {
@@ -162,8 +164,10 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
     const arText = o.arabic ? o.label : RTL.has(lang) ? (o.loc?.[lang] ?? o.ar) : undefined;
     if (arText) {
       const text = arText;
-      ctx.font = long ? "50px Amiri" : "60px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right";
-      const lines = wrap(ctx, text, inner).slice(0, 2); const lh2 = long ? 68 : 0;
+      ctx.font = long ? "54px Amiri" : "60px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right";
+      // one line only: if the option is long, show the words that fit and "…" (two cramped lines look jam-packed)
+      const wd = text.split(" "); let one = text; for (let m = wd.length; m > 1 && ctx.measureText(one).width > inner; m--) one = `${wd.slice(0, m - 1).join(" ")} …`;
+      const lines = [one]; const lh2 = 0;
       lines.forEach((l, li) => ctx.fillText(l, x + bw - 36, yy + bh / 2 + (li - (lines.length - 1) / 2) * lh2));
       ctx.direction = "ltr";
       if (o.sub && !RTL.has(lang)) { ctx.font = "600 34px 'Work Sans'"; ctx.textAlign = "left"; ctx.fillText(o.sub, x + 116, yy + bh / 2); }
@@ -295,9 +299,12 @@ async function mixAudio(ev: Ev[]) {
 
 /** Qur'an question: the reciter's verse (Quran.com one-verse file with word times), cut to what is heard before
     and after answering. A backup reciter is tried if one has no file or no word times. */
-async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Prepared | null> {
+async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: string[]): Promise<Prepared | null> {
   const rec = q.rec!;
-  for (const [id, name] of [...RECITERS.slice(k % RECITERS.length), ...RECITERS.slice(0, k % RECITERS.length)]) {
+  // the chosen reciters take turns (question 1 → first, question 2 → second…); the others are backups if one has no timing
+  const mine = RECITERS.filter(([id]) => picked.includes(id)); const list = mine.length ? mine : RECITERS;
+  const order = [...list.slice(k % list.length), ...list.slice(0, k % list.length), ...RECITERS.filter((r) => !list.includes(r))];
+  for (const [id, name] of order) {
     const t = await wordTimings(id, rec.surah, rec.ayah).catch(() => null);
     if (!t?.segs.length) continue;
     const segs = t.segs.map((x) => [x.word, x.start, x.end]);
@@ -342,13 +349,19 @@ export function ReelsSection() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [packId, setPackId] = useState("quran");
   const pack = REEL_PACKS.find((x) => x.id === packId) ?? REEL_PACKS[0]!;
-  const [game, setGame] = useState("mixed");
+  const [games, setGames] = useState<string[]>([]); // none ticked = Mixed
+  const mixedId = pack.games.at(-1)![0];
+  const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
+  const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
+  const [juzOpen, setJuzOpen] = useState(false);
   const [level, setLevel] = useState("easy");
   const [lang, setLang] = useState("en");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [video, setVideo] = useState<string | null>(null);
-  const choosePack = (id: string) => { const P = REEL_PACKS.find((x) => x.id === id)!; setPackId(id); setGame(P.games.at(-1)![0]); setLevel(P.levels[0]?.[0] ?? ""); };
+  const choosePack = (id: string) => { const P = REEL_PACKS.find((x) => x.id === id)!; setPackId(id); setGames([]); setLevel(P.levels[0]?.[0] ?? ""); };
+  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const chip = (on: boolean) => cn("rounded-full border-2 border-foreground px-3 py-1.5 text-sm font-semibold transition", on ? "bg-primary" : "bg-background opacity-70 hover:opacity-100");
 
   async function make() {
     setBusy(true); setVideo(null);
@@ -365,7 +378,7 @@ export function ReelsSection() {
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
-        const prepared = pack.id === "quran" ? await prepQuran(dec, q, k) : await prepSpoken(dec, q, lang);
+        const prepared = pack.id === "quran" ? await prepQuran(dec, q, k, reciters) : await prepSpoken(dec, q, lang);
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
         prepared.guide = await loadBuf(dec, `/api/tts?text=${encodeURIComponent(reelPrompt(q, lang))}&lang=${lang}&who=adult`).catch(() => undefined);
         list.push(prepared);
@@ -417,12 +430,23 @@ export function ReelsSection() {
   return <Page eyebrow="Social" title="Reels">
     <Panel title="Make a quiz reel" tag="1080×1920 MP4">
       <p className="text-sm text-muted-foreground">4 questions (Qur’an, Hadith or Qira’ah) with the reciter or reader, countdown and answers, ending with “What’s your score? Comment below”. The video is built frame by frame, so the sound always matches the picture. Use Chrome on a computer.</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-4">
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <Field label="Subject"><select className={inputCls} value={packId} onChange={(e) => choosePack(e.target.value)} disabled={busy}>{REEL_PACKS.map((x) => <option key={x.id} value={x.id}>{x.emoji} {x.title.replace(" quiz", "")}</option>)}</select></Field>
-        <Field label="Game"><select className={inputCls} value={game} onChange={(e) => setGame(e.target.value)} disabled={busy}>{pack.games.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
-        {pack.levels.length > 0 && <Field label={pack.id === "qiraah" ? "Level" : "Verses from"}><select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>{pack.levels.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}
+        {pack.levels.length > 0 && pack.id !== "quran" && <Field label="Level"><select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>{pack.levels.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}
         <Field label="Language"><select className={inputCls} value={lang} onChange={(e) => setLang(e.target.value)} disabled={busy}>{LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
       </div>
+      <div className="mt-4">
+        <p className="text-xs font-bold uppercase">Games <span className="font-normal normal-case text-muted-foreground">(tick one or more; none = Mixed)</span></p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" disabled={busy} className={chip(games.length === 0)} onClick={() => setGames([])}>🎲 Mixed</button>
+          {pack.games.filter(([id]) => id !== mixedId).map(([id, label]) => <button type="button" key={id} disabled={busy} className={chip(games.includes(id))} onClick={() => setGames(toggle(games, id))}>{games.includes(id) ? "✓ " : ""}{label}</button>)}
+        </div>
+      </div>
+      {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div><p className="text-xs font-bold uppercase">Verses from</p><JuzPicker value={level} onChange={setLevel} open={juzOpen} setOpen={setJuzOpen} /></div>
+        <div><p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>
+          <div className="mt-2 flex flex-wrap gap-2">{RECITERS.map(([id, name]) => <button type="button" key={id} disabled={busy} className={chip(reciters.includes(id))} onClick={() => { const next = toggle(reciters, id); setReciters(next.length ? next : reciters); }}>{reciters.includes(id) ? "✓ " : ""}{name}</button>)}</div></div>
+      </div>}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
         {status && <span className="text-sm">{status}</span>}

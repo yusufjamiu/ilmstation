@@ -1446,7 +1446,7 @@ function chime(ok: boolean) {
 /** IlmStation's own look: cream, charcoal and the logo's gold, bold borders. */
 const GOLD = "#e6b84a";
 /** "Questions from": tap to open, pick any juz (one or several), or a quick preset. */
-function JuzPicker({ value, onChange, open, setOpen }: { value: string; onChange: (v: string) => void; open: boolean; setOpen: (o: boolean) => void }) {
+export function JuzPicker({ value, onChange, open, setOpen }: { value: string; onChange: (v: string) => void; open: boolean; setOpen: (o: boolean) => void }) {
   const tr = useT();
   const sel = juzOf(value);
   const label = sel.length === 30 ? tr("Whole Qur’an") : sel.length === 1 ? tr("Juz {n}", { n: sel[0]! }) + (sel[0] === 30 ? " (ʿAmma)" : "")
@@ -1956,9 +1956,11 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   const P = REEL_PACKS.find((x) => x.id === pack) ?? REEL_PACKS[0]!;
   // no verse meanings in a language without its own Qur'an translation (it would show English)
   const games = P.games.map(([id]) => id).filter((id) => !id.endsWith("mixed") && !(id === "meaning" && lang && !hasQuranTranslation(lang)));
-  if (mode.endsWith("match")) n = 3; // a matching reel: 3 boards
+  // several games ticked: share the questions between them (a matching game alone still makes 3 boards)
+  const chosen = mode.includes(",") ? mode.split(",").filter((g) => games.includes(g)) : [];
+  if (mode.endsWith("match") && !chosen.length) n = 3; // a matching reel: 3 boards
   // Mixed: one matching board at most, the rest normal questions
-  const plan = mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
+  const plan = chosen.length ? (() => { const sh = shuffle(Math.random, chosen); return Array.from({ length: n }, (_, i) => sh[i % sh.length]!); })() : mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
   const hc: HCtx = { r: Math.random, used: new Set() };
   const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
@@ -1966,7 +1968,7 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   // Seerah reels: short, punchy questions only (who / where / how many), never long statements
   if (pack === "seerah") {
     if (mode === "smatch") n = 3;
-    const games2 = ["swho", "smatch", "snum", "swhere"]; const p2 = mode === "smatch" ? ["smatch", "smatch", "smatch"] : mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
+    const games2 = ["swho", "smatch", "snum", "swhere"]; const p2 = chosen.length ? plan : mode === "smatch" ? ["smatch", "smatch", "smatch"] : mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
     for (let tries = 0; out.length < n && tries < 60; tries++) { const q = await fresh(() => (SMAKERS[p2[out.length]!] ?? sWho)(sc), out); if (q.kind === "match" || (q.prompt.length <= 85 && !out.some((x) => x.prompt === q.prompt))) out.push(q as ReelQ); }
     return out;
   }
