@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { REEL_PACKS, answerText, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { REEL_PACKS, answerText, markReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { Field, inputCls, Page, Panel } from "./ui";
 
@@ -385,6 +385,7 @@ export function ReelsSection() {
       if (failed) throw failed;
       muxer.finalize();
       setVideo(URL.createObjectURL(new Blob([muxer.target.buffer], { type: "video/mp4" })));
+      markReelUsed(pack.id, qs); // next reels pick questions not used yet
       setStatus(aac ? "Done. Watch it below, then download." : "Done (this browser used a different sound format; if an app refuses it, make it in Chrome on a computer).");
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Something went wrong.");

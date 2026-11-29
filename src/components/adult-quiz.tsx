@@ -1922,7 +1922,26 @@ export const REEL_PACKS: ReelPack[] = [
   { id: "dua", title: "Duʿa quiz", emoji: "🤲", levels: [], games: DUA_MODES.map((m) => [m.id, m.title]) },
 ];
 /** n questions for a reel (multiple choice, or Find the mistake). */
+/* The reel maker remembers which questions were already made into reels (on this browser), so each new
+   reel uses fresh ones. When a game has none left, it starts over for that game only. */
+const usedKey = (pack: string) => `iq_reel_used_${pack}`;
+const reelSig = (q: Q) => [q.pk, q.prompt, "verse" in q && q.verse ? q.verse.join(" ") : "", q.kind === "choice" ? q.options[q.answer]?.label : "", q.kind === "match" ? q.left.map((o) => o.label).sort().join("|") : "", q.kind === "choice" && q.blank !== undefined ? String(q.blank) : ""].join("¦");
+function reelUsed(pack: string): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(usedKey(pack)) ?? "[]") as string[]); } catch { return new Set(); } }
+/** Call once a reel is made: its questions won't be picked again until the game runs out. */
+export function markReelUsed(pack: string, qs: ReelQ[]) {
+  try { const all = [...reelUsed(pack), ...qs.map(reelSig)].slice(-5000); localStorage.setItem(usedKey(pack), JSON.stringify(all)); } catch { /* storage full or blocked: just forget */ }
+}
+/** How many questions of a subject have already been used in reels. */
+export const reelUsedCount = (pack: string) => reelUsed(pack).size;
 export async function reelQuestions(pack: string, mode: string, level: string, n = 4): Promise<ReelQ[]> {
+  const used = reelUsed(pack);
+  // try up to 30 times for a question not used before (and not already in this reel); if the game has run out, forget its old ones
+  const fresh = async (make: () => Q | Promise<Q>, inReel: ReelQ[]): Promise<Q> => {
+    let q = await make();
+    for (let t = 0; t < 30 && (used.has(reelSig(q)) || inReel.some((x) => reelSig(x) === reelSig(q))); t++) q = await make();
+    if (used.has(reelSig(q))) { for (const k of [...used]) if (k.startsWith(`${q.pk}¦`)) used.delete(k); try { localStorage.setItem(usedKey(pack), JSON.stringify([...used])); } catch { /* ignore */ } }
+    return q;
+  };
   const P = REEL_PACKS.find((x) => x.id === pack) ?? REEL_PACKS[0]!;
   const games = P.games.map(([id]) => id).filter((id) => !id.endsWith("mixed"));
   if (mode.endsWith("match")) n = 3; // a matching reel: 3 boards
@@ -1936,14 +1955,14 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   if (pack === "seerah") {
     if (mode === "smatch") n = 3;
     const games2 = ["swho", "smatch", "snum", "swhere"]; const p2 = mode === "smatch" ? ["smatch", "smatch", "smatch"] : mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
-    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if (q.kind === "match" || (q.prompt.length <= 85 && !out.some((x) => x.prompt === q.prompt))) out.push(q as ReelQ); }
+    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = await fresh(() => (SMAKERS[p2[out.length]!] ?? sWho)(sc), out); if (q.kind === "match" || (q.prompt.length <= 85 && !out.some((x) => x.prompt === q.prompt))) out.push(q as ReelQ); }
     return out;
   }
   for (const m of plan) {
-    const q = pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc) : pack === "dua" ? (DMAKERS[m] ?? dSay)(sc)
+    const q = await fresh(async () => pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc) : pack === "dua" ? (DMAKERS[m] ?? dSay)(sc)
       : pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
-      : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } }));
-    out.push(q);
+      : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } })), out);
+    out.push(q as ReelQ);
   }
   return out;
 }
