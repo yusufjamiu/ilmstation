@@ -339,7 +339,7 @@ export function ReelsSection() {
       setStatus("Making questions…");
       await Promise.all(["130px 'Instrument Serif'", "72px Amiri", "600 40px 'Work Sans'", "800 40px 'Work Sans'"].map((f) => document.fonts.load(f)));
       const dec = new OfflineAudioContext(2, RATE, RATE); // only for reading the audio files
-      const qs = await reelQuestions(pack.id, game, level, 4);
+      const qs = await reelQuestions(pack.id, game, level, 4, lang);
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);

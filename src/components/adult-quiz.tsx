@@ -8,7 +8,7 @@ import { BREAKS, FNUMS, HUKM, TERMS } from "@/components/fiqh-data";
 import { DUAS } from "@/components/dua-data";
 import { ANGELS, BEFORE, EVENTS, INYEAR, NUMS, PEOPLE, PLACES, SL, TITLES, WHERE, WHO, WOMEN, loc, type SQ } from "@/components/seerah-data";
 import { AWORDS, PERSONS, PICTURE, conjugate, type AWord } from "@/components/arabiyyah-data";
-import { quranEdition, useLanguage } from "@/components/language";
+import { hasQuranTranslation, quranEdition, useLanguage } from "@/components/language";
 import { usePlaytime, TimeUp, KidGames, useAdminGames } from "@/components/kids";
 import { auth } from "@/lib/firebase";
 import { awardXp } from "@/lib/xp";
@@ -79,8 +79,10 @@ const utcDay = () => new Date().toISOString().slice(0, 10);
 /* ---------------- Qur'an data ---------------- */
 type Verse = { surah: SurahMeta; n: number; global: number; text: string; meaning: string };
 const surahCache = new Map<string, Promise<Verse[]>>();
+/** While making a reel: the reel's language, so verse meanings come in that language (not the app's). */
+let reelLang: string | undefined;
 function loadSurah(n: number): Promise<Verse[]> {
-  const ed = quranEdition();
+  const ed = quranEdition(reelLang);
   const key = `${n}:${ed}`;
   if (!surahCache.has(key)) {
     const meta = surahList.find((s) => s.n === n)!;
@@ -1933,7 +1935,11 @@ export function markReelUsed(pack: string, qs: ReelQ[]) {
 }
 /** How many questions of a subject have already been used in reels. */
 export const reelUsedCount = (pack: string) => reelUsed(pack).size;
-export async function reelQuestions(pack: string, mode: string, level: string, n = 4): Promise<ReelQ[]> {
+export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string): Promise<ReelQ[]> {
+  reelLang = lang;
+  try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; }
+}
+async function reelQuestionsIn(pack: string, mode: string, level: string, n: number, lang?: string): Promise<ReelQ[]> {
   const used = reelUsed(pack);
   // try up to 30 times for a question not used before (and not already in this reel); if the game has run out, forget its old ones
   const fresh = async (make: () => Q | Promise<Q>, inReel: ReelQ[]): Promise<Q> => {
@@ -1943,7 +1949,8 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
     return q;
   };
   const P = REEL_PACKS.find((x) => x.id === pack) ?? REEL_PACKS[0]!;
-  const games = P.games.map(([id]) => id).filter((id) => !id.endsWith("mixed"));
+  // no verse meanings in a language without its own Qur'an translation (it would show English)
+  const games = P.games.map(([id]) => id).filter((id) => !id.endsWith("mixed") && !(id === "meaning" && lang && !hasQuranTranslation(lang)));
   if (mode.endsWith("match")) n = 3; // a matching reel: 3 boards
   // Mixed: one matching board at most, the rest normal questions
   const plan = mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);

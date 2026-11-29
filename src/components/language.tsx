@@ -170,9 +170,12 @@ export function LanguageCard() {
 
 /** Qur'an meaning in the user's language (trusted published translations). */
 const QURAN_EDITIONS: Record<string, string> = { en: "en.sahih", ar: "ar.muyassar", fr: "fr.hamidullah", ur: "ur.jalandhry", ha: "ha.gumi", id: "id.indonesian", tl: "en.sahih", bn: "bn.bengali", ms: "ms.basmeih", yo: "en.sahih", ig: "en.sahih" };
-export function quranEdition(): string {
-  try { return QURAN_EDITIONS[localStorage.getItem("iq_lang") ?? "en"] ?? "en.sahih"; } catch { return "en.sahih"; }
+/** The Qur'an translation for a language (the app's language when none is given). */
+export function quranEdition(lang?: string): string {
+  try { return QURAN_EDITIONS[lang ?? localStorage.getItem("iq_lang") ?? "en"] ?? "en.sahih"; } catch { return "en.sahih"; }
 }
+/** True when a language has its own Qur'an translation (not the English fallback). */
+export const hasQuranTranslation = (lang: string) => lang === "en" || (QURAN_EDITIONS[lang] ?? "en.sahih") !== "en.sahih";
 
 /** Languages the admin has switched on (Admin → Languages). English is always on. */
 export const DEFAULT_LIVE = ["en", "ar", "fr", "ur", "ha"];
