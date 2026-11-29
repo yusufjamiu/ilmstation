@@ -311,11 +311,15 @@ const readUrl = (ar: string, say: string) => `/api/tts?text=${encodeURIComponent
 const hw = (h: Hadith) => h.text.split(" ");
 const htag = (h: Hadith) => { const n = hw(h).length; return n <= 8 ? "Easy" : n <= 12 ? "Medium" : "Hard"; };
 const hbase = (h: Hadith) => ({ tag: htag(h), ref: `Hadith ${h.n}`, secs: 15 });
-type HCtx = { r: Rng; used: Set<number> };
+type HCtx = { r: Rng; used: Set<number>; only?: number[] };
+/** The hadith the user chose to be tested on (all of them if none chosen). */
+const hpool = (c: HCtx) => (c.only?.length ? NAWAWI.filter((h) => c.only!.includes(h.n)) : NAWAWI);
 /** A hadith not used yet in this round. */
 const hpick = (c: HCtx, ok: (h: Hadith) => boolean = () => true) => {
-  let list = NAWAWI.filter((h) => ok(h) && !c.used.has(h.n));
-  if (!list.length) { c.used.clear(); list = NAWAWI.filter(ok); }
+  const pool = hpool(c);
+  let list = pool.filter((h) => ok(h) && !c.used.has(h.n));
+  if (!list.length) { c.used.clear(); list = pool.filter(ok); }
+  if (!list.length) list = NAWAWI.filter(ok); // none of the chosen hadith fits this game
   const h = pick(c.r, list); c.used.add(h.n); return h;
 };
 /** n distinct wrong choices from other hadith. */
@@ -367,8 +371,8 @@ function hArrange(c: HCtx): Q {
   return { kind: "arrange", prompt: "Arrange the hadith", pk: "harrange", words: part, tts: { hint: hadithUrl(part.join(" ")), ans: hadithUrl(part.join(" ")) }, ...hbase(h), secs: 25 };
 }
 const HMAKERS: Record<string, (c: HCtx) => Q> = { hfinish: hFinish, hfill: hFill, hnarr: hNarrator, hsource: hSource, hteach: hTeach, harrange: hArrange };
-function hadithSession(mode: string): Promise<Session> {
-  const c: HCtx = { r: Math.random, used: new Set() };
+function hadithSession(mode: string, only?: number[]): Promise<Session> {
+  const c: HCtx = { r: Math.random, used: new Set(), only };
   const keys = Object.keys(HMAKERS);
   return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((HMAKERS[mode === "hmixed" ? pick(c.r, keys) : mode] ?? hFinish)(c)) });
 }
@@ -732,6 +736,10 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Juz {n}": {ar: "الجزء {n}", fr: "Juz {n}", ur: "پارہ {n}", ha: "Juz’i {n}", id: "Juz {n}", tl: "Juz {n}", yo: "Juz {n}", ig: "Juz {n}", bn: "পারা {n}", ms: "Juzuk {n}"},
   "{n} juz": {ar: "{n} أجزاء", fr: "{n} juz", ur: "{n} پارے", ha: "Juz’i {n}", id: "{n} juz", tl: "{n} juz", yo: "Juz {n}", ig: "Juz {n}", bn: "{n} পারা", ms: "{n} juzuk"},
   "Done": {ar: "تم", fr: "OK", ur: "ہو گیا", ha: "Shi ke nan", id: "Selesai", tl: "Tapos", yo: "Ó ti parí", ig: "Emechaala", bn: "হয়ে গেছে", ms: "Selesai"},
+  "All hadith": {ar: "كل الأحاديث", fr: "Tous les hadiths", ur: "تمام احادیث", ha: "Dukkan hadisai", id: "Semua hadis", tl: "Lahat ng hadith", yo: "Gbogbo hadith", ig: "Hadith niile", bn: "সব হাদিস", ms: "Semua hadis"},
+  "Hadith {a}–{b}": {ar: "الأحاديث {a}–{b}", fr: "Hadiths {a}–{b}", ur: "احادیث {a}–{b}", ha: "Hadisi {a}–{b}", id: "Hadis {a}–{b}", tl: "Hadith {a}–{b}", yo: "Hadith {a}–{b}", ig: "Hadith {a}–{b}", bn: "হাদিস {a}–{b}", ms: "Hadis {a}–{b}"},
+  "{n} hadith": {ar: "{n} أحاديث", fr: "{n} hadiths", ur: "{n} احادیث", ha: "Hadisai {n}", id: "{n} hadis", tl: "{n} hadith", yo: "Hadith {n}", ig: "Hadith {n}", bn: "{n}টি হাদিস", ms: "{n} hadis"},
+  "Pick at least 4 hadith": {ar: "اختر 4 أحاديث على الأقل", fr: "Choisis au moins 4 hadiths", ur: "کم از کم 4 احادیث چنیں", ha: "Zaɓi aƙalla hadisai 4", id: "Pilih minimal 4 hadis", tl: "Pumili ng hindi bababa sa 4 na hadith", yo: "Yan hadith mẹ́rin ó kéré tán", ig: "Họrọ opekata mpe hadith 4", bn: "অন্তত ৪টি হাদিস বেছে নিন", ms: "Pilih sekurang-kurangnya 4 hadis"},
   "Pick one or more juz": {ar: "اختر جزءًا أو أكثر", fr: "Choisis un ou plusieurs juz", ur: "ایک یا زیادہ پارے چنیں", ha: "Zaɓi juz’i ɗaya ko fiye", id: "Pilih satu juz atau lebih", tl: "Pumili ng isa o higit pang juz", yo: "Yan juz kan tàbí jù bẹ́ẹ̀ lọ", ig: "Họrọ otu juz ma ọ bụ karịa", bn: "এক বা একাধিক পারা বেছে নিন", ms: "Pilih satu juzuk atau lebih"},
   "Hadith quiz": {ar: "مسابقة الحديث", fr: "Quiz de hadith", ur: "حدیث کوئز", ha: "Gasar tambayoyin Hadisi", id: "Kuis Hadits", tl: "Pagsusulit sa Hadith", yo: "Ìdánwò Hadith", ig: "Asọmpi Hadith", bn: "হাদিস কুইজ", ms: "Kuiz Hadis"},
   "Qira’ah quiz": {ar: "مسابقة القراءة", fr: "Quiz de lecture", ur: "قراءت کوئز", ha: "Gasar tambayoyin karatu", id: "Kuis Qira’ah", tl: "Pagsusulit sa Qira’ah", yo: "Ìdánwò kíkà", ig: "Asọmpi ịgụ", bn: "কিরাআত কুইজ", ms: "Kuiz Qira’ah"},
@@ -1074,14 +1082,52 @@ function QiraahPack({ onBack }: { onBack: () => void }) {
   </div>;
 }
 
+/** "Questions from" for Hadith: a quick group (1–10 …) or any hadith tapped one by one, at least 4. */
+const HMIN = 4;
+const HGROUPS: [number, number][] = [[1, 10], [11, 20], [21, 30], [31, 42]];
+function HadithPicker({ value, onChange, open, setOpen }: { value: number[]; onChange: (v: number[]) => void; open: boolean; setOpen: (o: boolean) => void }) {
+  const tr = useT();
+  const all = NAWAWI.map((h) => h.n);
+  const sel = value.filter((n) => all.includes(n));
+  const isAll = !sel.length || sel.length === all.length;
+  const inGroup = ([a, b]: [number, number]) => all.filter((n) => n >= a && n <= b);
+  const same = (x: number[], y: number[]) => x.length === y.length && x.every((n) => y.includes(n));
+  const g = HGROUPS.find((r) => same(sel, inGroup(r)));
+  const label = isAll ? tr("All hadith") : g ? tr("Hadith {a}–{b}", { a: g[0], b: g[1] }) : tr("{n} hadith", { n: sel.length });
+  const cur = isAll ? all : sel;
+  const toggle = (n: number) => { const next = cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]; if (next.length >= HMIN) onChange(next.length === all.length ? [] : next.sort((a, b) => a - b)); };
+  return <div className="mt-2">
+    <button data-plain onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-foreground bg-primary px-4 py-2.5 text-start font-bold shadow-[0_3px_0_var(--foreground)]">
+      <span>📜 {label}</span><ChevronRight className={cn("size-5 transition", open && "rotate-90")} />
+    </button>
+    {open && <div className="mt-3 grid gap-3">
+      <div className="flex flex-wrap gap-2">
+        {HGROUPS.map((r) => <Button key={r[0]} size="sm" variant={!isAll && same(sel, inGroup(r)) ? "default" : "outline"} onClick={() => onChange(inGroup(r))}>{tr("Hadith {a}–{b}", { a: r[0], b: r[1] })}</Button>)}
+        <Button size="sm" variant={isAll ? "default" : "outline"} onClick={() => onChange([])}>{tr("All hadith")}</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{tr("Pick at least 4 hadith")}</p>
+      <div className="grid grid-cols-6 gap-2">{all.map((n) =>
+        <button key={n} data-plain onClick={() => toggle(n)} className={cn("h-10 rounded-xl border-2 border-foreground text-sm font-bold", cur.includes(n) ? "bg-secondary text-secondary-foreground" : "bg-background")}>{n}</button>)}</div>
+      <Button size="sm" className="justify-self-start" onClick={() => setOpen(false)}>✓ {tr("Done")}</Button>
+    </div>}
+  </div>;
+}
+
 function HadithPack({ onBack }: { onBack: () => void }) {
   const tr = useT();
   const [mode, setMode] = useState<Mode | null>(null);
-  if (mode) return <QuizRun title={mode.title} guide start={() => hadithSession(mode.id)} xpLevel="Beginner" topic={`Hadith: ${mode.title}`} onExit={() => setMode(null)} />;
+  const [only, setOnly] = useState<number[]>(() => { try { return JSON.parse(localStorage.getItem("iq_hset") ?? "[]") as number[]; } catch { return []; } });
+  const [picking, setPicking] = useState(false);
+  useEffect(() => { try { localStorage.setItem("iq_hset", JSON.stringify(only)); } catch { /* ignore */ } }, [only]);
+  if (mode) return <QuizRun title={mode.title} guide start={() => hadithSession(mode.id, only)} xpLevel="Beginner" topic={`Hadith: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
     <h1 className="mt-4 font-serif text-5xl leading-none">📜 {tr("Hadith")}</h1>
     <p className="mt-2 text-muted-foreground">{tr("Forty Hadith of Imam an-Nawawi")}</p>
+    <div className="mt-5 border-2 border-foreground bg-background p-4">
+      <p className="text-xs font-bold uppercase">{tr("Questions from")}</p>
+      <HadithPicker value={only} onChange={setOnly} open={picking} setOpen={setPicking} />
+    </div>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{HADITH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
       className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
       <span className="text-4xl">{m.emoji}</span>
