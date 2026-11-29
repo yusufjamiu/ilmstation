@@ -92,6 +92,8 @@ export default {
     if (url.pathname === "/api/turn") return turnServers();
     if (url.pathname === "/api/waitlist")
       return import("./lib/waitlist-server").then((m) => m.handleWaitlist(request));
+    if (url.pathname === "/api/waitlist-list")
+      return import("./lib/waitlist-server").then((m) => m.handleWaitlistList(request));
     if (process.env.WAITLIST_MODE === "1") {
       const gated = await import("./lib/waitlist-server").then((m) => m.waitlistGate(request, url));
       if (gated) return gated;

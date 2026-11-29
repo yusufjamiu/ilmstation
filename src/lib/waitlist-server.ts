@@ -54,3 +54,18 @@ export async function handleWaitlist(request: Request): Promise<Response> {
   if (!(await ref.get()).exists) await ref.set({ email, name, at: Date.now(), source: request.headers.get("referer") ?? "" });
   return reply(200, { ok: true });
 }
+
+/** GET /api/waitlist-list — admins only: everyone on the waitlist, newest first. */
+export async function handleWaitlistList(request: Request): Promise<Response> {
+  const a = await admin();
+  if (!a) return reply(500, { error: "Server not set up" });
+  try {
+    const uid = (await a.auth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""))).uid;
+    if (!(await a.db.doc(`admins/${uid}`).get()).exists) return reply(403, { error: "Admins only" });
+  } catch {
+    return reply(401, { error: "Not signed in" });
+  }
+  const snap = await a.db.collection("waitlist").orderBy("at", "desc").limit(20000).get();
+  const rows = snap.docs.map((d) => ({ email: String(d.get("email") ?? ""), name: String(d.get("name") ?? ""), at: Number(d.get("at") ?? 0) }));
+  return reply(200, { rows });
+}
