@@ -977,9 +977,11 @@ function useRecital() {
         // reciters join words, so the next word's sound starts a little before its mark: when hiding it, stop at the
         // end of the word before (or earlier), with a safety margin
         const prevEnd = t.words.find((x) => x[0] === part.to)?.[2], nextStart = t.words.find((x) => x[0] === part.to! + 1)?.[1];
-        const c = Math.min(prevEnd ?? Infinity, nextStart ?? Infinity);
-        if (!Number.isFinite(c)) return null;
-        b = c - (part.hide ? 120 : 60); // small margin: the last letter of the word before is still heard
+        // the word marks often end before the last letter has finished sounding, so stop right where the hidden word
+        // begins (not where the word before is marked to end); without that mark, a little after the word before
+        const c = nextStart ?? (prevEnd !== undefined ? prevEnd + 150 : undefined);
+        if (c === undefined) return null;
+        b = c - 50;
         if (b <= a) return null;
       }
       return [a, b];
@@ -1006,7 +1008,7 @@ function useRecital() {
         cur.current.t = window.setInterval(() => {
           const ms = a.currentTime * 1000;
           if (ms >= endAt) { end(); return; }
-          a.volume = endAt - ms < 120 && endAt < tr.to ? Math.max(0, (endAt - ms) / 120) : 1;
+          a.volume = endAt - ms < 80 && endAt < tr.to ? Math.max(0, (endAt - ms) / 80) : 1;
           let w = -1; for (const x of words) if (ms >= x[1]!) w = x[0]! - 1;
           setActive(w);
         }, 50);

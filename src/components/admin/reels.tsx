@@ -300,7 +300,7 @@ async function mixAudio(ev: Ev[]) {
       const src = oac.createBufferSource(); src.buffer = e.audio.buf;
       const g = oac.createGain(); src.connect(g); g.connect(oac.destination);
       const dur = e.end - e.start;
-      if (e.audio.from + dur < e.audio.buf.duration - 0.05 && dur > 0.6) { g.gain.setValueAtTime(1, e.end - 0.12); g.gain.linearRampToValueAtTime(0, e.end); } // cut short: a quick fade (the last letter stays clear)
+      if (e.audio.from + dur < e.audio.buf.duration - 0.05 && dur > 0.6) { g.gain.setValueAtTime(1, e.end - 0.08); g.gain.linearRampToValueAtTime(0, e.end); } // cut short: a quick fade (the last letter stays clear)
       src.start(e.start, e.audio.from, dur);
     }
     if (e.tick) {
@@ -332,13 +332,14 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
     if (!buf) continue; // too big or not reachable: the next reciter
     const vEnd = (src.end ?? buf.duration * 1000) / 1000, base = src.base / 1000;
     const start = (w: number) => segs.find((x) => x[0] === w + 1)?.[1];
-    const cutBefore = (w: number) => { const c = Math.min(segs.find((x) => x[0] === w)?.[2] ?? Infinity, start(w) ?? Infinity); return Number.isFinite(c) ? c : undefined; };
+    // stop where the hidden word begins (the word before often keeps sounding after its mark ends)
+    const cutBefore = (w: number) => start(w) ?? ((e) => (e !== undefined ? e + 150 : undefined))(segs.find((x) => x[0] === w)?.[2]);
     /** Another whole verse by the same reciter (the verse before, or the answer verse). */
     const other = async (ayah: number): Promise<Clip | null> => { const o = await verseSource(id, rec.surah, ayah); const b = o ? await load(o.url) : null; return o && b ? { buf: b, from: o.base / 1000, to: (o.end ?? b.duration * 1000) / 1000 } : null; };
     let pre: Clip | undefined, ans: Clip | undefined;
     if (q.preAudio) {
       if (q.stopBefore === 0) { if (q.preRec) { const c = await other(q.preRec.ayah); if (c) pre = c; } }
-      else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: base, to: (c - 120) / 1000, words: segs }; }
+      else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: base, to: (c - 50) / 1000, words: segs }; }
       else {
         // only the part of the verse that is on screen, and at most 8 seconds (it fades out)
         const vv = "verse" in q ? q.verse : undefined; const shownEnd = q.vTo !== undefined && vv && q.vTo < vv.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;
