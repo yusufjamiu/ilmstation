@@ -25,6 +25,7 @@ import { Route as PrizeRulesRouteImport } from './routes/prize-rules'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SponsorshipRouteImport } from './routes/sponsorship'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as WaitlistRouteImport } from './routes/waitlist'
 import { Route as WorldRouteImport } from './routes/world'
 import { Route as AdminWorldRouteImport } from './routes/admin_.world'
 
@@ -108,6 +109,11 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WaitlistRoute = WaitlistRouteImport.update({
+  id: '/waitlist',
+  path: '/waitlist',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorldRoute = WorldRouteImport.update({
   id: '/world',
   path: '/world',
@@ -136,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/sponsorship': typeof SponsorshipRoute
   '/terms': typeof TermsRoute
+  '/waitlist': typeof WaitlistRoute
   '/world': typeof WorldRoute
   '/admin/world': typeof AdminWorldRoute
 }
@@ -156,6 +163,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/sponsorship': typeof SponsorshipRoute
   '/terms': typeof TermsRoute
+  '/waitlist': typeof WaitlistRoute
   '/world': typeof WorldRoute
   '/admin/world': typeof AdminWorldRoute
 }
@@ -177,6 +185,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/sponsorship': typeof SponsorshipRoute
   '/terms': typeof TermsRoute
+  '/waitlist': typeof WaitlistRoute
   '/world': typeof WorldRoute
   '/admin_/world': typeof AdminWorldRoute
 }
@@ -199,6 +208,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/sponsorship'
     | '/terms'
+    | '/waitlist'
     | '/world'
     | '/admin/world'
   fileRoutesByTo: FileRoutesByTo
@@ -219,6 +229,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/sponsorship'
     | '/terms'
+    | '/waitlist'
     | '/world'
     | '/admin/world'
   id:
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/sponsorship'
     | '/terms'
+    | '/waitlist'
     | '/world'
     | '/admin_/world'
   fileRoutesById: FileRoutesById
@@ -260,6 +272,7 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   SponsorshipRoute: typeof SponsorshipRoute
   TermsRoute: typeof TermsRoute
+  WaitlistRoute: typeof WaitlistRoute
   WorldRoute: typeof WorldRoute
   AdminWorldRoute: typeof AdminWorldRoute
 }
@@ -378,6 +391,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/waitlist': {
+      id: '/waitlist'
+      path: '/waitlist'
+      fullPath: '/waitlist'
+      preLoaderRoute: typeof WaitlistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/world': {
       id: '/world'
       path: '/world'
@@ -412,6 +432,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   SponsorshipRoute: SponsorshipRoute,
   TermsRoute: TermsRoute,
+  WaitlistRoute: WaitlistRoute,
   WorldRoute: WorldRoute,
   AdminWorldRoute: AdminWorldRoute,
 }
