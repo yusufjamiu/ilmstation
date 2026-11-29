@@ -309,7 +309,8 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Pr
 async function prepSpoken(dec: BaseAudioContext, q: ReelQ, lang: string): Promise<Prepared> {
   const clip = async (url?: string) => (url ? await loadBuf(dec, url.startsWith("/") ? url : proxied(url)).then((buf) => ({ buf, from: 0 })).catch(() => undefined) : undefined);
   const textOptions = q.kind === "choice" && q.options.some((o) => !o.arabic);
-  if (q.kind === "match") return { q, reciter: "", secs: 12 };
+  // time to read the board: long Fiqh meanings need more than pictures
+  if (q.kind === "match") return { q, reciter: "", secs: q.pk === "fmatch" ? 25 : q.pk === "smatch" ? 18 : 12 };
   // nothing to recite after the answer (Seerah, Fiqh…): the guide says the right answer
   const said = !q.tts?.ans && answerText(q, lang) ? `/api/tts?text=${encodeURIComponent(answerText(q, lang)!)}&lang=${lang}&who=adult` : undefined;
   return { q, reciter: "", pre: q.preAudio ? await clip(q.tts?.pre) : undefined, ans: await clip(q.tts?.ans ?? said), secs: textOptions ? 7 : SECS };

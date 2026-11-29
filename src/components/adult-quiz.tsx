@@ -820,7 +820,7 @@ function fHukm(c: SCtx): Q {
 function fMatch(c: SCtx): Q {
   const ts: (typeof TERMS)[number][] = []; for (let k = 0; k < 4; k++) ts.push(spick(c, TERMS.filter((x) => !ts.includes(x)), (x) => x.name));
   const order = shuffle(c.r, [0, 1, 2, 3]);
-  return { kind: "match", prompt: "Match each term to its meaning", pk: "fmatch", left: ts.map(termOpt), right: order.map((i) => { const d = loc(ts[i]!.d); return { label: d.en!, loc: d }; }), pairs: ts.map((_, i) => order.indexOf(i)), tag: "Medium", ref: "", secs: 30 };
+  return { kind: "match", prompt: "Match each term to its meaning", pk: "fmatch", left: ts.map(termOpt), right: order.map((i) => { const d = loc(ts[i]!.d); return { label: d.en!, loc: d }; }), pairs: ts.map((_, i) => order.indexOf(i)), tag: "Hard", ref: "", secs: 35 };
 }
 const FMAKERS: Record<string, (c: SCtx) => Q> = { fmatch: fMatch,  fterm: fTerm, fmean: fMean, fnum: fNum, fbreak: fBreak, fhukm: fHukm };
 function fiqhSession(mode: string): Promise<Session> {
@@ -1852,7 +1852,8 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   const P = REEL_PACKS.find((x) => x.id === pack) ?? REEL_PACKS[0]!;
   const games = P.games.map(([id]) => id).filter((id) => !id.endsWith("mixed"));
   if (mode.endsWith("match")) n = 3; // a matching reel: 3 boards
-  const plan = mode.endsWith("mixed") ? [...shuffle(Math.random, games.filter((g) => !g.endsWith("match")))].slice(0, n) : Array.from({ length: n }, () => mode);
+  // Mixed: one matching board at most, the rest normal questions
+  const plan = mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
   const hc: HCtx = { r: Math.random, used: new Set() };
   const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
@@ -1860,8 +1861,8 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   // Seerah reels: short, punchy questions only (who / where / how many), never long statements
   if (pack === "seerah") {
     if (mode === "smatch") n = 3;
-    const games2 = ["swho", "swho", "snum", "swhere"]; const p2 = mode === "smatch" ? ["smatch", "smatch", "smatch"] : mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
-    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if ((q.kind === "match" || q.prompt.length <= 85) && !out.some((x) => x.prompt === q.prompt)) out.push(q as ReelQ); }
+    const games2 = ["swho", "smatch", "snum", "swhere"]; const p2 = mode === "smatch" ? ["smatch", "smatch", "smatch"] : mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
+    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if (q.kind === "match" || (q.prompt.length <= 85 && !out.some((x) => x.prompt === q.prompt))) out.push(q as ReelQ); }
     return out;
   }
   for (const m of plan) {
