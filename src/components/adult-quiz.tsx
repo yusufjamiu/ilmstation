@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
 import { NAWAWI, type Hadith } from "@/components/hadith-data";
-import { ANGELS, EVENTS, NUMS, PEOPLE, PLACES, WHERE, WHO, WOMEN, loc, type SQ } from "@/components/seerah-data";
+import { ANGELS, BEFORE, EVENTS, INYEAR, NUMS, PEOPLE, PLACES, SL, WHERE, WHO, WOMEN, loc, type SQ } from "@/components/seerah-data";
 import { AWORDS, PERSONS, conjugate, type AWord } from "@/components/arabiyyah-data";
 import { quranEdition, useLanguage } from "@/components/language";
 import { usePlaytime, TimeUp, KidGames, useAdminGames } from "@/components/kids";
@@ -728,7 +728,20 @@ function sOrder(c: SCtx): Q {
     return { kind: "choice", prompt: "Which of these happened first?", pk: "sorder", options: opts.map((i) => { const t = loc(EVENTS[i]!.t); return { label: t.en!, loc: t }; }), answer: opts.indexOf(idx[0]!), tag: "Medium", ref: "", secs: 10 };
   }
 }
-const SMAKERS: Record<string, (c: SCtx) => Q> = { swho: sWho, swhere: sWhere, syear: sYear, sorder: sOrder, snum: sNum };
+/** True or false: "Badr happened before Uhud", "Tabuk was in 9 AH" — half true, half false. Never two events of the same year. */
+function sTrue(c: SCtx): Q {
+  const truth = c.r() < 0.5; const fill = (t: readonly string[], v: Record<string, (l: string) => string>) => Object.fromEntries(SL.map((l, i) => [l, Object.entries(v).reduce((x, [k, f]) => x.replace(`{${k}}`, f(l)), t[i]!)]));
+  if (c.r() < 0.6) {
+    let i = 0, j = 0; while (j - i < 2) { i = Math.floor(c.r() * EVENTS.length); j = Math.floor(c.r() * EVENTS.length); if (i > j) [i, j] = [j, i]; }
+    const [a, b] = truth ? [EVENTS[i]!, EVENTS[j]!] : [EVENTS[j]!, EVENTS[i]!];
+    const t = fill(BEFORE, { a: (l) => loc(a.t)[l]!, b: (l) => loc(b.t)[l]! });
+    return { kind: "choice", prompt: t.en!, pt: t, pk: "strue", options: [{ label: "True" }, { label: "False" }], answer: truth ? 0 : 1, tag: "Medium", ref: "", secs: 7 };
+  }
+  const e = pick(c.r, EVENTS.filter((x) => x.ah)); const n = truth ? e.ah! : pick(c.r, [-2, -1, 1, 2].map((d) => e.ah! + d).filter((y) => y >= 1 && y <= 11 && y !== e.ah));
+  const t = fill(INYEAR, { a: (l) => loc(e.t)[l]!, n: () => String(n) });
+  return { kind: "choice", prompt: t.en!, pt: t, pk: "strue", options: [{ label: "True" }, { label: "False" }], answer: truth ? 0 : 1, tag: "Hard", ref: "", secs: 7 };
+}
+const SMAKERS: Record<string, (c: SCtx) => Q> = { swho: sWho, swhere: sWhere, syear: sYear, sorder: sOrder, snum: sNum, strue: sTrue };
 function seerahSession(mode: string): Promise<Session> {
   const c: SCtx = { r: Math.random, used: new Set() }; const keys = Object.keys(SMAKERS);
   return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((SMAKERS[mode === "smixed" ? pick(c.r, keys) : mode] ?? sWho)(c)) });
@@ -738,6 +751,7 @@ const SEERAH_MODES: Mode[] = [
   { id: "swhere", title: "Where did it happen?", emoji: "📍", blurb: "Makkah, Madinah, Hira, Badr…" },
   { id: "sorder", title: "Which came first?", emoji: "⏳", blurb: "Put the events of his life in order." },
   { id: "syear", title: "Which year after the Hijrah?", emoji: "🗓️", blurb: "Badr, Uhud, the Conquest of Makkah…" },
+  { id: "strue", title: "True or false?", emoji: "✅", blurb: "Did Badr come before Uhud?" },
   { id: "snum", title: "How many?", emoji: "🔢", blurb: "Ages, years and numbers from the Seerah." },
   { id: "smixed", title: "Mixed", emoji: "🎲", blurb: "A bit of every game." },
 ];
@@ -769,7 +783,7 @@ const PACKS: Pack[] = [
   { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: true, games: 6 },
   { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5 },
   { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 8 },
-  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 6 },
+  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 7 },
   { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: false, games: 0 },
 ];
 
@@ -945,6 +959,10 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Ages, years and numbers from the Seerah.": {ar: "أعمار وسنوات وأعداد من السيرة.", fr: "Âges, années et nombres de la Sîra.", ur: "سیرت سے عمریں، سال اور تعداد۔", ha: "Shekaru da adadi daga Sira.", id: "Usia, tahun, dan angka dari Sirah.", tl: "Mga edad, taon at bilang mula sa Seerah.", yo: "Ọjọ́ orí, ọdún àti iye láti inú Seerah.", ig: "Afọ na ọnụọgụ sitere na Seerah.", bn: "সীরাত থেকে বয়স, বছর ও সংখ্যা।", ms: "Umur, tahun dan angka daripada Sirah."},
   "Seerah": {ar: "السيرة", fr: "Sîra", ur: "سیرت", ha: "Sira", id: "Sirah", tl: "Seerah", yo: "Seerah", ig: "Seerah", bn: "সীরাত", ms: "Sirah"},
   "Arabiyyah": {ar: "العربية", fr: "Langue arabe", ur: "عربی", ha: "Larabci", id: "Bahasa Arab", tl: "Arabe", yo: "Lárúbáwá", ig: "Arabik", bn: "আরবি", ms: "Bahasa Arab"},
+  "True": {ar: "صحيح", fr: "Vrai", ur: "درست", ha: "Gaskiya", id: "Benar", tl: "Tama", yo: "Òótọ́", ig: "Eziokwu", bn: "সত্য", ms: "Betul"},
+  "False": {ar: "خطأ", fr: "Faux", ur: "غلط", ha: "Ƙarya", id: "Salah", tl: "Mali", yo: "Irọ́", ig: "Ụgha", bn: "মিথ্যা", ms: "Salah"},
+  "True or false?": {ar: "صح أم خطأ؟", fr: "Vrai ou faux ?", ur: "درست یا غلط؟", ha: "Gaskiya ko ƙarya?", id: "Benar atau salah?", tl: "Tama o mali?", yo: "Òótọ́ tàbí irọ́?", ig: "Eziokwu ka ụgha?", bn: "সত্য নাকি মিথ্যা?", ms: "Betul atau salah?"},
+  "Did Badr come before Uhud?": {ar: "هل كانت بدر قبل أحد؟", fr: "Badr a-t-elle eu lieu avant Uhud ?", ur: "کیا بدر احد سے پہلے ہوا؟", ha: "Badar ya riga Uhudu?", id: "Apakah Badar sebelum Uhud?", tl: "Nauna ba ang Badr sa Uhud?", yo: "Ṣé Badr ṣáájú Uhud?", ig: "Badr ọ bu ụzọ tupu Uhud?", bn: "বদর কি উহুদের আগে?", ms: "Adakah Badar sebelum Uhud?"},
   "All hadith": {ar: "كل الأحاديث", fr: "Tous les hadiths", ur: "تمام احادیث", ha: "Dukkan hadisai", id: "Semua hadis", tl: "Lahat ng hadith", yo: "Gbogbo hadith", ig: "Hadith niile", bn: "সব হাদিস", ms: "Semua hadis"},
   "Hadith {a}–{b}": {ar: "الأحاديث {a}–{b}", fr: "Hadiths {a}–{b}", ur: "احادیث {a}–{b}", ha: "Hadisi {a}–{b}", id: "Hadis {a}–{b}", tl: "Hadith {a}–{b}", yo: "Hadith {a}–{b}", ig: "Hadith {a}–{b}", bn: "হাদিস {a}–{b}", ms: "Hadis {a}–{b}"},
   "{n} hadith": {ar: "{n} أحاديث", fr: "{n} hadiths", ur: "{n} احادیث", ha: "Hadisai {n}", id: "{n} hadis", tl: "{n} hadith", yo: "Hadith {n}", ig: "Hadith {n}", bn: "{n}টি হাদিস", ms: "{n} hadis"},
