@@ -149,6 +149,8 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   const two = q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length <= 12));
   const long = q.options.some((o) => (o.arabic ? o.label.split(" ").length > 4 : o.label.length > 26));
   const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = long ? 180 : 150;
+  // full verse meanings: smaller text, up to 5 lines, boxes as tall as the longest meaning (and all of it fitting on screen)
+  if (q.options.some((o) => !o.arabic && !o.loc && o.label.length > 60)) { drawParagraphs(ctx, q, lang, y, revealed); return; }
   q.options.forEach((o, k) => {
     const x = PAD + (two ? (k % 2) * (bw + 30) : 0); const yy = y + (two ? Math.floor(k / 2) : k) * (bh + 26);
     const right = k === q.answer;
@@ -180,6 +182,26 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
       if (showSub && o.sub) { ctx.font = "44px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillText(o.sub, x + bw - 36, yy + bh / 2); ctx.direction = "ltr"; }
     }
   });
+}
+
+function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "choice" }>, lang: string, y: number, revealed: boolean) {
+  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - 120 - y;
+  let size = rtl ? 44 : 38, lines: string[][] = [], lh = 0, bh = 0;
+  for (; size >= 28; size -= 2) { // the biggest text where all 4 meanings fit on screen
+    ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr";
+    lh = Math.round(size * (rtl ? 1.45 : 1.25)); lines = q.options.map((o) => wrap(ctx, o.label, inner).slice(0, 5));
+    bh = Math.max(...lines.map((l) => l.length)) * lh + 44; if (4 * bh + 3 * 22 <= room) break;
+  }
+  q.options.forEach((_, k) => {
+    const yy = y + k * (bh + 22); const right = k === q.answer;
+    box(ctx, PAD, yy, bw, bh, revealed && right ? C.green : C.cream);
+    const ink = revealed && right ? "#fff" : revealed ? "#a59f92" : C.ink;
+    ctx.direction = "ltr"; ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(PAD + 60, yy + bh / 2, 30, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = "700 32px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ABCD"[k]!, PAD + 60, yy + bh / 2);
+    ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr"; ctx.textAlign = rtl ? "right" : "left";
+    const ls = lines[k]!; ls.forEach((l, li) => ctx.fillText(l, rtl ? PAD + bw - 36 : PAD + 116, yy + bh / 2 + (li - (ls.length - 1) / 2) * lh));
+  });
+  ctx.direction = "ltr";
 }
 
 /** Arrange the verse: the words mixed up as tiles; at the reveal, the verse in the right order. */

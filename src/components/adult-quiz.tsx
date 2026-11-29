@@ -269,11 +269,16 @@ async function findMistake(c: Ctx): Promise<Q> {
   return { kind: "tap", prompt: "Find the mistake", pk: "mistake", verse: shown, answer: p, correctWord: w[p]!, rec, ans: { rec }, secs: 30, ...about(v), tag: "Hard" };
 }
 
+/** Meanings are shown in full: verses whose meaning fits (up to 200 letters), with full meanings of other verses as the wrong choices. */
+const MAX_MEANING = 200;
 async function meaningMatch(c: Ctx): Promise<Q> {
-  const { v } = await verseFrom(c, (x) => wc(3)(x) && !!x.meaning);
-  const others = await gather(c, v.surah, 3, (all) => all.filter((x) => x.n !== v.n).map((x) => x.meaning), (t) => t.slice(0, 60), new Set([v.meaning.slice(0, 60)]));
+  const fits = (x: Verse) => !!x.meaning && x.meaning.length <= MAX_MEANING;
+  const { v } = await verseFrom(c, (x) => wc(3)(x) && fits(x)).catch(() => verseFrom(c, (x) => wc(3)(x) && !!x.meaning));
+  const skip = new Set([v.meaning.slice(0, 60)]);
+  const others = await gather(c, v.surah, 3, (all) => all.filter((x) => x.n !== v.n && fits(x)).map((x) => x.meaning), (t) => t.slice(0, 60), skip);
+  if (others.length < 3) others.push(...(await gather(c, v.surah, 3 - others.length, (all) => all.filter((x) => x.n !== v.n && !!x.meaning).map((x) => x.meaning), (t) => t.slice(0, 60), skip)));
   const opts = shuffle(c.r, [v.meaning, ...others]);
-  return { kind: "choice", prompt: "What does this verse mean?", pk: "meaning", verse: words(v.text), ...win(words(v.text).length), options: opts.map((o) => ({ label: trimText(o, 120) })), answer: opts.indexOf(v.meaning),
+  return { kind: "choice", prompt: "What does this verse mean?", pk: "meaning", verse: words(v.text), ...win(words(v.text).length), options: opts.map((o) => ({ label: trimText(o, 240) })), answer: opts.indexOf(v.meaning),
     rec: recOf(c, v), preAudio: true, secs: 30, ...about(v), fullArabic: undefined };
 }
 
