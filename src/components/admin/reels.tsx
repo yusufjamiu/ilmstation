@@ -181,7 +181,7 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
 function timeline(list: Prepared[]): Ev[] {
   const ev: Ev[] = []; let t = 0;
   const add = (dur: number, view: Ev["view"], extra: Partial<Ev> = {}) => { ev.push({ start: t, end: t + dur, view, ...extra }); t += dur; };
-  add(2.5, { scene: "intro", i: 0, phase: "listen", left: SECS });
+  add(0.4, { scene: "intro", i: 0, phase: "listen", left: SECS }); // a short flash: the cover picture, then straight into question 1
   list.forEach((p, i) => {
     const v = (phase: View["phase"], left = p.secs) => ({ scene: "q" as const, i, phase, left });
     add(0.4, v("listen"));

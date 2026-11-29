@@ -1744,7 +1744,7 @@ export const REEL_PACKS: ReelPack[] = [
   { id: "qiraah", title: "Qira’ah quiz", emoji: "🔤", levels: QLEVELS,
     games: [["qhear", "Which letter do you hear?"], ["qsound", "Which one do you hear?"], ["qread", "How do you read it?"], ["qmark", "Name the mark"], ["qsun", "Sun or moon letter?"], ["qmixed", "Mixed"]] },
   { id: "arabiyyah", title: "Arabiyyah quiz", emoji: "✍️", levels: [], games: ARABIYYAH_MODES.map((m) => [m.id, m.title]) },
-  { id: "seerah", title: "Seerah quiz", emoji: "🌙", levels: [], games: SEERAH_MODES.map((m) => [m.id, m.title]) },
+  { id: "seerah", title: "Seerah quiz", emoji: "🌙", levels: [], games: SEERAH_MODES.filter((m) => ["swho", "swhere", "snum", "smixed"].includes(m.id)).map((m) => [m.id, m.title]) },
   { id: "fiqh", title: "Fiqh quiz", emoji: "🕌", levels: [], games: FIQH_MODES.map((m) => [m.id, m.title]) },
 ];
 /** n questions for a reel (multiple choice, or Find the mistake). */
@@ -1756,6 +1756,12 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   const hc: HCtx = { r: Math.random, used: new Set() };
   const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
   const ac: ACtx = { r: Math.random, used: new Set() }; const sc: SCtx = { r: Math.random, used: new Set() };
+  // Seerah reels: short, punchy questions only (who / where / how many), never long statements
+  if (pack === "seerah") {
+    const games2 = ["swho", "swho", "snum", "swhere"]; const p2 = mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
+    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if (q.prompt.length <= 60 && !out.some((x) => x.prompt === q.prompt)) out.push(q as ReelQ); }
+    return out;
+  }
   for (const m of plan) {
     const q = pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc)
       : pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
