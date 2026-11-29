@@ -90,6 +90,12 @@ export default {
     // play.ilmstation.com opens IlmWorld straight away.
     const url = new URL(request.url);
     if (url.pathname === "/api/turn") return turnServers();
+    if (url.pathname === "/api/waitlist")
+      return import("./lib/waitlist-server").then((m) => m.handleWaitlist(request));
+    if (process.env.WAITLIST_MODE === "1") {
+      const gated = await import("./lib/waitlist-server").then((m) => m.waitlistGate(request, url));
+      if (gated) return gated;
+    }
     // IlmWorld money: every change to a player's naira goes through the server
     // Paystack: buying IlmWorld naira
     if (url.pathname.startsWith("/api/pay/"))
