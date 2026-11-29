@@ -55,7 +55,7 @@ function brand(ctx: CanvasRenderingContext2D) {
 }
 /** The verse, right to left, wrapped, with the hidden words as a gold gap and the word being recited highlighted. */
 function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, revealed: boolean) {
-  const all = q.verse ?? [];
+  const all = ("verse" in q ? q.verse : undefined) ?? [];
   const from = q.vFrom ?? 0, to = q.vTo ?? all.length;
   const blank = q.kind === "choice" ? q.blank : undefined, len = q.kind === "choice" ? q.blankLen ?? 1 : 1;
   const big = !!q.big;
@@ -138,7 +138,8 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   // question
   let y = center(reelPrompt(q, lang), 410, "84px 'Instrument Serif'", C.ink, W - PAD * 2, 96);
   // verse / hadith / letter
-  if (q.verse) y = drawVerse(ctx, q, v, y + 40, revealed) + 30;
+  if (q.kind === "match") { drawMatch(ctx, q, lang, y + 60, revealed); return; }
+  if ("verse" in q && q.verse) y = drawVerse(ctx, q, v, y + 40, revealed) + 30;
   if (p.reciter) { ctx.font = "500 32px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.fillText(p.reciter, W / 2, y + 10); }
   y += 70;
   if (q.kind !== "choice") return;
@@ -170,18 +171,44 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
       const showSub = !!o.sub && labelW + subW + 40 <= inner; // both fit on one line, or only the name
       ctx.font = long ? "600 40px 'Work Sans'" : "600 46px 'Work Sans'";
       const lines = wrap(ctx, text, inner - (showSub ? subW + 40 : 0)).slice(0, 2); const lh2 = long ? 50 : 56;
-      lines.forEach((l, li) => ctx.fillText(l, x + 116, yy + bh / 2 + (li - (lines.length - 1) / 2) * lh2));
+      const tx = o.emoji ? x + 196 : x + 116;
+      if (o.emoji) { ctx.font = "72px serif"; ctx.textAlign = "center"; ctx.fillText(o.emoji, x + 150, yy + bh / 2 + 4); ctx.textAlign = "left"; ctx.font = long ? "600 40px 'Work Sans'" : "600 46px 'Work Sans'"; }
+      lines.forEach((l, li) => ctx.fillText(l, tx, yy + bh / 2 + (li - (lines.length - 1) / 2) * lh2));
       ctx.direction = "ltr";
       if (showSub && o.sub) { ctx.font = "44px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillText(o.sub, x + bw - 36, yy + bh / 2); ctx.direction = "ltr"; }
     }
   });
 }
 
+const PAIRS = ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"];
+/** A matching board: words on the left, partners on the right; at the reveal, pairs take one colour and a line joins them. */
+function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "match" }>, lang: string, y: number, revealed: boolean) {
+  const gap = 90, bw = (W - PAD * 2 - gap) / 2, bh = 190, step = bh + 34;
+  const text = (o: (typeof q.left)[number]) => (o.loc ? (o.loc[lang] ?? o.label) : RTL.has(lang) && o.ar ? o.ar : trIn(lang, o.label));
+  const cell = (o: (typeof q.left)[number], x: number, yy: number, fill: string) => {
+    box(ctx, x, yy, bw, bh, fill, 28);
+    ctx.fillStyle = C.ink; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+    if (o.arabic) { ctx.font = "64px Amiri"; ctx.direction = "rtl"; ctx.fillText(o.label, x + bw / 2, yy + bh / 2 + 6); ctx.direction = "ltr"; return; }
+    let ty = yy + bh / 2;
+    if (o.emoji) { ctx.font = "80px serif"; ctx.fillText(o.emoji, x + bw / 2, yy + 66); ty = yy + 150; }
+    ctx.font = o.emoji ? "600 34px 'Work Sans'" : "600 36px 'Work Sans'"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr";
+    const lines = wrap(ctx, text(o), bw - 40).slice(0, o.emoji ? 1 : 3); const lh = 42;
+    lines.forEach((l, k) => ctx.fillText(l, x + bw / 2, ty + (k - (lines.length - 1) / 2) * lh)); ctx.direction = "ltr";
+    if (o.sub && !o.emoji && !RTL.has(lang) && lines.length < 3) { ctx.font = "38px Amiri"; ctx.fillText(o.sub, x + bw / 2, yy + bh - 30); }
+  };
+  if (revealed) q.left.forEach((_, i) => { // the joining lines go under the boxes
+    const j = q.pairs[i]!; ctx.strokeStyle = C.ink; ctx.lineWidth = 8; ctx.beginPath();
+    ctx.moveTo(PAD + bw, y + i * step + bh / 2); ctx.lineTo(PAD + bw + gap, y + j * step + bh / 2); ctx.stroke();
+  });
+  q.left.forEach((o, i) => cell(o, PAD, y + i * step, revealed ? PAIRS[i % 4]! : C.cream));
+  q.right.forEach((o, j) => { const i = q.pairs.indexOf(j); cell(o, PAD + bw + gap, y + j * step, revealed ? PAIRS[i % 4]! : C.cream); });
+}
+
 /** The reel's timeline: intro, then for each question listen → countdown → answer, then the outro. */
 function timeline(list: Prepared[]): Ev[] {
   const ev: Ev[] = []; let t = 0;
   const add = (dur: number, view: Ev["view"], extra: Partial<Ev> = {}) => { ev.push({ start: t, end: t + dur, view, ...extra }); t += dur; };
-  add(0.4, { scene: "intro", i: 0, phase: "listen", left: SECS }); // a short flash: the cover picture, then straight into question 1
+  // no intro: the reel starts on question 1
   list.forEach((p, i) => {
     const v = (phase: View["phase"], left = p.secs) => ({ scene: "q" as const, i, phase, left });
     add(0.4, v("listen"));
@@ -190,7 +217,7 @@ function timeline(list: Prepared[]): Ev[] {
     if (p.pre) { const c = clip(p.pre); add(c.dur, v("listen"), { audio: c.audio, words: c.words }); }
     for (let s = p.secs; s >= 1; s--) add(1, v("count", s), { tick: true });
     if (p.ans) { const c = clip(p.ans); add(c.dur, v("reveal"), { audio: c.audio, words: c.words }); }
-    else add(1.5, v("reveal"));
+    else add(p.q.kind === "match" ? 3.5 : 1.5, v("reveal")); // a matching board needs time to read the pairs
     add(0.9, v("reveal"));
   });
   add(4, { scene: "outro", i: 0, phase: "listen", left: SECS });
@@ -244,7 +271,7 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Pr
       else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: 0, to: (c - 350) / 1000, words: segs }; }
       else {
         // only the part of the verse that is on screen, and at most 8 seconds (it fades out)
-        const shownEnd = q.vTo !== undefined && q.verse && q.vTo < q.verse.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;
+        const vv = "verse" in q ? q.verse : undefined; const shownEnd = q.vTo !== undefined && vv && q.vTo < vv.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;
         pre = { buf, from: 0, to: Math.min((shownEnd ?? buf.duration * 1000) / 1000, MAX_READ), words: segs };
       }
     }
@@ -263,6 +290,7 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Pr
 async function prepSpoken(dec: BaseAudioContext, q: ReelQ, lang: string): Promise<Prepared> {
   const clip = async (url?: string) => (url ? await loadBuf(dec, url.startsWith("/") ? url : proxied(url)).then((buf) => ({ buf, from: 0 })).catch(() => undefined) : undefined);
   const textOptions = q.kind === "choice" && q.options.some((o) => !o.arabic);
+  if (q.kind === "match") return { q, reciter: "", secs: 12 };
   // nothing to recite after the answer (Seerah, Fiqh…): the guide says the right answer
   const said = !q.tts?.ans && answerText(q, lang) ? `/api/tts?text=${encodeURIComponent(answerText(q, lang)!)}&lang=${lang}&who=adult` : undefined;
   return { q, reciter: "", pre: q.preAudio ? await clip(q.tts?.pre) : undefined, ans: await clip(q.tts?.ans ?? said), secs: textOptions ? 7 : SECS };

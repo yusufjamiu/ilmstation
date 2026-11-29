@@ -5,8 +5,8 @@ import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
 import { NAWAWI, type Hadith } from "@/components/hadith-data";
 import { BREAKS, FNUMS, HUKM, TERMS } from "@/components/fiqh-data";
-import { ANGELS, BEFORE, EVENTS, INYEAR, NUMS, PEOPLE, PLACES, SL, WHERE, WHO, WOMEN, loc, type SQ } from "@/components/seerah-data";
-import { AWORDS, PERSONS, conjugate, type AWord } from "@/components/arabiyyah-data";
+import { ANGELS, BEFORE, EVENTS, INYEAR, NUMS, PEOPLE, PLACES, SL, TITLES, WHERE, WHO, WOMEN, loc, type SQ } from "@/components/seerah-data";
+import { AWORDS, PERSONS, PICTURE, conjugate, type AWord } from "@/components/arabiyyah-data";
 import { quranEdition, useLanguage } from "@/components/language";
 import { usePlaytime, TimeUp, KidGames, useAdminGames } from "@/components/kids";
 import { auth } from "@/lib/firebase";
@@ -41,14 +41,16 @@ const RECITERS: Reciter[] = [
   { key: "ayyub", name: "Muhammad Ayyub", words: false, cdn: "ar.muhammadayyoub", bitrate: 128 },
 ];
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
-type Opt = { label: string; sub?: string; arabic?: boolean; ar?: string; loc?: Partial<Record<string, string>> };
+type Opt = { label: string; sub?: string; arabic?: boolean; ar?: string; loc?: Partial<Record<string, string>>; emoji?: string };
 type Span = { from?: number; to?: number; hide?: boolean };
 type Base = { pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
 type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
 type RevealQ = Base & { kind: "reveal"; verse: string[]; blank: number; blankWord: string };
 type TapQ = Base & { kind: "tap"; verse: string[]; answer: number; correctWord: string };
-type Q = ChoiceQ | ArrangeQ | RevealQ | TapQ;
+/** Matching: tap a left item, then its partner on the right. pairs[i] = the right item that goes with left item i. */
+type MatchQ = Base & { kind: "match"; left: Opt[]; right: Opt[]; pairs: number[] };
+type Q = ChoiceQ | ArrangeQ | RevealQ | TapQ | MatchQ;
 type Session = { total: number; next: () => Promise<Q> };
 type Settings = { level: string; reciter: string; surah?: number };
 type Ctx = { r: Rng; s: Settings };
@@ -672,12 +674,32 @@ function aRoot(c: ACtx): Q {
   return { kind: "choice", prompt: "What is the root of this word?", pk: "aroot", verse: [w.ar], big: true, options: opts.map((o) => ({ label: spaced(o), arabic: true })), answer: opts.indexOf(root),
     tts: { ans: hadithUrl(w.ar) }, tag: hidden ? "Hard" : "Medium", ref: "", secs: 10 };
 }
-const AMAKERS: Record<string, (c: ACtx) => Q> = { ameaning: aMeaning, aword: aWord, atype: aType, aplural: aPlural, agender: aGender, aconj: aConj, aroot: aRoot };
+/** Pictures: the word with its picture and meaning, or the picture with Arabic words to choose from. */
+const hasPic = (w: AWord) => !!PICTURE[w.ar] && w.m !== null;
+const picOpt = (w: AWord): Opt => ({ label: w.m!.en, loc: aLoc(w), emoji: PICTURE[w.ar] });
+function aPic(c: ACtx): Q {
+  const w = apick(c, hasPic); const opts = shuffle(c.r, [w, ...shuffle(c.r, AWORDS.filter((x) => hasPic(x) && x !== w)).slice(0, 3)]);
+  return { kind: "choice", prompt: "Which picture is this word?", pk: "apic", verse: [w.ar], big: true, options: opts.map(picOpt), answer: opts.indexOf(w), tts: { ans: hadithUrl(w.ar) }, tag: "Easy", ref: "", secs: 5 };
+}
+function aPicWord(c: ACtx): Q {
+  const w = apick(c, hasPic); const opts = shuffle(c.r, [w, ...shuffle(c.r, AWORDS.filter((x) => hasPic(x) && x !== w)).slice(0, 3)]);
+  return { kind: "choice", prompt: "Which word is this picture?", pk: "apicword", verse: [PICTURE[w.ar]!], big: true, options: opts.map((o) => ({ label: o.ar, arabic: true })), answer: opts.indexOf(w), tts: { ans: hadithUrl(w.ar) }, tag: "Easy", ref: "", secs: 5 };
+}
+/** Match 4 Arabic words to their pictures (with the meaning under each picture). */
+function aMatch(c: ACtx): Q {
+  const ws: AWord[] = []; for (let k = 0; k < 4; k++) ws.push(apick(c, (x) => hasPic(x) && !ws.includes(x)));
+  const order = shuffle(c.r, [0, 1, 2, 3]);
+  return { kind: "match", prompt: "Match each word to its picture", pk: "amatch", left: ws.map((w) => ({ label: w.ar, arabic: true })), right: order.map((i) => picOpt(ws[i]!)), pairs: ws.map((_, i) => order.indexOf(i)), tag: "Easy", ref: "", secs: 20 };
+}
+const AMAKERS: Record<string, (c: ACtx) => Q> = { apic: aPic, apicword: aPicWord, amatch: aMatch,  ameaning: aMeaning, aword: aWord, atype: aType, aplural: aPlural, agender: aGender, aconj: aConj, aroot: aRoot };
 function arabiyyahSession(mode: string): Promise<Session> {
   const c: ACtx = { r: Math.random, used: new Set() }; const keys = Object.keys(AMAKERS);
   return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((AMAKERS[mode === "amixed" ? pick(c.r, keys) : mode] ?? aMeaning)(c)) });
 }
 const ARABIYYAH_MODES: Mode[] = [
+  { id: "amatch", title: "Match them", emoji: "🔗", blurb: "Match 4 words to their pictures." },
+  { id: "apic", title: "Pick the picture", emoji: "🖼️", blurb: "See an Arabic word, pick its picture." },
+  { id: "apicword", title: "Name the picture", emoji: "🔤", blurb: "See a picture, pick the Arabic word." },
   { id: "ameaning", title: "What does it mean?", emoji: "💬", blurb: "See an Arabic word, pick its meaning." },
   { id: "aword", title: "Find the word", emoji: "🔎", blurb: "Read the meaning, pick the Arabic word." },
   { id: "atype", title: "Noun, verb or particle?", emoji: "🧱", blurb: "Ism, fiʿl or ḥarf?" },
@@ -747,12 +769,19 @@ function sTrue(c: SCtx): Q {
   const t = fill(INYEAR, { a: (l) => loc(e.t)[l]!, n: () => String(n) });
   return { kind: "choice", prompt: t.en!, pt: t, pk: "strue", options: [{ label: "True" }, { label: "False" }], answer: truth ? 0 : 1, tag: "Hard", ref: "", secs: 7 };
 }
-const SMAKERS: Record<string, (c: SCtx) => Q> = { swho: sWho, swhere: sWhere, syear: sYear, sorder: sOrder, snum: sNum, strue: sTrue };
+/** Match 4 titles to the Companions who carried them. */
+function sMatch(c: SCtx): Q {
+  const ts: (typeof TITLES)[number][] = []; for (let k = 0; k < 4; k++) ts.push(spick(c, TITLES.filter((x) => !ts.includes(x) && !ts.some((y) => y.p === x.p)), (x) => x.t[0]));
+  const order = shuffle(c.r, [0, 1, 2, 3]);
+  return { kind: "match", prompt: "Match each title to the right person", pk: "smatch", left: ts.map((x) => { const t = loc(x.t); return { label: t.en!, loc: t }; }), right: order.map((i) => personOpt(ts[i]!.p)), pairs: ts.map((_, i) => order.indexOf(i)), tag: "Medium", ref: "", secs: 25 };
+}
+const SMAKERS: Record<string, (c: SCtx) => Q> = { smatch: sMatch,  swho: sWho, swhere: sWhere, syear: sYear, sorder: sOrder, snum: sNum, strue: sTrue };
 function seerahSession(mode: string): Promise<Session> {
   const c: SCtx = { r: Math.random, used: new Set() }; const keys = Object.keys(SMAKERS);
   return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((SMAKERS[mode === "smixed" ? pick(c.r, keys) : mode] ?? sWho)(c)) });
 }
 const SEERAH_MODES: Mode[] = [
+  { id: "smatch", title: "Match them", emoji: "🔗", blurb: "As-Siddiq, al-Faruq, Sword of Allah…" },
   { id: "swho", title: "Who was it?", emoji: "👤", blurb: "His family and Companions." },
   { id: "swhere", title: "Where did it happen?", emoji: "📍", blurb: "Makkah, Madinah, Hira, Badr…" },
   { id: "sorder", title: "Which came first?", emoji: "⏳", blurb: "Put the events of his life in order." },
@@ -787,12 +816,19 @@ function fHukm(c: SCtx): Q {
   return { kind: "choice", prompt: `${HQ.en} ${x.q[0]}`, pt: Object.fromEntries(Object.entries(loc(x.q)).map(([l, t]) => [l, `${HQ[l] ?? HQ.en} ${t}`])), pk: "fhukm",
     options: [{ label: "Obligatory (fard)", sub: "فرض", ar: "فرض" }, { label: "Recommended (sunnah)", sub: "سنة", ar: "سنة" }], answer: x.fard ? 0 : 1, tag: "Medium", ref: "", secs: 7 };
 }
-const FMAKERS: Record<string, (c: SCtx) => Q> = { fterm: fTerm, fmean: fMean, fnum: fNum, fbreak: fBreak, fhukm: fHukm };
+/** Match 4 terms to their meanings. */
+function fMatch(c: SCtx): Q {
+  const ts: (typeof TERMS)[number][] = []; for (let k = 0; k < 4; k++) ts.push(spick(c, TERMS.filter((x) => !ts.includes(x)), (x) => x.name));
+  const order = shuffle(c.r, [0, 1, 2, 3]);
+  return { kind: "match", prompt: "Match each term to its meaning", pk: "fmatch", left: ts.map(termOpt), right: order.map((i) => { const d = loc(ts[i]!.d); return { label: d.en!, loc: d }; }), pairs: ts.map((_, i) => order.indexOf(i)), tag: "Medium", ref: "", secs: 30 };
+}
+const FMAKERS: Record<string, (c: SCtx) => Q> = { fmatch: fMatch,  fterm: fTerm, fmean: fMean, fnum: fNum, fbreak: fBreak, fhukm: fHukm };
 function fiqhSession(mode: string): Promise<Session> {
   const c: SCtx = { r: Math.random, used: new Set() }; const keys = Object.keys(FMAKERS);
   return Promise.resolve({ total: ROUNDS, next: () => Promise.resolve((FMAKERS[mode === "fmixed" ? pick(c.r, keys) : mode] ?? fTerm)(c)) });
 }
 const FIQH_MODES: Mode[] = [
+  { id: "fmatch", title: "Match them", emoji: "🔗", blurb: "Match 4 terms to their meanings." },
   { id: "fterm", title: "What is it called?", emoji: "🏷️", blurb: "Wudu’, tayammum, i‘tikaf, nisab…" },
   { id: "fmean", title: "What does it mean?", emoji: "💬", blurb: "See the word, pick its meaning." },
   { id: "fnum", title: "How many?", emoji: "🔢", blurb: "Rak‘ahs, takbirs, rounds of tawaf, zakat…" },
@@ -827,9 +863,9 @@ const PACKS: Pack[] = [
   { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 13 },
   { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: true, games: 6 },
   { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5 },
-  { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 8 },
-  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 7 },
-  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 6 },
+  { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 11 },
+  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 8 },
+  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 7 },
 ];
 
 /* ---------------- reciter with words lighting up ---------------- */
@@ -935,16 +971,16 @@ function useRecital() {
 /* ---------------- the question in the user's language ----------------
    Fixed translations ({s} = surah name). Machine translation refused Qur'an-related text, so these are written out. */
 const PROMPTS: Record<string, Record<string, string>> = {
-  ar: { fmean: "ما معنى هذه الكلمة؟", syear: "{m}: في أي سنة بعد الهجرة؟", sorder: "أيّ هذه الأحداث وقع أولًا؟", agender: "مذكر أم مؤنث؟", aconj: "من الفاعل؟", aroot: "ما جذر هذه الكلمة؟", ameaning: "ما معنى هذه الكلمة؟", aword: "أيّ كلمة تعني «{m}»؟", atype: "اسم أم فعل أم حرف؟", aplural: "ما جمع هذه الكلمة؟", qsun: "هل تُقرأ اللام أم لا؟", qhear: "أي حرف تسمع؟", qname: "ما اسم هذا الحرف؟", qsound: "أيّها تسمع؟", qread: "كيف تقرؤها؟", qmark: "ما اسم هذه الحركة؟", hfinish: "أكمل الحديث", hnarr: "من راوي هذا الحديث؟", hsource: "من أخرج هذا الحديث؟", hteach: "ماذا يعلّمنا هذا الحديث؟", harrange: "رتّب كلمات الحديث", fill: "أكمل الكلمات الناقصة", surah: "خمّن السورة", finish: "أكمل الآية", next: "ما الآية التالية؟", prev: "ما الآية السابقة؟", number: "ما رقم هذه الآية في سورة {s}؟", begin: "بماذا تبدأ سورة {s}؟", end: "بماذا تنتهي سورة {s}؟", place: "هل سورة {s} مكية أم مدنية؟", mistake: "أين الخطأ؟", meaning: "ما معنى هذه الآية؟", arrange: "رتّب كلمات الآية", arrangeStart: "رتّب بداية الآية" },
-  fr: { fmean: "Que signifie ce mot ?", syear: "{m} : en quelle année après l’Hégire ?", sorder: "Lequel de ces événements est arrivé en premier ?", agender: "Masculin ou féminin ?", aconj: "Qui l’a fait ?", aroot: "Quelle est la racine de ce mot ?", ameaning: "Que signifie ce mot ?", aword: "Quel mot signifie « {m} » ?", atype: "Nom, verbe ou particule ?", aplural: "Quel est le pluriel de ce mot ?", qsun: "Le lam se lit-il ou est-il muet ?", qhear: "Quelle lettre entends-tu ?", qname: "Quel est le nom de cette lettre ?", qsound: "Lequel entends-tu ?", qread: "Comment le lis-tu ?", qmark: "Quel est ce signe ?", hfinish: "Termine le hadith", hnarr: "Qui a rapporté ce hadith ?", hsource: "Quel recueil a rapporté ce hadith ?", hteach: "Qu’enseigne ce hadith ?", harrange: "Remets le hadith dans l’ordre", fill: "Complète les mots manquants", surah: "Devine la sourate", finish: "Termine le verset", next: "Quel verset vient ensuite ?", prev: "Quel verset vient avant ?", number: "Quel est le numéro de ce verset dans la sourate {s} ?", begin: "Comment commence la sourate {s} ?", end: "Comment se termine la sourate {s} ?", place: "La sourate {s} a-t-elle été révélée à La Mecque ou à Médine ?", mistake: "Trouve l’erreur", meaning: "Que signifie ce verset ?", arrange: "Remets les mots du verset dans l’ordre", arrangeStart: "Remets le début du verset dans l’ordre" },
-  ur: { fmean: "اس لفظ کا مطلب کیا ہے؟", syear: "{m}: ہجرت کے کون سے سال میں؟", sorder: "ان میں سے پہلے کیا ہوا؟", agender: "مذکر یا مؤنث؟", aconj: "یہ کام کس نے کیا؟", aroot: "اس لفظ کا مادہ کیا ہے؟", ameaning: "اس لفظ کا مطلب کیا ہے؟", aword: "کون سا لفظ «{m}» کے معنی میں ہے؟", atype: "اسم، فعل یا حرف؟", aplural: "اس لفظ کی جمع کیا ہے؟", qsun: "کیا لام پڑھا جاتا ہے یا خاموش ہے؟", qhear: "آپ کون سا حرف سن رہے ہیں؟", qname: "اس حرف کا نام کیا ہے؟", qsound: "آپ کون سا سن رہے ہیں؟", qread: "اسے کیسے پڑھیں گے؟", qmark: "اس علامت کا نام کیا ہے؟", hfinish: "حدیث مکمل کریں", hnarr: "اس حدیث کے راوی کون ہیں؟", hsource: "یہ حدیث کس کتاب میں ہے؟", hteach: "یہ حدیث کیا سکھاتی ہے؟", harrange: "حدیث کے الفاظ ترتیب دیں", fill: "غائب الفاظ مکمل کریں", surah: "سورت پہچانیں", finish: "آیت مکمل کریں", next: "اگلی آیت کون سی ہے؟", prev: "پچھلی آیت کون سی ہے؟", number: "سورہ {s} میں یہ کون سی آیت ہے؟", begin: "سورہ {s} کیسے شروع ہوتی ہے؟", end: "سورہ {s} کیسے ختم ہوتی ہے؟", place: "کیا سورہ {s} مکہ میں نازل ہوئی یا مدینہ میں؟", mistake: "غلطی تلاش کریں", meaning: "اس آیت کا مطلب کیا ہے؟", arrange: "آیت کے الفاظ ترتیب دیں", arrangeStart: "آیت کے شروع کے الفاظ ترتیب دیں" },
-  ha: { fmean: "Mene ne ma’anar wannan kalma?", syear: "{m}: a wace shekara bayan Hijira?", sorder: "Wanne ne ya fara faruwa?", agender: "Namiji ne ko mace?", aconj: "Wane ne ya yi shi?", aroot: "Mene ne tushen wannan kalma?", ameaning: "Mene ne ma’anar wannan kalma?", aword: "Wace kalma ce ke nufin “{m}”?", atype: "Suna ne, aiki ne, ko harafi?", aplural: "Mene ne jam’in wannan kalma?", qsun: "Ana karanta lam ko ba a karanta ba?", qhear: "Wane harafi kake ji?", qname: "Mene ne sunan wannan harafi?", qsound: "Wanne kake ji?", qread: "Yaya ake karanta shi?", qmark: "Mene ne sunan wannan alama?", hfinish: "Cika hadisin", hnarr: "Wane ne ya ruwaito wannan hadisi?", hsource: "Wane littafi ne ya fitar da wannan hadisi?", hteach: "Me wannan hadisi yake koyarwa?", harrange: "Jera kalmomin hadisin", fill: "Cike kalmomin da suka ɓace", surah: "Gane surar", finish: "Cika ayar", next: "Wace aya ce ta biyo baya?", prev: "Wace aya ce ta gabace ta?", number: "Wannan aya ta nawa ce a Surat {s}?", begin: "Da me Surat {s} ke farawa?", end: "Da me Surat {s} ke ƙarewa?", place: "An saukar da Surat {s} a Makka ne ko a Madina?", mistake: "Nemo kuskuren", meaning: "Mene ne ma’anar wannan aya?", arrange: "Jera kalmomin ayar", arrangeStart: "Jera farkon ayar" },
-  id: { fmean: "Apa arti kata ini?", syear: "{m}: pada tahun ke berapa setelah Hijrah?", sorder: "Mana yang terjadi lebih dulu?", agender: "Mudzakkar atau muannats?", aconj: "Siapa yang melakukannya?", aroot: "Apa akar kata ini?", ameaning: "Apa arti kata ini?", aword: "Kata mana yang berarti “{m}”?", atype: "Isim, fi’il, atau huruf?", aplural: "Apa bentuk jamak kata ini?", qsun: "Apakah lam dibaca atau tidak?", qhear: "Huruf apa yang kamu dengar?", qname: "Apa nama huruf ini?", qsound: "Mana yang kamu dengar?", qread: "Bagaimana membacanya?", qmark: "Apa nama tanda ini?", hfinish: "Lengkapi haditsnya", hnarr: "Siapa perawi hadits ini?", hsource: "Kitab mana yang meriwayatkan hadits ini?", hteach: "Apa pelajaran dari hadits ini?", harrange: "Susun kata-kata hadits ini", fill: "Lengkapi kata yang hilang", surah: "Tebak suratnya", finish: "Lengkapi ayatnya", next: "Ayat apa selanjutnya?", prev: "Ayat apa sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimana Surah {s} dimulai?", end: "Bagaimana Surah {s} diakhiri?", place: "Apakah Surah {s} turun di Makkah atau Madinah?", mistake: "Temukan kesalahannya", meaning: "Apa arti ayat ini?", arrange: "Susun kata-kata ayat ini", arrangeStart: "Susun awal ayat ini" },
-  tl: { fmean: "Ano ang kahulugan ng salitang ito?", syear: "{m}: sa anong taon pagkatapos ng Hijrah?", sorder: "Alin ang unang nangyari?", agender: "Panlalaki o pambabae?", aconj: "Sino ang gumawa nito?", aroot: "Ano ang ugat ng salitang ito?", ameaning: "Ano ang kahulugan ng salitang ito?", aword: "Aling salita ang nangangahulugang “{m}”?", atype: "Pangngalan, pandiwa, o partikula?", aplural: "Ano ang maramihan ng salitang ito?", qsun: "Binabasa ba ang lam o tahimik?", qhear: "Anong titik ang naririnig mo?", qname: "Ano ang pangalan ng titik na ito?", qsound: "Alin ang naririnig mo?", qread: "Paano ito binabasa?", qmark: "Ano ang pangalan ng markang ito?", hfinish: "Tapusin ang hadith", hnarr: "Sino ang nagsalaysay ng hadith na ito?", hsource: "Aling aklat ang nagtala ng hadith na ito?", hteach: "Ano ang itinuturo ng hadith na ito?", harrange: "Ayusin ang hadith", fill: "Punan ang mga nawawalang salita", surah: "Hulaan ang surah", finish: "Tapusin ang ayah", next: "Ano ang susunod na ayah?", prev: "Ano ang naunang ayah?", number: "Pang-ilang ayah ito sa Surah {s}?", begin: "Paano nagsisimula ang Surah {s}?", end: "Paano nagtatapos ang Surah {s}?", place: "Ibinaba ba ang Surah {s} sa Makkah o sa Madinah?", mistake: "Hanapin ang mali", meaning: "Ano ang ibig sabihin ng ayah na ito?", arrange: "Ayusin ang mga salita ng ayah", arrangeStart: "Ayusin ang simula ng ayah" },
-  yo: { fmean: "Kí ni ìtumọ̀ ọ̀rọ̀ yìí?", syear: "{m}: ọdún wo lẹ́yìn Hijrah?", sorder: "Èwo ló kọ́kọ́ ṣẹlẹ̀?", agender: "Akọ tàbí abo?", aconj: "Ta ló ṣe é?", aroot: "Kí ni gbòǹgbò ọ̀rọ̀ yìí?", ameaning: "Kí ni ìtumọ̀ ọ̀rọ̀ yìí?", aword: "Ọ̀rọ̀ wo ló túmọ̀ sí “{m}”?", atype: "Ọ̀rọ̀-orúkọ, ọ̀rọ̀-ìṣe, tàbí wúnrẹ̀n?", aplural: "Kí ni ọ̀pọ̀ ọ̀rọ̀ yìí?", qsun: "Ṣé a ń ka lam náà àbí kò dún?", qhear: "Lẹ́tà wo lò ń gbọ́?", qname: "Kí ni orúkọ lẹ́tà yìí?", qsound: "Èwo lò ń gbọ́?", qread: "Báwo lo ṣe ń kà á?", qmark: "Kí ni orúkọ àmì yìí?", hfinish: "Parí hadith náà", hnarr: "Ta ni ó gba hadith yìí wá?", hsource: "Ìwé wo ló gba hadith yìí sílẹ̀?", hteach: "Kí ni hadith yìí ń kọ́ wa?", harrange: "To hadith náà lẹ́sẹẹsẹ", fill: "Fi àwọn ọ̀rọ̀ tó kù kún un", surah: "Dá sùúrà náà mọ̀", finish: "Parí àyá náà", next: "Àyá wo ló tẹ̀lé e?", prev: "Àyá wo ló ṣáájú rẹ̀?", number: "Àyá mélòó ni èyí nínú Sùúrà {s}?", begin: "Báwo ni Sùúrà {s} ṣe bẹ̀rẹ̀?", end: "Báwo ni Sùúrà {s} ṣe parí?", place: "Ṣé ní Mẹ́kà tàbí ní Mẹ́dínà ni wọ́n ti sọ Sùúrà {s} kalẹ̀?", mistake: "Wá àṣìṣe náà", meaning: "Kí ni ìtumọ̀ àyá yìí?", arrange: "To àwọn ọ̀rọ̀ àyá náà lẹ́sẹẹsẹ", arrangeStart: "To ìbẹ̀rẹ̀ àyá náà lẹ́sẹẹsẹ" },
-  ig: { fmean: "Gịnị bụ ihe okwu a pụtara?", syear: "{m}: n’afọ ole mgbe Hijrah gasịrị?", sorder: "Kedu nke buru ụzọ mee?", agender: "Nwoke ka nwanyị?", aconj: "Onye mere ya?", aroot: "Gịnị bụ mgbọrọgwụ okwu a?", ameaning: "Gịnị bụ ihe okwu a pụtara?", aword: "Kedu okwu pụtara “{m}”?", atype: "Aha, ngwaa, ka mkpụrụokwu?", aplural: "Gịnị bụ ọtụtụ nke okwu a?", qsun: "A na-agụ lam ka ọ bụ na ọ dị jụụ?", qhear: "Mkpụrụedemede olee ka ị na-anụ?", qname: "Gịnị bụ aha mkpụrụedemede a?", qsound: "Kedu nke ị na-anụ?", qread: "Kedu ka ị ga-esi gụọ ya?", qmark: "Gịnị bụ aha akara a?", hfinish: "Mechaa hadith ahụ", hnarr: "Onye kọrọ hadith a?", hsource: "Akwụkwọ olee dekọrọ hadith a?", hteach: "Gịnị ka hadith a na-akụzi?", harrange: "Hazie hadith ahụ n’usoro", fill: "Dejupụta okwu ndị na-efu", surah: "Chọpụta surah ahụ", finish: "Mechaa ayah ahụ", next: "Kedu ayah na-esote?", prev: "Kedu ayah bu ụzọ?", number: "Ayah nke ole ka nke a bụ na Surah {s}?", begin: "Kedu ka Surah {s} si malite?", end: "Kedu ka Surah {s} si agwụ?", place: "E zitere Surah {s} na Makkah ka ọ bụ na Madinah?", mistake: "Chọta njehie ahụ", meaning: "Gịnị ka ayah a pụtara?", arrange: "Hazie okwu ayah ahụ n’usoro", arrangeStart: "Hazie mmalite ayah ahụ n’usoro" },
-  bn: { fmean: "এই শব্দের অর্থ কী?", syear: "{m}: হিজরতের কত সালে?", sorder: "এগুলোর মধ্যে কোনটি আগে ঘটেছিল?", agender: "পুংলিঙ্গ নাকি স্ত্রীলিঙ্গ?", aconj: "কে কাজটি করেছে?", aroot: "এই শব্দের মূল ধাতু কী?", ameaning: "এই শব্দের অর্থ কী?", aword: "কোন শব্দের অর্থ “{m}”?", atype: "ইসম, ফি’ল নাকি হরফ?", aplural: "এই শব্দের বহুবচন কী?", qsun: "লাম কি পড়া হয়, নাকি পড়া হয় না?", qhear: "কোন হরফ শুনছেন?", qname: "এই হরফের নাম কী?", qsound: "কোনটি শুনছেন?", qread: "এটি কীভাবে পড়বেন?", qmark: "এই চিহ্নের নাম কী?", hfinish: "হাদিসটি সম্পূর্ণ করুন", hnarr: "এই হাদিসের বর্ণনাকারী কে?", hsource: "কোন গ্রন্থে এই হাদিসটি বর্ণিত?", hteach: "এই হাদিস কী শিক্ষা দেয়?", harrange: "হাদিসের শব্দগুলো সাজান", fill: "হারানো শব্দগুলো পূরণ করুন", surah: "সূরাটি চিনুন", finish: "আয়াতটি সম্পূর্ণ করুন", next: "পরের আয়াত কোনটি?", prev: "আগের আয়াত কোনটি?", number: "সূরা {s}-এ এটি কত নম্বর আয়াত?", begin: "সূরা {s} কীভাবে শুরু হয়?", end: "সূরা {s} কীভাবে শেষ হয়?", place: "সূরা {s} কি মক্কায় নাকি মদিনায় নাযিল হয়েছে?", mistake: "ভুলটি খুঁজুন", meaning: "এই আয়াতের অর্থ কী?", arrange: "আয়াতের শব্দগুলো সাজান", arrangeStart: "আয়াতের শুরুটা সাজান" },
-  ms: { fmean: "Apakah maksud perkataan ini?", syear: "{m}: pada tahun ke berapa selepas Hijrah?", sorder: "Yang manakah berlaku dahulu?", agender: "Muzakkar atau muannas?", aconj: "Siapakah yang melakukannya?", aroot: "Apakah akar perkataan ini?", ameaning: "Apakah maksud perkataan ini?", aword: "Perkataan manakah yang bermaksud “{m}”?", atype: "Isim, fi’il atau huruf?", aplural: "Apakah bentuk jamak perkataan ini?", qsun: "Adakah lam dibaca atau tidak?", qhear: "Huruf apakah yang anda dengar?", qname: "Apakah nama huruf ini?", qsound: "Yang manakah anda dengar?", qread: "Bagaimanakah membacanya?", qmark: "Apakah nama tanda ini?", hfinish: "Lengkapkan hadis ini", hnarr: "Siapakah perawi hadis ini?", hsource: "Kitab manakah yang meriwayatkan hadis ini?", hteach: "Apakah pengajaran hadis ini?", harrange: "Susun perkataan hadis ini", fill: "Lengkapkan perkataan yang hilang", surah: "Teka surahnya", finish: "Lengkapkan ayat ini", next: "Apakah ayat seterusnya?", prev: "Apakah ayat sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimanakah Surah {s} bermula?", end: "Bagaimanakah Surah {s} berakhir?", place: "Adakah Surah {s} diturunkan di Makkah atau Madinah?", mistake: "Cari kesilapannya", meaning: "Apakah maksud ayat ini?", arrange: "Susun perkataan ayat ini", arrangeStart: "Susun permulaan ayat ini" },
+  ar: { apic: "أيّ صورة لهذه الكلمة؟", apicword: "أيّ كلمة لهذه الصورة؟", amatch: "صِل كل كلمة بصورتها", fmatch: "صِل كل مصطلح بمعناه", smatch: "صِل كل لقب بصاحبه", fmean: "ما معنى هذه الكلمة؟", syear: "{m}: في أي سنة بعد الهجرة؟", sorder: "أيّ هذه الأحداث وقع أولًا؟", agender: "مذكر أم مؤنث؟", aconj: "من الفاعل؟", aroot: "ما جذر هذه الكلمة؟", ameaning: "ما معنى هذه الكلمة؟", aword: "أيّ كلمة تعني «{m}»؟", atype: "اسم أم فعل أم حرف؟", aplural: "ما جمع هذه الكلمة؟", qsun: "هل تُقرأ اللام أم لا؟", qhear: "أي حرف تسمع؟", qname: "ما اسم هذا الحرف؟", qsound: "أيّها تسمع؟", qread: "كيف تقرؤها؟", qmark: "ما اسم هذه الحركة؟", hfinish: "أكمل الحديث", hnarr: "من راوي هذا الحديث؟", hsource: "من أخرج هذا الحديث؟", hteach: "ماذا يعلّمنا هذا الحديث؟", harrange: "رتّب كلمات الحديث", fill: "أكمل الكلمات الناقصة", surah: "خمّن السورة", finish: "أكمل الآية", next: "ما الآية التالية؟", prev: "ما الآية السابقة؟", number: "ما رقم هذه الآية في سورة {s}؟", begin: "بماذا تبدأ سورة {s}؟", end: "بماذا تنتهي سورة {s}؟", place: "هل سورة {s} مكية أم مدنية؟", mistake: "أين الخطأ؟", meaning: "ما معنى هذه الآية؟", arrange: "رتّب كلمات الآية", arrangeStart: "رتّب بداية الآية" },
+  fr: { apic: "Quelle image correspond à ce mot ?", apicword: "Quel mot correspond à cette image ?", amatch: "Relie chaque mot à son image", fmatch: "Relie chaque terme à son sens", smatch: "Relie chaque titre à la bonne personne", fmean: "Que signifie ce mot ?", syear: "{m} : en quelle année après l’Hégire ?", sorder: "Lequel de ces événements est arrivé en premier ?", agender: "Masculin ou féminin ?", aconj: "Qui l’a fait ?", aroot: "Quelle est la racine de ce mot ?", ameaning: "Que signifie ce mot ?", aword: "Quel mot signifie « {m} » ?", atype: "Nom, verbe ou particule ?", aplural: "Quel est le pluriel de ce mot ?", qsun: "Le lam se lit-il ou est-il muet ?", qhear: "Quelle lettre entends-tu ?", qname: "Quel est le nom de cette lettre ?", qsound: "Lequel entends-tu ?", qread: "Comment le lis-tu ?", qmark: "Quel est ce signe ?", hfinish: "Termine le hadith", hnarr: "Qui a rapporté ce hadith ?", hsource: "Quel recueil a rapporté ce hadith ?", hteach: "Qu’enseigne ce hadith ?", harrange: "Remets le hadith dans l’ordre", fill: "Complète les mots manquants", surah: "Devine la sourate", finish: "Termine le verset", next: "Quel verset vient ensuite ?", prev: "Quel verset vient avant ?", number: "Quel est le numéro de ce verset dans la sourate {s} ?", begin: "Comment commence la sourate {s} ?", end: "Comment se termine la sourate {s} ?", place: "La sourate {s} a-t-elle été révélée à La Mecque ou à Médine ?", mistake: "Trouve l’erreur", meaning: "Que signifie ce verset ?", arrange: "Remets les mots du verset dans l’ordre", arrangeStart: "Remets le début du verset dans l’ordre" },
+  ur: { apic: "اس لفظ کی تصویر کون سی ہے؟", apicword: "اس تصویر کا لفظ کون سا ہے؟", amatch: "ہر لفظ کو اس کی تصویر سے ملائیں", fmatch: "ہر اصطلاح کو اس کے معنی سے ملائیں", smatch: "ہر لقب کو صحیح شخص سے ملائیں", fmean: "اس لفظ کا مطلب کیا ہے؟", syear: "{m}: ہجرت کے کون سے سال میں؟", sorder: "ان میں سے پہلے کیا ہوا؟", agender: "مذکر یا مؤنث؟", aconj: "یہ کام کس نے کیا؟", aroot: "اس لفظ کا مادہ کیا ہے؟", ameaning: "اس لفظ کا مطلب کیا ہے؟", aword: "کون سا لفظ «{m}» کے معنی میں ہے؟", atype: "اسم، فعل یا حرف؟", aplural: "اس لفظ کی جمع کیا ہے؟", qsun: "کیا لام پڑھا جاتا ہے یا خاموش ہے؟", qhear: "آپ کون سا حرف سن رہے ہیں؟", qname: "اس حرف کا نام کیا ہے؟", qsound: "آپ کون سا سن رہے ہیں؟", qread: "اسے کیسے پڑھیں گے؟", qmark: "اس علامت کا نام کیا ہے؟", hfinish: "حدیث مکمل کریں", hnarr: "اس حدیث کے راوی کون ہیں؟", hsource: "یہ حدیث کس کتاب میں ہے؟", hteach: "یہ حدیث کیا سکھاتی ہے؟", harrange: "حدیث کے الفاظ ترتیب دیں", fill: "غائب الفاظ مکمل کریں", surah: "سورت پہچانیں", finish: "آیت مکمل کریں", next: "اگلی آیت کون سی ہے؟", prev: "پچھلی آیت کون سی ہے؟", number: "سورہ {s} میں یہ کون سی آیت ہے؟", begin: "سورہ {s} کیسے شروع ہوتی ہے؟", end: "سورہ {s} کیسے ختم ہوتی ہے؟", place: "کیا سورہ {s} مکہ میں نازل ہوئی یا مدینہ میں؟", mistake: "غلطی تلاش کریں", meaning: "اس آیت کا مطلب کیا ہے؟", arrange: "آیت کے الفاظ ترتیب دیں", arrangeStart: "آیت کے شروع کے الفاظ ترتیب دیں" },
+  ha: { apic: "Wane hoto ne wannan kalma?", apicword: "Wace kalma ce wannan hoto?", amatch: "Haɗa kowace kalma da hotonta", fmatch: "Haɗa kowace kalma da ma’anarta", smatch: "Haɗa kowane laƙabi da mai shi", fmean: "Mene ne ma’anar wannan kalma?", syear: "{m}: a wace shekara bayan Hijira?", sorder: "Wanne ne ya fara faruwa?", agender: "Namiji ne ko mace?", aconj: "Wane ne ya yi shi?", aroot: "Mene ne tushen wannan kalma?", ameaning: "Mene ne ma’anar wannan kalma?", aword: "Wace kalma ce ke nufin “{m}”?", atype: "Suna ne, aiki ne, ko harafi?", aplural: "Mene ne jam’in wannan kalma?", qsun: "Ana karanta lam ko ba a karanta ba?", qhear: "Wane harafi kake ji?", qname: "Mene ne sunan wannan harafi?", qsound: "Wanne kake ji?", qread: "Yaya ake karanta shi?", qmark: "Mene ne sunan wannan alama?", hfinish: "Cika hadisin", hnarr: "Wane ne ya ruwaito wannan hadisi?", hsource: "Wane littafi ne ya fitar da wannan hadisi?", hteach: "Me wannan hadisi yake koyarwa?", harrange: "Jera kalmomin hadisin", fill: "Cike kalmomin da suka ɓace", surah: "Gane surar", finish: "Cika ayar", next: "Wace aya ce ta biyo baya?", prev: "Wace aya ce ta gabace ta?", number: "Wannan aya ta nawa ce a Surat {s}?", begin: "Da me Surat {s} ke farawa?", end: "Da me Surat {s} ke ƙarewa?", place: "An saukar da Surat {s} a Makka ne ko a Madina?", mistake: "Nemo kuskuren", meaning: "Mene ne ma’anar wannan aya?", arrange: "Jera kalmomin ayar", arrangeStart: "Jera farkon ayar" },
+  id: { apic: "Gambar mana untuk kata ini?", apicword: "Kata mana untuk gambar ini?", amatch: "Pasangkan setiap kata dengan gambarnya", fmatch: "Pasangkan setiap istilah dengan artinya", smatch: "Pasangkan setiap gelar dengan orangnya", fmean: "Apa arti kata ini?", syear: "{m}: pada tahun ke berapa setelah Hijrah?", sorder: "Mana yang terjadi lebih dulu?", agender: "Mudzakkar atau muannats?", aconj: "Siapa yang melakukannya?", aroot: "Apa akar kata ini?", ameaning: "Apa arti kata ini?", aword: "Kata mana yang berarti “{m}”?", atype: "Isim, fi’il, atau huruf?", aplural: "Apa bentuk jamak kata ini?", qsun: "Apakah lam dibaca atau tidak?", qhear: "Huruf apa yang kamu dengar?", qname: "Apa nama huruf ini?", qsound: "Mana yang kamu dengar?", qread: "Bagaimana membacanya?", qmark: "Apa nama tanda ini?", hfinish: "Lengkapi haditsnya", hnarr: "Siapa perawi hadits ini?", hsource: "Kitab mana yang meriwayatkan hadits ini?", hteach: "Apa pelajaran dari hadits ini?", harrange: "Susun kata-kata hadits ini", fill: "Lengkapi kata yang hilang", surah: "Tebak suratnya", finish: "Lengkapi ayatnya", next: "Ayat apa selanjutnya?", prev: "Ayat apa sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimana Surah {s} dimulai?", end: "Bagaimana Surah {s} diakhiri?", place: "Apakah Surah {s} turun di Makkah atau Madinah?", mistake: "Temukan kesalahannya", meaning: "Apa arti ayat ini?", arrange: "Susun kata-kata ayat ini", arrangeStart: "Susun awal ayat ini" },
+  tl: { apic: "Aling larawan ang salitang ito?", apicword: "Aling salita ang larawang ito?", amatch: "Itugma ang bawat salita sa larawan nito", fmatch: "Itugma ang bawat termino sa kahulugan nito", smatch: "Itugma ang bawat titulo sa tamang tao", fmean: "Ano ang kahulugan ng salitang ito?", syear: "{m}: sa anong taon pagkatapos ng Hijrah?", sorder: "Alin ang unang nangyari?", agender: "Panlalaki o pambabae?", aconj: "Sino ang gumawa nito?", aroot: "Ano ang ugat ng salitang ito?", ameaning: "Ano ang kahulugan ng salitang ito?", aword: "Aling salita ang nangangahulugang “{m}”?", atype: "Pangngalan, pandiwa, o partikula?", aplural: "Ano ang maramihan ng salitang ito?", qsun: "Binabasa ba ang lam o tahimik?", qhear: "Anong titik ang naririnig mo?", qname: "Ano ang pangalan ng titik na ito?", qsound: "Alin ang naririnig mo?", qread: "Paano ito binabasa?", qmark: "Ano ang pangalan ng markang ito?", hfinish: "Tapusin ang hadith", hnarr: "Sino ang nagsalaysay ng hadith na ito?", hsource: "Aling aklat ang nagtala ng hadith na ito?", hteach: "Ano ang itinuturo ng hadith na ito?", harrange: "Ayusin ang hadith", fill: "Punan ang mga nawawalang salita", surah: "Hulaan ang surah", finish: "Tapusin ang ayah", next: "Ano ang susunod na ayah?", prev: "Ano ang naunang ayah?", number: "Pang-ilang ayah ito sa Surah {s}?", begin: "Paano nagsisimula ang Surah {s}?", end: "Paano nagtatapos ang Surah {s}?", place: "Ibinaba ba ang Surah {s} sa Makkah o sa Madinah?", mistake: "Hanapin ang mali", meaning: "Ano ang ibig sabihin ng ayah na ito?", arrange: "Ayusin ang mga salita ng ayah", arrangeStart: "Ayusin ang simula ng ayah" },
+  yo: { apic: "Àwòrán wo ni ọ̀rọ̀ yìí?", apicword: "Ọ̀rọ̀ wo ni àwòrán yìí?", amatch: "So ọ̀rọ̀ kọ̀ọ̀kan pọ̀ mọ́ àwòrán rẹ̀", fmatch: "So àkọlé kọ̀ọ̀kan pọ̀ mọ́ ìtumọ̀ rẹ̀", smatch: "So orúkọ ìnagijẹ kọ̀ọ̀kan pọ̀ mọ́ ẹni tó ni í", fmean: "Kí ni ìtumọ̀ ọ̀rọ̀ yìí?", syear: "{m}: ọdún wo lẹ́yìn Hijrah?", sorder: "Èwo ló kọ́kọ́ ṣẹlẹ̀?", agender: "Akọ tàbí abo?", aconj: "Ta ló ṣe é?", aroot: "Kí ni gbòǹgbò ọ̀rọ̀ yìí?", ameaning: "Kí ni ìtumọ̀ ọ̀rọ̀ yìí?", aword: "Ọ̀rọ̀ wo ló túmọ̀ sí “{m}”?", atype: "Ọ̀rọ̀-orúkọ, ọ̀rọ̀-ìṣe, tàbí wúnrẹ̀n?", aplural: "Kí ni ọ̀pọ̀ ọ̀rọ̀ yìí?", qsun: "Ṣé a ń ka lam náà àbí kò dún?", qhear: "Lẹ́tà wo lò ń gbọ́?", qname: "Kí ni orúkọ lẹ́tà yìí?", qsound: "Èwo lò ń gbọ́?", qread: "Báwo lo ṣe ń kà á?", qmark: "Kí ni orúkọ àmì yìí?", hfinish: "Parí hadith náà", hnarr: "Ta ni ó gba hadith yìí wá?", hsource: "Ìwé wo ló gba hadith yìí sílẹ̀?", hteach: "Kí ni hadith yìí ń kọ́ wa?", harrange: "To hadith náà lẹ́sẹẹsẹ", fill: "Fi àwọn ọ̀rọ̀ tó kù kún un", surah: "Dá sùúrà náà mọ̀", finish: "Parí àyá náà", next: "Àyá wo ló tẹ̀lé e?", prev: "Àyá wo ló ṣáájú rẹ̀?", number: "Àyá mélòó ni èyí nínú Sùúrà {s}?", begin: "Báwo ni Sùúrà {s} ṣe bẹ̀rẹ̀?", end: "Báwo ni Sùúrà {s} ṣe parí?", place: "Ṣé ní Mẹ́kà tàbí ní Mẹ́dínà ni wọ́n ti sọ Sùúrà {s} kalẹ̀?", mistake: "Wá àṣìṣe náà", meaning: "Kí ni ìtumọ̀ àyá yìí?", arrange: "To àwọn ọ̀rọ̀ àyá náà lẹ́sẹẹsẹ", arrangeStart: "To ìbẹ̀rẹ̀ àyá náà lẹ́sẹẹsẹ" },
+  ig: { apic: "Kedu foto bụ okwu a?", apicword: "Kedu okwu bụ foto a?", amatch: "Jikọọ okwu ọ bụla na foto ya", fmatch: "Jikọọ okwu ọ bụla na ihe ọ pụtara", smatch: "Jikọọ aha otuto ọ bụla na onye nwe ya", fmean: "Gịnị bụ ihe okwu a pụtara?", syear: "{m}: n’afọ ole mgbe Hijrah gasịrị?", sorder: "Kedu nke buru ụzọ mee?", agender: "Nwoke ka nwanyị?", aconj: "Onye mere ya?", aroot: "Gịnị bụ mgbọrọgwụ okwu a?", ameaning: "Gịnị bụ ihe okwu a pụtara?", aword: "Kedu okwu pụtara “{m}”?", atype: "Aha, ngwaa, ka mkpụrụokwu?", aplural: "Gịnị bụ ọtụtụ nke okwu a?", qsun: "A na-agụ lam ka ọ bụ na ọ dị jụụ?", qhear: "Mkpụrụedemede olee ka ị na-anụ?", qname: "Gịnị bụ aha mkpụrụedemede a?", qsound: "Kedu nke ị na-anụ?", qread: "Kedu ka ị ga-esi gụọ ya?", qmark: "Gịnị bụ aha akara a?", hfinish: "Mechaa hadith ahụ", hnarr: "Onye kọrọ hadith a?", hsource: "Akwụkwọ olee dekọrọ hadith a?", hteach: "Gịnị ka hadith a na-akụzi?", harrange: "Hazie hadith ahụ n’usoro", fill: "Dejupụta okwu ndị na-efu", surah: "Chọpụta surah ahụ", finish: "Mechaa ayah ahụ", next: "Kedu ayah na-esote?", prev: "Kedu ayah bu ụzọ?", number: "Ayah nke ole ka nke a bụ na Surah {s}?", begin: "Kedu ka Surah {s} si malite?", end: "Kedu ka Surah {s} si agwụ?", place: "E zitere Surah {s} na Makkah ka ọ bụ na Madinah?", mistake: "Chọta njehie ahụ", meaning: "Gịnị ka ayah a pụtara?", arrange: "Hazie okwu ayah ahụ n’usoro", arrangeStart: "Hazie mmalite ayah ahụ n’usoro" },
+  bn: { apic: "এই শব্দের ছবি কোনটি?", apicword: "এই ছবির শব্দ কোনটি?", amatch: "প্রতিটি শব্দ তার ছবির সাথে মেলান", fmatch: "প্রতিটি পরিভাষা তার অর্থের সাথে মেলান", smatch: "প্রতিটি উপাধি সঠিক ব্যক্তির সাথে মেলান", fmean: "এই শব্দের অর্থ কী?", syear: "{m}: হিজরতের কত সালে?", sorder: "এগুলোর মধ্যে কোনটি আগে ঘটেছিল?", agender: "পুংলিঙ্গ নাকি স্ত্রীলিঙ্গ?", aconj: "কে কাজটি করেছে?", aroot: "এই শব্দের মূল ধাতু কী?", ameaning: "এই শব্দের অর্থ কী?", aword: "কোন শব্দের অর্থ “{m}”?", atype: "ইসম, ফি’ল নাকি হরফ?", aplural: "এই শব্দের বহুবচন কী?", qsun: "লাম কি পড়া হয়, নাকি পড়া হয় না?", qhear: "কোন হরফ শুনছেন?", qname: "এই হরফের নাম কী?", qsound: "কোনটি শুনছেন?", qread: "এটি কীভাবে পড়বেন?", qmark: "এই চিহ্নের নাম কী?", hfinish: "হাদিসটি সম্পূর্ণ করুন", hnarr: "এই হাদিসের বর্ণনাকারী কে?", hsource: "কোন গ্রন্থে এই হাদিসটি বর্ণিত?", hteach: "এই হাদিস কী শিক্ষা দেয়?", harrange: "হাদিসের শব্দগুলো সাজান", fill: "হারানো শব্দগুলো পূরণ করুন", surah: "সূরাটি চিনুন", finish: "আয়াতটি সম্পূর্ণ করুন", next: "পরের আয়াত কোনটি?", prev: "আগের আয়াত কোনটি?", number: "সূরা {s}-এ এটি কত নম্বর আয়াত?", begin: "সূরা {s} কীভাবে শুরু হয়?", end: "সূরা {s} কীভাবে শেষ হয়?", place: "সূরা {s} কি মক্কায় নাকি মদিনায় নাযিল হয়েছে?", mistake: "ভুলটি খুঁজুন", meaning: "এই আয়াতের অর্থ কী?", arrange: "আয়াতের শব্দগুলো সাজান", arrangeStart: "আয়াতের শুরুটা সাজান" },
+  ms: { apic: "Gambar manakah untuk perkataan ini?", apicword: "Perkataan manakah untuk gambar ini?", amatch: "Padankan setiap perkataan dengan gambarnya", fmatch: "Padankan setiap istilah dengan maksudnya", smatch: "Padankan setiap gelaran dengan orangnya", fmean: "Apakah maksud perkataan ini?", syear: "{m}: pada tahun ke berapa selepas Hijrah?", sorder: "Yang manakah berlaku dahulu?", agender: "Muzakkar atau muannas?", aconj: "Siapakah yang melakukannya?", aroot: "Apakah akar perkataan ini?", ameaning: "Apakah maksud perkataan ini?", aword: "Perkataan manakah yang bermaksud “{m}”?", atype: "Isim, fi’il atau huruf?", aplural: "Apakah bentuk jamak perkataan ini?", qsun: "Adakah lam dibaca atau tidak?", qhear: "Huruf apakah yang anda dengar?", qname: "Apakah nama huruf ini?", qsound: "Yang manakah anda dengar?", qread: "Bagaimanakah membacanya?", qmark: "Apakah nama tanda ini?", hfinish: "Lengkapkan hadis ini", hnarr: "Siapakah perawi hadis ini?", hsource: "Kitab manakah yang meriwayatkan hadis ini?", hteach: "Apakah pengajaran hadis ini?", harrange: "Susun perkataan hadis ini", fill: "Lengkapkan perkataan yang hilang", surah: "Teka surahnya", finish: "Lengkapkan ayat ini", next: "Apakah ayat seterusnya?", prev: "Apakah ayat sebelumnya?", number: "Ini ayat ke berapa dalam Surah {s}?", begin: "Bagaimanakah Surah {s} bermula?", end: "Bagaimanakah Surah {s} berakhir?", place: "Adakah Surah {s} diturunkan di Makkah atau Madinah?", mistake: "Cari kesilapannya", meaning: "Apakah maksud ayat ini?", arrange: "Susun perkataan ayat ini", arrangeStart: "Susun permulaan ayat ini" },
 };
 function promptFor(q: Q, lang: string): string {
   if (q.pt) return q.pt[lang] ?? q.prompt; // a question written out in every language (Seerah)
@@ -1025,6 +1061,17 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Fard or sunnah?": {ar: "فرض أم سنة؟", fr: "Fard ou sunna ?", ur: "فرض یا سنت؟", ha: "Farilla ko sunna?", id: "Fardu atau sunnah?", tl: "Fard o sunnah?", yo: "Fard tàbí sunnah?", ig: "Fard ka sunnah?", bn: "ফরজ নাকি সুন্নত?", ms: "Fardu atau sunat?"},
   "Obligatory (fard)": {ar: "فرض", fr: "Obligatoire (fard)", ur: "فرض", ha: "Farilla", id: "Wajib (fardu)", tl: "Obligado (fard)", yo: "Ọ̀ranyàn (fard)", ig: "Iwu (fard)", bn: "ফরজ", ms: "Wajib (fardu)"},
   "Recommended (sunnah)": {ar: "سنة", fr: "Recommandé (sunna)", ur: "سنت", ha: "Sunna", id: "Sunnah", tl: "Inirerekomenda (sunnah)", yo: "Sunnah", ig: "Sunnah", bn: "সুন্নত", ms: "Sunat"},
+  "Match them": {ar: "صِل بينها", fr: "Relie-les", ur: "جوڑیاں ملائیں", ha: "Haɗa su", id: "Pasangkan", tl: "Itugma", yo: "So wọ́n pọ̀", ig: "Jikọọ ha", bn: "মেলান", ms: "Padankan"},
+  "Pick the picture": {ar: "اختر الصورة", fr: "Choisis l’image", ur: "تصویر چنیں", ha: "Zaɓi hoton", id: "Pilih gambarnya", tl: "Piliin ang larawan", yo: "Yan àwòrán", ig: "Họrọ foto", bn: "ছবি বেছে নিন", ms: "Pilih gambar"},
+  "Name the picture": {ar: "سمِّ الصورة", fr: "Nomme l’image", ur: "تصویر کا نام بتائیں", ha: "Faɗi sunan hoton", id: "Sebutkan nama gambar", tl: "Pangalanan ang larawan", yo: "Dárúkọ àwòrán náà", ig: "Kpọọ foto aha", bn: "ছবির নাম বলুন", ms: "Namakan gambar"},
+  "Match 4 words to their pictures.": {ar: "صِل 4 كلمات بصورها.", fr: "Relie 4 mots à leurs images.", ur: "4 الفاظ کو ان کی تصویروں سے ملائیں۔", ha: "Haɗa kalmomi 4 da hotunansu.", id: "Pasangkan 4 kata dengan gambarnya.", tl: "Itugma ang 4 na salita sa kanilang larawan.", yo: "So ọ̀rọ̀ mẹ́rin pọ̀ mọ́ àwòrán wọn.", ig: "Jikọọ okwu 4 na foto ha.", bn: "৪টি শব্দ তাদের ছবির সাথে মেলান।", ms: "Padankan 4 perkataan dengan gambarnya."},
+  "See an Arabic word, pick its picture.": {ar: "اقرأ الكلمة واختر صورتها.", fr: "Lis le mot arabe, choisis son image.", ur: "عربی لفظ دیکھیں، اس کی تصویر چنیں۔", ha: "Duba kalmar Larabci, zaɓi hotonta.", id: "Lihat kata Arab, pilih gambarnya.", tl: "Tingnan ang salitang Arabe, piliin ang larawan.", yo: "Wo ọ̀rọ̀ Lárúbáwá, yan àwòrán rẹ̀.", ig: "Lee okwu Arabik, họrọ foto ya.", bn: "আরবি শব্দ দেখে ছবি বেছে নিন।", ms: "Lihat perkataan Arab, pilih gambarnya."},
+  "See a picture, pick the Arabic word.": {ar: "انظر إلى الصورة واختر الكلمة.", fr: "Regarde l’image, choisis le mot arabe.", ur: "تصویر دیکھیں، عربی لفظ چنیں۔", ha: "Duba hoton, zaɓi kalmar Larabci.", id: "Lihat gambar, pilih kata Arabnya.", tl: "Tingnan ang larawan, piliin ang salitang Arabe.", yo: "Wo àwòrán, yan ọ̀rọ̀ Lárúbáwá.", ig: "Lee foto, họrọ okwu Arabik.", bn: "ছবি দেখে আরবি শব্দ বেছে নিন।", ms: "Lihat gambar, pilih perkataan Arab."},
+  "Match 4 terms to their meanings.": {ar: "صِل 4 مصطلحات بمعانيها.", fr: "Relie 4 termes à leur sens.", ur: "4 اصطلاحات کو ان کے معانی سے ملائیں۔", ha: "Haɗa kalmomi 4 da ma’anoninsu.", id: "Pasangkan 4 istilah dengan artinya.", tl: "Itugma ang 4 na termino sa kahulugan nila.", yo: "So àkọlé mẹ́rin pọ̀ mọ́ ìtumọ̀ wọn.", ig: "Jikọọ okwu 4 na ihe ha pụtara.", bn: "৪টি পরিভাষা তাদের অর্থের সাথে মেলান।", ms: "Padankan 4 istilah dengan maksudnya."},
+  "As-Siddiq, al-Faruq, Sword of Allah…": {ar: "الصدّيق، الفاروق، سيف الله…", fr: "As-Siddiq, al-Farouq, l’Épée d’Allah…", ur: "صدیق، فاروق، اللہ کی تلوار…", ha: "Siddiƙ, Faruƙ, Takobin Allah…", id: "Ash-Shiddiq, al-Faruq, Pedang Allah…", tl: "As-Siddiq, al-Faruq, Espada ni Allah…", yo: "As-Siddiq, al-Faruq, Idà Allāh…", ig: "As-Siddiq, al-Faruq, Mma agha Allah…", bn: "সিদ্দিক, ফারুক, আল্লাহর তরবারি…", ms: "As-Siddiq, al-Faruq, Pedang Allah…"},
+  "Tap one on the left, then its partner on the right.": {ar: "اضغط على عنصر في اليمين ثم على ما يناسبه.", fr: "Touche un élément à gauche, puis son partenaire à droite.", ur: "بائیں طرف ایک چیز چنیں، پھر دائیں طرف اس کی جوڑی۔", ha: "Taɓa ɗaya a hagu, sannan abokinsa a dama.", id: "Ketuk satu di kiri, lalu pasangannya di kanan.", tl: "Pindutin ang isa sa kaliwa, saka ang kapareha nito sa kanan.", yo: "Tẹ ọ̀kan ní òsì, lẹ́yìn náà ẹnìkejì rẹ̀ ní ọ̀tún.", ig: "Pịa otu n’aka ekpe, wee pịa onye ya n’aka nri.", bn: "বাঁ দিকে একটি চাপুন, তারপর ডান দিকে তার জোড়া।", ms: "Ketik satu di kiri, kemudian pasangannya di kanan."},
+  "The right pairs have the same colour.": {ar: "الأزواج الصحيحة بنفس اللون.", fr: "Les bonnes paires ont la même couleur.", ur: "صحیح جوڑیاں ایک ہی رنگ کی ہیں۔", ha: "Ma’aurata daidai suna da launi ɗaya.", id: "Pasangan yang benar berwarna sama.", tl: "Magkapareho ang kulay ng tamang magkapares.", yo: "Àwọn tọkọtaya tó tọ́ ní àwọ̀ kan náà.", ig: "Ụzọ abụọ ziri ezi nwere otu agba.", bn: "সঠিক জোড়াগুলো একই রঙের।", ms: "Pasangan yang betul berwarna sama."},
+  "Mistakes: {n}": {ar: "الأخطاء: {n}", fr: "Erreurs : {n}", ur: "غلطیاں: {n}", ha: "Kurakurai: {n}", id: "Kesalahan: {n}", tl: "Mga mali: {n}", yo: "Àṣìṣe: {n}", ig: "Mmejọ: {n}", bn: "ভুল: {n}", ms: "Kesilapan: {n}"},
   "All hadith": {ar: "كل الأحاديث", fr: "Tous les hadiths", ur: "تمام احادیث", ha: "Dukkan hadisai", id: "Semua hadis", tl: "Lahat ng hadith", yo: "Gbogbo hadith", ig: "Hadith niile", bn: "সব হাদিস", ms: "Semua hadis"},
   "Hadith {a}–{b}": {ar: "الأحاديث {a}–{b}", fr: "Hadiths {a}–{b}", ur: "احادیث {a}–{b}", ha: "Hadisi {a}–{b}", id: "Hadis {a}–{b}", tl: "Hadith {a}–{b}", yo: "Hadith {a}–{b}", ig: "Hadith {a}–{b}", bn: "হাদিস {a}–{b}", ms: "Hadis {a}–{b}"},
   "{n} hadith": {ar: "{n} أحاديث", fr: "{n} hadiths", ur: "{n} احادیث", ha: "Hadisai {n}", id: "{n} hadis", tl: "{n} hadith", yo: "Hadith {n}", ig: "Hadith {n}", bn: "{n}টি হাদিস", ms: "{n} hadis"},
@@ -1304,7 +1351,7 @@ function QuranPack({ onBack }: { onBack: () => void }) {
 
 /** Seconds to answer, counted after the question has been read: by difficulty, a little more where there's more to read or tap. */
 const BASE_SECS: Record<string, number> = { Easy: 5, Medium: 10, Hard: 15, "From memory": 10 };
-const timeFor = (q: Q) => (BASE_SECS[q.tag] ?? 10) + (q.kind === "arrange" ? 10 : ["meaning", "begin", "end"].includes(q.pk) ? 5 : 0);
+const timeFor = (q: Q) => (BASE_SECS[q.tag] ?? 10) + (q.kind === "arrange" ? 10 : q.kind === "match" ? 20 : ["meaning", "begin", "end"].includes(q.pk) ? 5 : 0);
 
 /** Clock tick for the countdown (made in the browser, no file). Higher and louder for the last 3 seconds. */
 let actx: AudioContext | null = null;
@@ -1671,6 +1718,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
               <span className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-current text-xs font-bold">{"ABCD"[k]}</span>
               {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-xl leading-[1.9]">{o.label}</span>}
               {o.arabic && o.sub && lang !== "ar" && lang !== "ur" && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-xl leading-[1.9]">{o.label}</span></span>}
+              {o.emoji && <span className="shrink-0 text-4xl leading-none">{o.emoji}</span>}
               {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || (lang === "ur" && !QT[o.label]?.ur)) && o.ar ? o.ar : /^Ayah \d+$/.test(o.label) ? tr("Ayah {n}", { n: o.label.slice(5) }) : tr(o.label)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
               {done && k === q.answer && <span className="shrink-0 font-bold">✓</span>}
             </button>
@@ -1689,10 +1737,11 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
           </div>}
         </div>}
 
+        {q.kind === "match" && <MatchBoard key={round} q={q} answered={answered} onCheck={mark} />}
         {q.kind === "arrange" && <ArrangeBoard q={q} order={order} built={built} setBuilt={setBuilt} answered={answered} onCheck={mark} />}
 
         {done && <div className="mt-4 grid gap-3">
-          {picked === null && q.kind !== "reveal" && q.kind !== "arrange" && !answered && <p className="text-sm font-bold">⏱ {tr("Time’s up")}</p>}
+          {picked === null && q.kind !== "reveal" && q.kind !== "arrange" && q.kind !== "match" && !answered && <p className="text-sm font-bold">⏱ {tr("Time’s up")}</p>}
           {q.kind === "tap" && q.fullArabic && <p dir="rtl" lang="ar" className="border-2 border-foreground bg-[#fdf8ec] p-3 text-right font-arabic text-xl leading-loose text-[#1c1a17]">{q.fullArabic}</p>}
           {q.ref && <p dir="auto" className="text-center font-mono text-xs text-muted-foreground">{/^Hadith \d+$/.test(q.ref) ? tr("Hadith {n}", { n: q.ref.slice(7) }) : q.ref.replace(/^Surah /, `${tr("Surah")} `)}{q.note && lang === "en" && <span className="mt-1 block font-sans">{q.note}</span>}</p>}
           <QuizNext label={tr(round + 1 < total ? "Next question" : "See my score")} onClick={goNext} />
@@ -1716,6 +1765,42 @@ function ArrangeBoard({ q, order, built, setBuilt, answered, onCheck }: { q: Arr
     </div>
     {!done && <div dir="rtl" className="flex flex-wrap justify-center gap-2">{order.filter((idx) => !built.includes(idx)).map((idx) => <button key={idx} data-plain onClick={() => setBuilt([...built, idx])} lang="ar" className={cn(chip, "bg-background")}>{q.words[idx]}</button>)}</div>}
     {!done && built.length > 0 && <Button variant="outline" size="sm" className="justify-self-center" onClick={() => setBuilt([])}><RotateCcw /> {tr("Clear")}</Button>}
+  </div>;
+}
+
+const PAIR = ["bg-[#d7ecd9] text-[#1c1a17]", "bg-[#cfe3f7] text-[#1c1a17]", "bg-[#f7d9c4] text-[#1c1a17]", "bg-[#efd9f7] text-[#1c1a17]"];
+/** Matching: tap one on the left, then its partner on the right. A wrong pair shakes red; right pairs take the same colour. */
+function MatchBoard({ q, answered, onCheck }: { q: MatchQ; answered: boolean | null; onCheck: (ok: boolean) => void }) {
+  const { lang } = useLanguage();
+  const tr = useT();
+  const [sel, setSel] = useState<number | null>(null);
+  const [got, setGot] = useState<number[]>([]); // left items matched
+  const [bad, setBad] = useState<number | null>(null);
+  const [miss, setMiss] = useState(0);
+  const done = answered !== null;
+  const shown = done ? q.left.map((_, i) => i) : got;
+  const text = (o: Opt) => o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : tr(o.label);
+  const cell = (o: Opt, cls: string, onClick: () => void, off: boolean) => <button data-plain disabled={off} onClick={onClick}
+    className={cn("flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl border-2 border-foreground px-2 py-2 text-center shadow-[0_3px_0_var(--foreground)] transition", cls)}>
+    {o.emoji && <span className="text-4xl leading-none">{o.emoji}</span>}
+    {o.arabic ? <span dir="rtl" lang="ar" className="font-arabic text-2xl leading-[1.8]">{o.label}</span>
+      : <span className="flex flex-col"><span dir="auto" className={cn("font-semibold", o.emoji ? "text-xs" : "text-sm")}>{text(o)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-base">{o.sub}</span>}</span>}
+  </button>;
+  const pickRight = (j: number) => {
+    if (sel === null || done) return;
+    if (q.pairs[sel] === j) { const next = [...got, sel]; setGot(next); setSel(null); chime(true); if (next.length === q.left.length) onCheck(miss === 0); }
+    else { setBad(j); setMiss((m) => m + 1); chime(false); setTimeout(() => setBad(null), 500); }
+  };
+  return <div className="mt-4 grid gap-2">
+    <p className="text-center text-xs text-muted-foreground">{tr(done ? "The right pairs have the same colour." : "Tap one on the left, then its partner on the right.")}</p>
+    <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+      {q.left.map((o, i) => { const li = q.pairs.indexOf(i); return [
+        <div key={`l${i}`}>{cell(o, shown.includes(i) ? PAIR[i % 4]! : sel === i ? "bg-primary" : "bg-background", () => setSel(i), done || got.includes(i))}</div>,
+        <div key={`r${i}`}>{cell(q.right[i]!, shown.includes(li) ? PAIR[li % 4]! : bad === i ? "animate-pulse bg-[#fdecef]" : "bg-background", () => pickRight(i), done || got.includes(li))}</div>,
+      ]; })}
+    </div>
+    {miss > 0 && <p className="text-center text-xs font-bold text-[#c94653]">{tr("Mistakes: {n}", { n: miss })}</p>}
+    {done && !answered && miss === 0 && <p className="text-center text-sm font-bold">⏱ {tr("Time’s up")}</p>}
   </div>;
 }
 
@@ -1747,7 +1832,7 @@ function DailyBoard({ date }: { date: string }) {
 }
 
 /* ---------------- for the Reel maker (Admin → Reels) ---------------- */
-export type ReelQ = ChoiceQ | TapQ;
+export type ReelQ = ChoiceQ | TapQ | MatchQ;
 export type ReelPack = { id: string; title: string; emoji: string; games: [string, string][]; levels: [string, string][] };
 export const REEL_PACKS: ReelPack[] = [
   { id: "quran", title: "Qur’an quiz", emoji: "📖", levels: LEVELS.map(([id, label]) => [id, label] as [string, string]),
@@ -1757,29 +1842,31 @@ export const REEL_PACKS: ReelPack[] = [
   { id: "qiraah", title: "Qira’ah quiz", emoji: "🔤", levels: QLEVELS,
     games: [["qhear", "Which letter do you hear?"], ["qsound", "Which one do you hear?"], ["qread", "How do you read it?"], ["qmark", "Name the mark"], ["qsun", "Sun or moon letter?"], ["qmixed", "Mixed"]] },
   { id: "arabiyyah", title: "Arabiyyah quiz", emoji: "✍️", levels: [], games: ARABIYYAH_MODES.map((m) => [m.id, m.title]) },
-  { id: "seerah", title: "Seerah quiz", emoji: "🌙", levels: [], games: SEERAH_MODES.filter((m) => ["swho", "swhere", "snum", "smixed"].includes(m.id)).map((m) => [m.id, m.title]) },
+  { id: "seerah", title: "Seerah quiz", emoji: "🌙", levels: [], games: SEERAH_MODES.filter((m) => ["smatch", "swho", "swhere", "snum", "smixed"].includes(m.id)).map((m) => [m.id, m.title]) },
   { id: "fiqh", title: "Fiqh quiz", emoji: "🕌", levels: [], games: FIQH_MODES.map((m) => [m.id, m.title]) },
 ];
 /** n questions for a reel (multiple choice, or Find the mistake). */
 export async function reelQuestions(pack: string, mode: string, level: string, n = 4): Promise<ReelQ[]> {
   const P = REEL_PACKS.find((x) => x.id === pack) ?? REEL_PACKS[0]!;
   const games = P.games.map(([id]) => id).filter((id) => !id.endsWith("mixed"));
-  const plan = mode.endsWith("mixed") ? [...shuffle(Math.random, games)].slice(0, n) : Array.from({ length: n }, () => mode);
+  if (mode.endsWith("match")) n = 3; // a matching reel: 3 boards
+  const plan = mode.endsWith("mixed") ? [...shuffle(Math.random, games.filter((g) => !g.endsWith("match")))].slice(0, n) : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
   const hc: HCtx = { r: Math.random, used: new Set() };
   const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
   const ac: ACtx = { r: Math.random, used: new Set() }; const sc: SCtx = { r: Math.random, used: new Set() };
   // Seerah reels: short, punchy questions only (who / where / how many), never long statements
   if (pack === "seerah") {
-    const games2 = ["swho", "swho", "snum", "swhere"]; const p2 = mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
-    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if (q.prompt.length <= 85 && !out.some((x) => x.prompt === q.prompt)) out.push(q as ReelQ); }
+    if (mode === "smatch") n = 3;
+    const games2 = ["swho", "swho", "snum", "swhere"]; const p2 = mode === "smatch" ? ["smatch", "smatch", "smatch"] : mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
+    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if ((q.kind === "match" || q.prompt.length <= 85) && !out.some((x) => x.prompt === q.prompt)) out.push(q as ReelQ); }
     return out;
   }
   for (const m of plan) {
     const q = pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc)
       : pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
       : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } }));
-    if (q.kind === "choice" || q.kind === "tap") out.push(q);
+    if (q.kind === "choice" || q.kind === "tap" || q.kind === "match") out.push(q);
   }
   return out;
 }
