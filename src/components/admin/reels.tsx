@@ -280,7 +280,7 @@ async function mixAudio(ev: Ev[]) {
       const src = oac.createBufferSource(); src.buffer = e.audio.buf;
       const g = oac.createGain(); src.connect(g); g.connect(oac.destination);
       const dur = e.end - e.start;
-      if (e.audio.from + dur < e.audio.buf.duration - 0.05 && dur > 0.6) { g.gain.setValueAtTime(1, e.end - 0.4); g.gain.linearRampToValueAtTime(0, e.end); } // cut short: fade out
+      if (e.audio.from + dur < e.audio.buf.duration - 0.05 && dur > 0.6) { g.gain.setValueAtTime(1, e.end - 0.12); g.gain.linearRampToValueAtTime(0, e.end); } // cut short: a quick fade (the last letter stays clear)
       src.start(e.start, e.audio.from, dur);
     }
     if (e.tick) {
@@ -309,7 +309,7 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Pr
     let pre: Clip | undefined, ans: Clip | undefined;
     if (q.preAudio) {
       if (q.stopBefore === 0) { if (q.preRec) { const b = await other(q.preRec.ayah); if (b) pre = { buf: b, from: 0 }; } }
-      else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: 0, to: (c - 350) / 1000, words: segs }; }
+      else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: 0, to: (c - 120) / 1000, words: segs }; }
       else {
         // only the part of the verse that is on screen, and at most 8 seconds (it fades out)
         const vv = "verse" in q ? q.verse : undefined; const shownEnd = q.vTo !== undefined && vv && q.vTo < vv.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;

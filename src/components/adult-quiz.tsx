@@ -979,7 +979,7 @@ function useRecital() {
         const prevEnd = t.words.find((x) => x[0] === part.to)?.[2], nextStart = t.words.find((x) => x[0] === part.to! + 1)?.[1];
         const c = Math.min(prevEnd ?? Infinity, nextStart ?? Infinity);
         if (!Number.isFinite(c)) return null;
-        b = c - (part.hide ? 350 : 60);
+        b = c - (part.hide ? 120 : 60); // small margin: the last letter of the word before is still heard
         if (b <= a) return null;
       }
       return [a, b];
@@ -1006,7 +1006,7 @@ function useRecital() {
         cur.current.t = window.setInterval(() => {
           const ms = a.currentTime * 1000;
           if (ms >= endAt) { end(); return; }
-          a.volume = endAt - ms < 250 && endAt < tr.to ? Math.max(0, (endAt - ms) / 250) : 1;
+          a.volume = endAt - ms < 120 && endAt < tr.to ? Math.max(0, (endAt - ms) / 120) : 1;
           let w = -1; for (const x of words) if (ms >= x[1]!) w = x[0]! - 1;
           setActive(w);
         }, 50);
