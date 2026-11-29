@@ -5,6 +5,7 @@
    (PREVIEW_KEY is another environment variable) and a cookie remembers them for 30 days.
    Only page loads are redirected, so /api/* (payments, cron, etc.) keeps working. */
 import { admin } from "./money-server";
+import { layout, sendEmail } from "./email-server";
 
 const reply = (status: number, body: object) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -39,7 +40,7 @@ export function waitlistGate(request: Request, url: URL): Response | null {
 /** POST /api/waitlist { email, name?, website? }  ("website" is a hidden trap field for bots) */
 export async function handleWaitlist(request: Request): Promise<Response> {
   if (request.method !== "POST") return reply(405, { error: "method" });
-  let body: { email?: unknown; name?: unknown; website?: unknown };
+  let body: { email?: unknown; name?: unknown; website?: unknown; lang?: unknown };
   try { body = await request.json(); } catch { return reply(400, { error: "bad-request" }); }
   if (typeof body.website === "string" && body.website) return reply(200, { ok: true }); // bot: pretend success
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -51,7 +52,18 @@ export async function handleWaitlist(request: Request): Promise<Response> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email));
   const id = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
   const ref = a.db.doc(`waitlist/${id}`);
-  if (!(await ref.get()).exists) await ref.set({ email, name, at: Date.now(), source: request.headers.get("referer") ?? "" });
+  if (!(await ref.get()).exists) {
+    const lang = body.lang === "ar" ? "ar" : "en";
+    await ref.set({ email, name, lang, at: Date.now(), source: request.headers.get("referer") ?? "" });
+    // Thank-you email (best effort: a failed email never blocks the sign-up)
+    const social = `<p style="margin:16px 0 0;font-size:14px;color:#6b6458">Instagram · TikTok · YouTube · X · Facebook: <b>@ilmstation_hq</b></p>`;
+    const mail = lang === "ar"
+      ? { subject: "أنت الآن في قائمة انتظار IlmStation 🌙", title: "جزاك الله خيرًا!",
+          body: `<div dir="rtl" style="text-align:right"><p style="font-size:16px;line-height:1.7">سجّلنا بريدك في قائمة الانتظار. سنراسلك في يوم افتتاح IlmStation: القرآن والحديث والقراءة والعربية والسيرة والفقه والأطفال في مكان واحد.</p><p style="margin:16px 0 0;font-size:14px;color:#6b6458">تابعنا في كل المنصات: <b dir="ltr">@ilmstation_hq</b></p></div>` }
+      : { subject: "You're on the IlmStation waitlist 🌙", title: "JazakAllahu khayran!",
+          body: `<p style="font-size:16px;line-height:1.6">You're on the list. We'll email you the day IlmStation opens: Qur'an, Hadith, Qira'ah, Arabiyyah, Seerah, Fiqh and Kids, all in one place.</p>${social}` };
+    await sendEmail(email, mail.subject, layout(mail.title, mail.body)).catch(() => undefined);
+  }
   return reply(200, { ok: true });
 }
 

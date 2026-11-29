@@ -70,7 +70,7 @@ function Waitlist() {
       const r = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, website: trap }),
+        body: JSON.stringify({ email, website: trap, lang }),
       });
       setState(r.ok ? "done" : "error");
     } catch {
