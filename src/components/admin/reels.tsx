@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { REEL_PACKS, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { REEL_PACKS, answerText, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { Field, inputCls, Page, Panel } from "./ui";
 
@@ -260,10 +260,12 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number): Promise<Pr
   return null;
 }
 /** Hadith and Qira'ah questions: the app's readers (same site), made once and kept. */
-async function prepSpoken(dec: BaseAudioContext, q: ReelQ): Promise<Prepared> {
+async function prepSpoken(dec: BaseAudioContext, q: ReelQ, lang: string): Promise<Prepared> {
   const clip = async (url?: string) => (url ? await loadBuf(dec, url.startsWith("/") ? url : proxied(url)).then((buf) => ({ buf, from: 0 })).catch(() => undefined) : undefined);
   const textOptions = q.kind === "choice" && q.options.some((o) => !o.arabic);
-  return { q, reciter: "", pre: q.preAudio ? await clip(q.tts?.pre) : undefined, ans: await clip(q.tts?.ans), secs: textOptions ? 7 : SECS };
+  // nothing to recite after the answer (Seerah, Fiqh…): the guide says the right answer
+  const said = !q.tts?.ans && answerText(q, lang) ? `/api/tts?text=${encodeURIComponent(answerText(q, lang)!)}&lang=${lang}&who=adult` : undefined;
+  return { q, reciter: "", pre: q.preAudio ? await clip(q.tts?.pre) : undefined, ans: await clip(q.tts?.ans ?? said), secs: textOptions ? 7 : SECS };
 }
 
 export function ReelsSection() {
@@ -293,7 +295,7 @@ export function ReelsSection() {
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
-        const prepared = pack.id === "quran" ? await prepQuran(dec, q, k) : await prepSpoken(dec, q);
+        const prepared = pack.id === "quran" ? await prepQuran(dec, q, k) : await prepSpoken(dec, q, lang);
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
         prepared.guide = await loadBuf(dec, `/api/tts?text=${encodeURIComponent(reelPrompt(q, lang))}&lang=${lang}&who=adult`).catch(() => undefined);
         list.push(prepared);

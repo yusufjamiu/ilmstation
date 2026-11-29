@@ -697,21 +697,27 @@ const spick = <T,>(c: SCtx, list: T[], key: (x: T) => string) => {
 };
 const personOpt = (k: string) => { const [en, ar, ur, bn] = PEOPLE[k]!; return { label: en, loc: { ar, ur, bn } }; };
 const placeOpt = (k: string) => { const [en, ar, fr, ur, id, bn] = PLACES[k]!; return { label: en, loc: { ar, fr, ur, id, ms: id, bn } }; };
+/** Seerah questions that say "he / his" get the Prophet's name in front, so a viewer knows who is meant. */
+const PROPHET: Record<string, string> = { en: "Prophet Muhammad ﷺ", ar: "النبي محمد ﷺ", fr: "Le Prophète Muhammad ﷺ", ur: "نبی کریم ﷺ", ha: "Annabi Muhammadu ﷺ", id: "Nabi Muhammad ﷺ", tl: "Propeta Muhammad ﷺ", yo: "Ànábì Muhammad ﷺ", ig: "Onye amụma Muhammad ﷺ", bn: "নবী মুহাম্মাদ ﷺ", ms: "Nabi Muhammad ﷺ" };
+const named = (t: Record<string, string>) => (/Prophet/.test(t.en!) || !/\b(he|his|him|uncle|grandfather|daughters?|sons?|wives|wife)\b/i.test(t.en!) ? t : Object.fromEntries(Object.entries(t).map(([l, x]) => [l, `${PROPHET[l] ?? PROPHET.en}: ${x}`])));
 function sChoice(c: SCtx, list: SQ[], keys: string[], opt: (k: string) => Opt, pk: string): Q {
   const sq = spick(c, list, (x) => x.q[0]);
   const opts = shuffle(c.r, [sq.a, ...shuffle(c.r, keys.filter((k) => k !== sq.a)).slice(0, 3)]);
-  return { kind: "choice", prompt: sq.q[0], pt: loc(sq.q), pk, options: opts.map(opt), answer: opts.indexOf(sq.a), tag: "Medium", ref: "", secs: 10 };
+  const t = named(loc(sq.q));
+  return { kind: "choice", prompt: t.en!, pt: t, pk, options: opts.map(opt), answer: opts.indexOf(sq.a), tag: "Medium", ref: "", secs: 10 };
 }
 const group = (k: string) => (WOMEN.includes(k) ? WOMEN : ANGELS.includes(k) ? ANGELS : Object.keys(PEOPLE).filter((x) => !WOMEN.includes(x) && !ANGELS.includes(x)));
 function sWho(c: SCtx): Q {
   const sq = spick(c, WHO, (x) => x.q[0]);
   const opts = shuffle(c.r, [sq.a, ...shuffle(c.r, group(sq.a).filter((k) => k !== sq.a)).slice(0, 3)]);
-  return { kind: "choice", prompt: sq.q[0], pt: loc(sq.q), pk: "swho", options: opts.map(personOpt), answer: opts.indexOf(sq.a), tag: "Medium", ref: "", secs: 10 };
+  const t = named(loc(sq.q));
+  return { kind: "choice", prompt: t.en!, pt: t, pk: "swho", options: opts.map(personOpt), answer: opts.indexOf(sq.a), tag: "Medium", ref: "", secs: 10 };
 }
 const sWhere = (c: SCtx) => sChoice(c, WHERE, Object.keys(PLACES), placeOpt, "swhere");
 function sNum(c: SCtx): Q {
   const x = spick(c, NUMS, (y) => y.q[0]); const opts = shuffle(c.r, [...x.n]);
-  return { kind: "choice", prompt: x.q[0], pt: loc(x.q), pk: "snum", options: opts.map((n) => ({ label: n.toLocaleString("en") })), answer: opts.indexOf(x.n[0]), tag: "Medium", ref: "", secs: 7 };
+  const t = named(loc(x.q));
+  return { kind: "choice", prompt: t.en!, pt: t, pk: "snum", options: opts.map((n) => ({ label: n.toLocaleString("en") })), answer: opts.indexOf(x.n[0]), tag: "Medium", ref: "", secs: 7 };
 }
 const AH: Record<string, string> = { en: "{n} AH", ar: "{n} هـ", fr: "an {n} H", ur: "{n} ہجری", ha: "Shekara ta {n}", id: "{n} H", tl: "Taong {n} H", yo: "Ọdún {n}", ig: "Afọ {n}", bn: "{n} হিজরি", ms: "{n} H" };
 function sYear(c: SCtx): Q {
@@ -1201,6 +1207,12 @@ function useT() {
     return out;
   };
 }
+/** The right answer as words in the user's language, for questions with nothing else to read after answering. */
+export function answerText(q: Q, lang: string): string | undefined {
+  if (q.kind !== "choice") return undefined;
+  const o = q.options[q.answer]; if (!o || o.arabic) return undefined;
+  return o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label);
+}
 const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURIComponent(text)}&lang=${lang}&who=adult`;
 
 /* ---------------- screens ---------------- */
@@ -1547,7 +1559,9 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
     // the full verse after answering, then on to the next question
     // only the answer is recited (the verse isn't read again), except Find the mistake
     if (q?.tts?.ans) void rc.say(q.tts.ans).then(() => { if (showTok.current === tok) setAfterRead(true); });
-    else if (q?.ans) void rc.play(q.ans.rec, q.ans).then(() => { if (showTok.current === tok) setAfterRead(true); }); else setAfterRead(true);
+    else if (q?.ans) void rc.play(q.ans.rec, q.ans).then(() => { if (showTok.current === tok) setAfterRead(true); });
+    else if (q && answerText(q, lang)) void rc.say(guideUrl(answerText(q, lang)!, lang)).then(() => { if (showTok.current === tok) setAfterRead(true); }); // Seerah, Fiqh…: say the right answer
+    else setAfterRead(true);
   };
   const finish = () => {
     rc.stop(); setFinished(true);
@@ -1760,7 +1774,7 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   // Seerah reels: short, punchy questions only (who / where / how many), never long statements
   if (pack === "seerah") {
     const games2 = ["swho", "swho", "snum", "swhere"]; const p2 = mode === "smixed" || !["swho", "snum", "swhere"].includes(mode) ? shuffle(Math.random, games2).slice(0, n) : Array.from({ length: n }, () => mode);
-    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if (q.prompt.length <= 60 && !out.some((x) => x.prompt === q.prompt)) out.push(q as ReelQ); }
+    for (let tries = 0; out.length < n && tries < 60; tries++) { const q = (SMAKERS[p2[out.length]!] ?? sWho)(sc); if (q.prompt.length <= 85 && !out.some((x) => x.prompt === q.prompt)) out.push(q as ReelQ); }
     return out;
   }
   for (const m of plan) {
