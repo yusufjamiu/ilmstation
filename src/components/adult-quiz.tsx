@@ -37,6 +37,7 @@ const RECITERS: Reciter[] = [
   { key: "juhani", name: "Abdullah Al-Juhani", words: false },
   { key: "ghamdi", name: "Saad Al-Ghamdi", words: false },
   { key: "alijaber", name: "Ali Jaber", words: false },
+  { key: "jalil", name: "Khalid Al-Jalil", words: false },
   { key: "hudhaify", name: "Ali Al-Hudhaify", words: false },
   { key: "baleela", name: "Bandar Baleela", words: false },
   { key: "maher", name: "Maher Al-Muaiqly", words: false, cdn: "ar.mahermuaiqly", bitrate: 128 },
@@ -114,9 +115,14 @@ function juzOf(l: string): number[] {
   if (l.startsWith("juz:")) { const j = l.slice(4).split(",").map(Number).filter((n) => n >= 1 && n <= 30); if (j.length) return [...new Set(j)].sort((a, b) => a - b); }
   return l === "hard" ? Array.from({ length: 30 }, (_, i) => i + 1) : l === "medium" ? [28, 29, 30] : [30];
 }
-const inScope = (l: string, global: number) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return global >= a && global <= b; });
-/** Surahs with at least one verse in the chosen juz. */
-const levelSurahs = (l: string) => surahList.filter((s) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return s.start <= b && s.start + s.ayahs - 1 >= a; }));
+/** One surah, from verse a to verse b: "sura:67:1-15" (used by the reel maker). */
+export function rangeOf(l: string): { s: SurahMeta; a: number; b: number } | null {
+  const m = /^sura:(\d+):(\d+)-(\d+)$/.exec(l); const s = m ? surahList[Number(m[1]) - 1] : undefined; if (!m || !s) return null;
+  const a = Math.max(1, Math.min(Number(m[2]), s.ayahs)), b = Math.max(a, Math.min(Number(m[3]), s.ayahs)); return { s, a, b };
+}
+const inScope = (l: string, global: number) => { const r = rangeOf(l); if (r) return global >= r.s.start + r.a - 1 && global <= r.s.start + r.b - 1; return juzOf(l).some((j) => { const [a, b] = juzRange(j); return global >= a && global <= b; }); };
+/** Surahs with at least one verse in the chosen juz (or the one chosen surah). */
+const levelSurahs = (l: string) => { const r = rangeOf(l); if (r) return [r.s]; return surahList.filter((s) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return s.start <= b && s.start + s.ayahs - 1 >= a; })); };
 /** Other surahs for wrong choices: from the chosen juz first, then the nearest ones. */
 const otherSurahs = (r: Rng, l: string, not: number, n = 3) => {
   const own = shuffle(r, levelSurahs(l).filter((x) => x.n !== not));
@@ -129,7 +135,7 @@ const tagOf = (s: SurahMeta) => (s.n >= 78 ? "Easy" : s.n >= 58 ? "Medium" : "Ha
 /** Bigger surahs come up more often (so the whole Qur'an is fair), but every surah can appear. */
 const pickSurah = (r: Rng, list: SurahMeta[]) => { const total = list.reduce((s, x) => s + Math.sqrt(x.ayahs), 0); let v = r() * total; for (const s of list) { v -= Math.sqrt(s.ayahs); if (v <= 0) return s; } return list[list.length - 1]!; };
 /** "Different reciter each question" deals these out evenly, like cards: everyone plays once before anyone repeats. */
-const MIX = ["dosari", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher", "alijaber", "hudhaify"];
+const MIX = ["dosari", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher", "alijaber", "hudhaify", "jalil"];
 let bag: string[] = [];
 function nextMixed(words: boolean): Reciter {
   for (let round = 0; round < 2; round++) {

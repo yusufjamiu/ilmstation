@@ -2,8 +2,9 @@ import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { JuzPicker, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
+import { surahList } from "@/components/quran-data";
 import { Field, inputCls, Page, Panel } from "./ui";
 
 /* Reel maker: 4 quiz questions (Qur'an, Hadith or Qira'ah) as a 1080×1920 MP4 (reciter with words lighting up, countdown with
@@ -25,7 +26,7 @@ const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.hu
   // otherwise they read whole verses (Guess the surah, next verse…) and a reciter with word times steps in for "hidden word" questions.
   // Their audio is one file per surah, so only surahs up to about 8 MB (most short surahs) can be used; longer ones fall back to another reciter.
   ["app:dosari", "Yasser Al-Dosari"], ["app:shuraim", "Saud Ash-Shuraim"], ["app:maher", "Maher Al-Muaiqly"], ["app:ayyub", "Muhammad Ayyub"], ["app:raad", "Raad Al-Kurdi"],
-  ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"]];
+  ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:jalil", "Khalid Al-Jalil"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"]];
 type Src = { url: string; base: number; end?: number; segs: number[][] }; // base/end: where the verse is in the file (ms)
 const appCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; url?: string; words?: number[][] }> } | null>>();
 /** Where one verse is, for any reciter: its file, where the verse starts and ends in it, and the word times (if any). */
@@ -414,6 +415,12 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
+  // "Verses from": some juz, or one surah from verse a to verse b
+  const [bySurah, setBySurah] = useState(false);
+  const [sura, setSura] = useState(67); const [fromA, setFromA] = useState(1); const [toA, setToA] = useState(10);
+  const meta = surahList[sura - 1]!;
+  const pickSurah = (n: number) => { setSura(n); setFromA(1); setToA(surahList[n - 1]!.ayahs); setLevel(`sura:${n}:1-${surahList[n - 1]!.ayahs}`); };
+  const setRange = (a: number, b: number) => { const A = Math.max(1, Math.min(a, meta.ayahs)), B = Math.max(A, Math.min(b, meta.ayahs)); setFromA(A); setToA(B); setLevel(`sura:${sura}:${A}-${B}`); };
   const [look, setLook] = useState<keyof typeof LOOKS>("light");
   const [level, setLevel] = useState("easy");
   const [lang, setLang] = useState("en");
@@ -507,7 +514,19 @@ export function ReelsSection() {
         </div>
       </div>
       {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <div><p className="text-xs font-bold uppercase">Verses from</p><JuzPicker value={level} onChange={setLevel} open={juzOpen} setOpen={setJuzOpen} /></div>
+        <div><p className="text-xs font-bold uppercase">Verses from</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" disabled={busy} className={chip(!bySurah)} onClick={() => { setBySurah(false); setLevel("easy"); }}>Juz</button>
+            <button type="button" disabled={busy} className={chip(bySurah)} onClick={() => { setBySurah(true); pickSurah(sura); }}>One surah</button>
+          </div>
+          {!bySurah ? <JuzPicker value={level} onChange={setLevel} open={juzOpen} setOpen={setJuzOpen} />
+            : <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+              <select className={inputCls} value={sura} disabled={busy} onChange={(e) => pickSurah(Number(e.target.value))}>{surahList.map((x) => <option key={x.n} value={x.n}>{x.n}. {x.name} · {x.arabic} ({x.ayahs})</option>)}</select>
+              <label className="flex items-center gap-2 text-sm">From <input type="number" min={1} max={meta.ayahs} value={fromA} disabled={busy} onChange={(e) => setRange(Number(e.target.value), toA)} className={cn(inputCls, "w-20")} /></label>
+              <label className="flex items-center gap-2 text-sm">to <input type="number" min={1} max={meta.ayahs} value={toA} disabled={busy} onChange={(e) => setRange(fromA, Number(e.target.value))} className={cn(inputCls, "w-20")} /></label>
+              {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">Questions from {meta.name}, verses {fromA}–{toA}. Tip: pick at least 6 verses so the questions don’t repeat.</p>}
+            </div>}
+        </div>
         <div><p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>
           <div className="mt-2 flex flex-wrap gap-2">{RECITERS.map(([id, name]) => <button type="button" key={id} disabled={busy} className={chip(reciters.includes(id))} onClick={() => { const next = toggle(reciters, id); setReciters(next.length ? next : reciters); }}>{reciters.includes(id) ? "✓ " : ""}{name}</button>)}</div></div>
       </div>}
