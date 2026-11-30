@@ -117,6 +117,8 @@ export default {
       return import("./lib/stt-server").then((m) => m.handleStt(request));
     if (url.pathname === "/api/ilmbot")
       return import("./lib/bot-server").then((m) => m.handleBot(request));
+    if (url.pathname === "/api/visit")
+      return import("./lib/visit-server").then((m) => m.handleVisit(request));
     // Qira'ah lessons: Arabic read aloud with every harakah (OpenAI voice)
     if (url.pathname === "/api/tts")
       return import("./lib/tts-server").then((m) => m.handleTts(request));

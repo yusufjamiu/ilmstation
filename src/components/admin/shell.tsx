@@ -1,3 +1,4 @@
+import { VisitorsPanel } from "@/components/admin/visitors";
 import { RamadanCountries } from "@/components/admin/ramadan-countries";
 import { LiveLanguagesAdmin } from "@/components/admin/languages-live";
 import { FlyersSection } from "./flyers";
@@ -154,7 +155,7 @@ function Shell({ session, section, onNavigate, onLogout }: { session: NonNullabl
           </div>
         </header>
         <main className="pb-12">
-          {current === "dashboard" && <Dashboard go={go} />}
+          {current === "dashboard" && <><VisitorsPanel /><Dashboard go={go} /></>}
           {current === "users" && <UsersSection />}
           {current === "study" && <StudySection />}
           {current === "library" && <LibrarySection />}
