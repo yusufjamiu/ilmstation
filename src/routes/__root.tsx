@@ -1,3 +1,4 @@
+import { VisitTracker } from "@/components/visit-tracker";
 import { AppHomeOnly, AuthMobileStyle } from "@/components/welcome";
 import { LanguageBoot } from "@/components/language";
 import { UpdateBar } from "@/components/update-bar";
@@ -133,7 +134,7 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <UpdateBar />
-      <LanguageBoot />
+      <LanguageBoot /><VisitTracker />
       <AppHomeOnly />
       <AuthMobileStyle />
       <Toaster position="bottom-right" />
