@@ -36,6 +36,8 @@ async function verseSource(id: string, surah: number, ayah: number): Promise<Src
 /** Light and dark looks for the reel. */
 const LIGHT = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17", shadow: "#1c1a17", soft: "#d8d1c2", chip: "#e9e3d6", faded: "#a59f92", ok: "#c9f2dc", pairs: ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"] };
 const DARK: typeof LIGHT = { bg: "#14130f", ink: "#f4eee2", cream: "#24221c", gold: "#e6b84a", green: "#3f9a6c", muted: "#a59f92", line: "#f4eee2", shadow: "#000000", soft: "#3a372f", chip: "#2e2b25", faded: "#6f6a5e", ok: "#2e5a43", pairs: ["#2e5a43", "#26476a", "#6a4128", "#553063"] };
+const GREEN: typeof LIGHT = { bg: "#0f3b2c", ink: "#f6efdc", cream: "#174a38", gold: "#e6b84a", green: "#e6b84a", muted: "#b9c9bd", line: "#e6b84a", shadow: "#06241a", soft: "#2c5c49", chip: "#1d5240", faded: "#7f9a8b", ok: "#2f6e52", pairs: ["#2f6e52", "#2b5f73", "#7a5a22", "#5e3f66"] };
+const LOOKS = { light: LIGHT, dark: DARK, green: GREEN };
 let C = LIGHT;
 const RTL = new Set(["ar", "ur"]);
 
@@ -379,7 +381,7 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
-  const [dark, setDark] = useState(false);
+  const [look, setLook] = useState<keyof typeof LOOKS>("light");
   const [level, setLevel] = useState("easy");
   const [lang, setLang] = useState("en");
   const [status, setStatus] = useState("");
@@ -392,7 +394,7 @@ export function ReelsSection() {
   async function make() {
     setBusy(true); setVideo(null);
     try {
-      C = dark ? DARK : LIGHT; // the look for this reel
+      C = LOOKS[look]; // the look for this reel
       if (typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined") throw new Error("This browser can’t make videos. Use Chrome on a computer.");
       const vcfg: VideoEncoderConfig = { codec: "avc1.640032", width: W, height: H, bitrate: 6_000_000, framerate: FPS };
       if (!(await VideoEncoder.isConfigSupported(vcfg)).supported) throw new Error("This browser can’t make MP4 video. Use Chrome on a computer.");
@@ -460,7 +462,7 @@ export function ReelsSection() {
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
         <Field label="Subject"><select className={inputCls} value={packId} onChange={(e) => choosePack(e.target.value)} disabled={busy}>{REEL_PACKS.map((x) => <option key={x.id} value={x.id}>{x.emoji} {x.title.replace(" quiz", "")}</option>)}</select></Field>
         {pack.levels.length > 0 && pack.id !== "quran" && <Field label="Level"><select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>{pack.levels.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}
-        <Field label="Look"><select className={inputCls} value={dark ? "dark" : "light"} onChange={(e) => setDark(e.target.value === "dark")} disabled={busy}><option value="light">☀️ Light</option><option value="dark">🌙 Dark</option></select></Field>
+        <Field label="Look"><select className={inputCls} value={look} onChange={(e) => setLook(e.target.value as keyof typeof LOOKS)} disabled={busy}><option value="light">☀️ Light</option><option value="dark">🌙 Dark</option><option value="green">🕌 Green & gold</option></select></Field>
         <Field label="Language"><select className={inputCls} value={lang} onChange={(e) => setLang(e.target.value)} disabled={busy}>{LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
       </div>
       <div className="mt-4">
