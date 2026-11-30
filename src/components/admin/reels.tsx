@@ -194,7 +194,10 @@ function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string,
   if (q.kind === "reveal") return revealed ? y : center(trIn(lang, "Say it from memory!"), y + 40, "600 56px 'Work Sans'", C.green);
   if (q.kind !== "choice") return y;
   // options: Arabic on the right; names, topics and readings in Latin letters on the left
-  const two = q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length <= 12));
+  // two columns only when every answer fits whole in half the width (otherwise one column, so nothing is cut to "فَلَا …")
+  const half = (W - PAD * 2 - 30) / 2 - 150;
+  ctx.font = "60px Amiri"; const fitsArabic = (t: string) => ctx.measureText(t).width <= half;
+  const two = q.options.every((o) => !o.sub && (o.arabic ? fitsArabic(o.label) : o.label.length <= 12));
   const long = q.options.some((o) => (o.arabic ? o.label.split(" ").length > 4 : o.label.length > 26));
   const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = long && !q.options.every((o) => o.arabic) ? 180 : 150;
   // full verse meanings: smaller text, up to 5 lines, boxes as tall as the longest meaning (and all of it fitting on screen)
