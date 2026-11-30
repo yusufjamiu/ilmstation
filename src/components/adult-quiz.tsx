@@ -144,14 +144,14 @@ let bag: string[] = [];
     from then on they also read in the "hidden word" games. If one has none for a particular verse, a backup reads it. */
 // remembered per reciter and surah ("ayyub:112"): which surahs have word times and which don't (word times can be made for some surahs only)
 const stored = (name: string) => new Set<string>((() => { try { return JSON.parse(localStorage.getItem(name) ?? "[]") as string[]; } catch { return []; } })());
-// "no word times" is forgotten after 2 days, so surahs aligned later in Quiz reciters are picked up by players too
-const day = Math.floor(Date.now() / 86_400_000);
-const aligned = stored("iq_aligned2"), noWords = new Set([...stored("iq_nowords2")].filter((k) => day - Number(k.split("@")[1] ?? 0) <= 2).map((k) => k.split("@")[0]!));
+// "no word times" is forgotten after 6 hours, so surahs aligned later in Quiz reciters are picked up by players soon
+const day = Math.floor(Date.now() / 3_600_000); // counted in hours
+const aligned = stored("iq_aligned2"), noWords = new Set([...stored("iq_nowords3")].filter((k) => day - Number(k.split("@")[1] ?? 0) < 6).map((k) => k.split("@")[0]!));
 const remember = (set: Set<string>, name: string, k: string) => { if (set.has(k)) return; set.add(k); try { localStorage.setItem(name, JSON.stringify([...set].slice(-3000))); } catch { /* ignore */ } };
 const markAligned = (k: string, surah: number) => { remember(aligned, "iq_aligned2", `${k}:${surah}`); noWords.delete(`${k}:${surah}`); };
 const markNoWords = (k: string, surah: number) => {
   const key = `${k}:${surah}`; if (aligned.has(key) || noWords.has(key)) return; noWords.add(key);
-  try { const all = [...stored("iq_nowords2")].filter((x) => !x.startsWith(`${key}@`)); all.push(`${key}@${day}`); localStorage.setItem("iq_nowords2", JSON.stringify(all.slice(-3000))); } catch { /* ignore */ }
+  try { const all = [...stored("iq_nowords3")].filter((x) => !x.startsWith(`${key}@`)); all.push(`${key}@${day}`); localStorage.setItem("iq_nowords3", JSON.stringify(all.slice(-3000))); } catch { /* ignore */ }
 };
 /** Can this reciter stop before a hidden word in this surah? Yes if Quran.com has word times, or they were made in Quiz reciters;
     not yet known → try him (if he has none for the verse, a backup reads it, and next time he's skipped for that surah). */
