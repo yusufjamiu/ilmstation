@@ -1,12 +1,26 @@
 import * as THREE from "three";
+import { BoxIndex } from "./boxindex";
 import {
+  qubaForecourt,
+  policeCompound,
+  coveredParking,
+  qubaCompound,
+  coffeeGarden,
+  restGarden,
   iumCollege,
   iumForecourt,
   iumGarden,
   iumGate,
   iumHostel,
   iumPlaza,
+  taibahCollege,
+  taibahGate,
+  taibahHousing,
+  taibahPlaza,
   takeIumGlow,
+  qubaMosque,
+  qubaWalkway,
+  parkingLot,
 } from "./ium";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
@@ -78,6 +92,7 @@ import {
   setGait,
   sitHuman,
   tickHumans,
+  setPeopleFar,
   type Outfit,
   type Look,
   rigBat,
@@ -124,6 +139,7 @@ export type EngineEvents = {
 };
 
 type Box = { x0: number; x1: number; z0: number; z1: number };
+type PolicePlot = { sz: number; north: boolean; x: number; box: Box };
 export type WorkKind = "porter" | "caretaker" | "rider";
 type JobStep = { x: number; z: number; label: string; act: "pick" | "drop" | "sweep" };
 type Zone = {
@@ -135,6 +151,8 @@ type Zone = {
   z: number;
   r: number;
   scene: "out" | InteriorKind;
+  /** a chair or bench: where you sit and which way you face */
+  seat?: { x: number; z: number; ry: number };
 };
 type Walker = {
   g: THREE.Group;
@@ -943,9 +961,11 @@ export class IlmCityEngine {
       antialias: true,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(Math.min(IlmCityEngine.maxDpr(), window.devicePixelRatio || 1));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // shadows are drawn every other frame (see loop): half the cost, and nobody can tell
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
@@ -1337,11 +1357,76 @@ export class IlmCityEngine {
   private startId = "lekki";
   /** Build the areas of a city now, if they are still waiting. */
   ensureCity(city: string) {
+    if (this.stepping && cityOf(districtById(this.stepping.id)) === city) this.finishStepping();
     for (const id of [...this.placeholders.keys()])
       if (cityOf(districtById(id)) === city) this.buildLater(id);
   }
+  /** The area being built in the background, a few milliseconds each frame. */
+  private stepping: {
+    id: string;
+    it: Generator<void, void, void>;
+    dg: THREE.Group;
+    ox: number;
+    oz: number;
+    batch: Batch;
+  } | null = null;
+  /** Start building an area in the background. */
+  private startStepping(id: string) {
+    if (this.stepping || !this.placeholders.has(id)) return;
+    this.stepping = {
+      id,
+      it: this.buildSteps(id),
+      dg: this.dg,
+      ox: this.ox,
+      oz: this.oz,
+      batch: this.curBatch,
+    };
+    this.runSteps(4);
+  }
+  /** Go on building the background area for up to `budget` ms, then hand the frame back. */
+  private runSteps(budget: number) {
+    const st = this.stepping;
+    if (!st) return;
+    const keep = { dg: this.dg, ox: this.ox, oz: this.oz, batch: this.curBatch };
+    this.dg = st.dg;
+    this.ox = st.ox;
+    this.oz = st.oz;
+    this.curBatch = st.batch;
+    let done = false;
+    const t0 = performance.now();
+    try {
+      do {
+        if (st.it.next().done) {
+          done = true;
+          break;
+        }
+      } while (performance.now() - t0 < budget);
+    } catch (err) {
+      console.warn("IlmCity: an area could not be built", st.id, err);
+      done = true;
+    } finally {
+      st.dg = this.dg;
+      st.ox = this.ox;
+      st.oz = this.oz;
+      st.batch = this.curBatch;
+      this.dg = keep.dg;
+      this.ox = keep.ox;
+      this.oz = keep.oz;
+      this.curBatch = keep.batch;
+    }
+    if (done) {
+      this.stepping = null;
+      this.applyLight();
+      this.ev.onAreaBuilt?.(st.id);
+    }
+  }
+  /** Finish the background area now (you are going there). */
+  private finishStepping() {
+    if (this.stepping) this.runSteps(Infinity);
+  }
   /** Build one waiting area (keeping the engine's building state as it was). */
   private buildLater(id: string) {
+    if (this.stepping?.id === id) return this.finishStepping();
     if (!this.placeholders.has(id)) return;
     const keep = { dg: this.dg, ox: this.ox, oz: this.oz, batch: this.curBatch };
     this.buildDistrict(id);
@@ -1373,15 +1458,22 @@ export class IlmCityEngine {
     setTimeout(
       () => {
         if (this.disposed) return;
-        // not while travelling or in a cut-scene: wait for a calm moment
-        if (!this.cine) this.buildLater(next);
+        // one area at a time, built a little each frame (see runSteps), and not while
+        // travelling or in a cut-scene
+        if (!this.cine && !this.stepping) this.startStepping(next);
         this.buildInBackground();
       },
-      this.cine ? 1500 : 400,
+      this.cine || this.stepping ? 1500 : 400,
     );
   }
   private disposed = false;
+  /** Build an area in one go (at the start, or when you travel there). */
   private buildDistrict(id: string) {
+    for (const _ of this.buildSteps(id));
+  }
+  /** Build an area a piece at a time: each `yield` is a point where the game may draw a
+      frame before going on, so building the next areas in the background never freezes it. */
+  private *buildSteps(id: string): Generator<void, void, void> {
     const D = districtById(id);
     this.ox = D.origin.x;
     this.oz = D.origin.z;
@@ -1403,7 +1495,7 @@ export class IlmCityEngine {
     const S = this.dg;
     const batch = new Batch();
     this.curBatch = batch;
-    const rnd = mulberry(D.id.length * 97 + D.name.charCodeAt(0));
+    const rnd = mulberry(D.id.length * 97 + (D.seedName ?? D.name).charCodeAt(0));
 
     // Lekki's beach and the ocean
     const H = halfOf(D);
@@ -1531,11 +1623,18 @@ export class IlmCityEngine {
     });
 
     // landmarks along their streets, front doors facing the street
-    D.landmarks.forEach((l) => this.buildLandmark(l, D));
+    yield;
+    for (const l of D.landmarks) {
+      this.buildLandmark(l, D);
+      yield;
+    }
     if (D.campus) this.buildCampusWall(D);
+    yield;
     if (!D.landmarks.some((l) => l.kind === "market")) this.buildLocalMarket(D, XR);
     if (!D.landmarks.some((l) => l.kind === "home")) this.buildEstate(D, XR, rnd);
+    yield;
     if (D.campus) this.buildHostels(D, XR, rnd);
+    yield;
 
     // bus park
     this.buildBusPark(-72, 15, !!D.holy);
@@ -1567,6 +1666,32 @@ export class IlmCityEngine {
 
     // a football pitch and the sisters' corner take three plots in a row
     const play = this.choosePlayPlots(D, zs, H, southEdge);
+    // the café and its garden take the plot nearest the cross road on the main street
+    const cafe = brandsOf(D.id) ? this.chooseCafePlot(D, zs, H, southEdge, play) : null;
+    if (cafe) this.cafePlot.set(D.id, cafe);
+    else this.cafePlot.delete(D.id);
+    // and the big fast-food restaurant (AlBaik and the like) on the next plot along
+    const food = cafe ? this.chooseCafePlot(D, zs, H, southEdge, play, cafe) : null;
+    if (food) this.foodPlot.set(D.id, food);
+    else this.foodPlot.delete(D.id);
+    // and its car park on the plot beside it
+    let fpark: { sz: number; north: boolean; x: number } | null = null;
+    if (food) {
+      const cz = food.north ? food.sz - 21.5 : food.sz + 21.5;
+      for (const dx of [24, -24]) {
+        const x = food.x + dx;
+        if (Math.abs(x) < 16 || Math.abs(x) > H.x - 26) continue;
+        if (cafe && cafe.sz === food.sz && cafe.north === food.north && cafe.x === x) continue;
+        if (play && play.sz === food.sz && play.north === food.north && play.xs.includes(x)) continue;
+        const q = play?.police?.box;
+        if (q && x - 12 < q.x1 && x + 12 > q.x0 && cz - 11 < q.z1 && cz + 11 > q.z0) continue;
+        if (!this.boxFree(x - 11, x + 11, cz - 10, cz + 10)) continue;
+        fpark = { sz: food.sz, north: food.north, x };
+        break;
+      }
+    }
+    if (fpark) this.foodPark.set(D.id, fpark);
+    else this.foodPark.delete(D.id);
     // hold the pitch, sisters' corner and police station plots, so the shops built before
     // them (eatery, dealer, mall, boutique) don't land on top of them
     const playHold: Box[] = [];
@@ -1581,13 +1706,22 @@ export class IlmCityEngine {
         });
       };
       for (const x of play.xs) hold(play.sz, play.north, x);
-      if (play.police) hold(play.police.sz, play.police.north, play.police.x);
+      if (play.police) {
+        const q = play.police.box;
+        playHold.push({ x0: this.ox + q.x0, x1: this.ox + q.x1, z0: this.oz + q.z0, z1: this.oz + q.z1 });
+      }
     }
+    for (const cp of [cafe, food, fpark])
+      if (cp) {
+        const cz = cp.north ? cp.sz - 21.5 : cp.sz + 21.5;
+        playHold.push({ x0: this.ox + cp.x - 12, x1: this.ox + cp.x + 12, z0: this.oz + cz - 11, z1: this.oz + cz + 11 });
+      }
     const ghosts: Box[] = [];
     // Lagos compounds line both sides of every street
-    zs.forEach((sz, si) => {
+    for (const [si, sz] of zs.entries()) {
       let num = 1 + si * 40;
       for (const north of [true, false]) {
+        yield;
         const cz = north ? sz - 21.5 : sz + 21.5;
         if (!north && cz + 10 > southEdge - 3) continue;
         for (let x = -(H.x - 26); x <= H.x - 26; x += 24) {
@@ -1612,9 +1746,16 @@ export class IlmCityEngine {
           }
           if (
             atGate ||
+            (cafe && cafe.sz === sz && cafe.north === north && cafe.x === x) ||
+            (food && food.sz === sz && food.north === north && food.x === x) ||
+            (fpark && fpark.sz === sz && fpark.north === north && fpark.x === x) ||
             (play &&
               ((play.sz === sz && play.north === north && play.xs.includes(x)) ||
-                (play.police?.sz === sz && play.police.north === north && play.police.x === x)))
+                (play.police &&
+                  x - 11 < play.police.box.x1 - 0.5 &&
+                  x + 11 > play.police.box.x0 + 0.5 &&
+                  cz - 10 < play.police.box.z1 - 0.5 &&
+                  cz + 10 > play.police.box.z0 + 0.5)))
           ) {
             // this plot is the pitch or the sisters' corner; draw the house it replaces into a
             // throwaway batch so every later plot keeps the same number and look as before
@@ -1729,13 +1870,15 @@ export class IlmCityEngine {
           }
         }
       }
-    });
+    }
+    yield;
     this.reserved = this.reserved.filter((r) => !ghosts.includes(r));
     this.reserved.push(...playHold);
     this.buildEatery(D);
     this.buildRestaurant(D);
     if (D.id === "ikeja" || D.id === "lekki" || D.id === "shuran" || D.id === "khalidiyyah") this.buildDealer(D);
     if (D.id === "ikeja") this.buildMall(D);
+    yield;
     if (
       [
         "lekki",
@@ -1757,8 +1900,10 @@ export class IlmCityEngine {
     if (play && !D.holy) this.buildPlay(D, play);
     // the tennis court gets its own lot, clear of the pitch and the sisters' corner
     if (!D.holy) this.buildCourt(D);
+    yield;
     // quiet residential closes behind the main streets, lined with houses ready to let
     if (!D.campus) this.buildCloses(D, zs, D.holy ? -8 : north, southEdge, batch);
+    yield;
     // Manaar University College, going up at the end of Sheikh Habeeb Adewuyi Street
     if (D.id === "ikorodu") this.buildManaarSite(batch, -110);
     const wires = new THREE.Group();
@@ -1775,6 +1920,8 @@ export class IlmCityEngine {
           if (Math.abs(x) < 14) continue;
           for (const side of [-1, 1]) {
             const z = st.z + side * 10.5;
+            // the Quba Walkway has this pavement: its own palms and lamps stand beside it
+            if (st.z === 0 && side < 0 && this.onWalkway(D, x)) continue;
             if (!this.boxFree(x - 0.8, x + 0.8, z - 0.8, z + 0.8)) continue;
             this.addCollider(
               "out",
@@ -1834,6 +1981,7 @@ export class IlmCityEngine {
     S.add(wires);
 
     // street lamps
+    yield;
     // tall lamps with their arms out over the road, and pools of warm light under them at night
     const LP = IlmCityEngine.lampParts();
     const lamps: [number, number, number][] = [];
@@ -1842,8 +1990,9 @@ export class IlmCityEngine {
         if (Math.abs(x) <= 8) continue;
         // the arm points across the road: north from the south pavement, south from the north
         if (this.boxFree(x - 0.5, x + 0.5, sz + 7.5, sz + 8.5)) lamps.push([x, sz + 8, Math.PI / 2]);
-        if (this.boxFree(x + 8.5, x + 9.5, sz - 8.5, sz - 7.5))
-          lamps.push([x + 9, sz - 8, -Math.PI / 2]);
+        // (on the Quba Walkway, at the kerb, out of the lanes)
+        const kz = sz === 0 && this.onWalkway(D, x + 9) ? sz - 6.55 : sz - 8;
+        if (this.boxFree(x + 8.5, x + 9.5, kz - 0.5, kz + 0.5)) lamps.push([x + 9, kz, -Math.PI / 2]);
       }
     });
     const saudiLamp = !!D.holy || saudiCity(D);
@@ -1867,6 +2016,7 @@ export class IlmCityEngine {
     S.add(poleMesh, headMesh, poolMesh);
 
     // greenery
+    yield;
     const clear = (x: number, z: number) =>
       this.free(x + this.ox, z + this.oz, 3) &&
       this.boxFree(x - 2, x + 2, z - 2, z + 2) &&
@@ -1881,6 +2031,9 @@ export class IlmCityEngine {
       if (!clear(x, z)) continue;
       const isPalm = rnd() < 0.55,
         sc = isPalm ? 0.8 + rnd() * 0.3 : 0.9 + rnd() * 0.4;
+      // Masjid Quba's compound has its umbrellas instead (the draw is kept so nothing moves)
+      const qy = D.id === "quba" ? this.qubaYard : null;
+      if (qy && Math.abs(x) < 132 && z > -180 && z < qy.aw - 6) continue;
       // date palms in Makkah and Madinah, neem trees on Arafat
       if (D.holy || saudiCity(D)) datePalmInto(batch, x, z, sc);
       else batch.addObject(isPalm ? palm(x, z, sc) : tree(x, z, sc));
@@ -1888,17 +2041,19 @@ export class IlmCityEngine {
       n++;
     }
 
+    yield;
     // welcome gate where the expressway meets the main street
     this.welcomeGate(D, side);
 
     // (no made-up neighbours on the pavements: the people you meet outside are real players)
     rnd(); // keeps the rest of the area's random layout as it was
 
+    yield;
     // the Hisbah officer on patrol
     {
       const officers = ["Musa", "Abubakar", "Sulaiman", "Idris", "Yunus"];
       const name =
-        "Hisbah Officer " + officers[DISTRICTS.findIndex((d) => d.id === D.id) % officers.length];
+        "Guard " + officers[DISTRICTS.findIndex((d) => d.id === D.id) % officers.length];
       const g = person(0x5f6b48, {
         outfit: "hisbah",
         cap: 0x2e5b2e,
@@ -1923,10 +2078,22 @@ export class IlmCityEngine {
     // Mina and Arafat are shown as in the days of Hajj: crowds of pilgrims
     if (D.id === "arafat" || D.id === "mina") this.buildPilgrims(D, S);
     // everywhere else: people on the pavements and traders by the road, so streets feel alive
-    else this.buildStreetLife(D, S, batch);
+    // (the people are made a few at a time: they are the heaviest part of an area)
+    else yield* this.buildStreetLife(D, S, batch);
+    yield;
     // Madinah: bicycles for hire by the street
     if (D.id === "nabawi" || D.id === "quba") this.buildBikeDock(D, S);
 
+    yield;
+    // car parks beside the big buildings, wherever there is room (after everything else is
+    // laid out, so no plot moves)
+    // (posts and palms on open squares go solid first: the area's plots are laid out now)
+    this.colliders.out.push(...this.lateBoxes);
+    this.lateBoxes = [];
+    this.buildCampusParks(D, batch);
+    this.buildQubaCompound(D, batch, S);
+    this.buildRestGardens(D, batch);
+    this.buildParks(D, batch);
     for (const m of batch.build()) S.add(m);
     this.ox = 0;
     this.oz = 0;
@@ -2120,7 +2287,7 @@ export class IlmCityEngine {
   /** Passers-by walking the pavements, people standing and chatting, and roadside traders
       under umbrellas. They have no names and no homes: houses, flats and stalls are for real
       players. As real players come into an area, the crowd thins out to make room. */
-  private buildStreetLife(D: District, S: THREE.Object3D, batch: Batch) {
+  private *buildStreetLife(D: District, S: THREE.Object3D, batch: Batch): Generator<void, void, void> {
     let h = 17;
     for (const ch of D.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const rnd = mulberry(h);
@@ -2182,11 +2349,12 @@ export class IlmCityEngine {
         skin,
       ];
     };
-    D.streets.forEach((st, k) => {
+    for (const [k, st] of D.streets.entries()) {
       for (const side of [-1, 1]) {
         // walkers going up and down the pavement
         const n = k === 0 ? 14 : 8;
         for (let i = 0; i < n; i++) {
+          if (i % 3 === 0) yield;
           const z = st.z + side * (8.7 + rnd() * 0.8);
           const a = (rnd() * 2 - 1) * XR,
             b = Math.max(-XR, Math.min(XR, a + (rnd() < 0.5 ? -1 : 1) * (40 + rnd() * 70)));
@@ -2211,6 +2379,7 @@ export class IlmCityEngine {
           const x = (rnd() * 2 - 1) * (XR - 10),
             z = st.z + side * 9.6;
           const m = 2 + Math.floor(rnd() * 2);
+          yield;
           for (let j = 0; j < m; j++) {
             const g = someone();
             const ang = (j / m) * Math.PI * 2;
@@ -2231,9 +2400,10 @@ export class IlmCityEngine {
         }
       }
       // roadside traders: an umbrella, a table of goods and the trader on a stool
-      if (holy) return;
+      if (holy) continue;
       const traders = k === 0 ? 6 : 2;
       for (let i = 0; i < traders; i++) {
+        yield;
         const side = rnd() < 0.5 ? -1 : 1;
         const x = (rnd() * 2 - 1) * (XR - 8),
           z = st.z + side * 10.6;
@@ -2283,7 +2453,7 @@ export class IlmCityEngine {
           crowd: idx++,
         });
       }
-    });
+    }
     void batch;
   }
 
@@ -2578,6 +2748,7 @@ export class IlmCityEngine {
     this.buildCityFill();
     this.buildRingFlyover("madinah");
     this.buildRingFlyover("makkah");
+    this.buildQubaWalkway();
     this.buildOpenRoads();
     this.buildSaudiFill("madinah");
 
@@ -2634,7 +2805,9 @@ export class IlmCityEngine {
         const f = (i + 1) / (boards.length + 1);
         const side = i % 2 ? 1 : -1;
         // beside the four-lane roads of Makkah and Madinah, set back past the ramps
-        const off = d.parent ? 16 : x0 < -3000 ? 27 : 17;
+        let off = d.parent ? 16 : x0 < -3000 ? 27 : 17;
+        // the roads between the Prophet's Mosque and Quba: past the Quba Walkway on its side
+        if ((d.id === "nabawi" || d.id === "quba") && nz * side < 0) off = 34;
         const x = x0 + dx * f + nx * side * off,
           z = z0 + dz * f + nz * side * off;
         this.billboard(b, x, z, Math.atan2(-nx * side, -nz * side));
@@ -3177,10 +3350,14 @@ export class IlmCityEngine {
       if (center && Math.hypot(x - center.x, z - center.z) < 84) return true;
       for (const d of DISTRICTS) {
         const H = halfOf(d);
-        if (Math.abs(x - d.origin.x) < H.x + 16 && Math.abs(z - d.origin.z) < H.z + 16) return true;
+        // (wider at the east and west edges, where the rest gardens are)
+        if (Math.abs(x - d.origin.x) < H.x + 36 && Math.abs(z - d.origin.z) < H.z + 16) return true;
       }
       for (const sg of segs) if (IlmCityEngine.distToSeg(x, z, sg) < 24) return true;
       for (const sg of this.openRoads) if (IlmCityEngine.distToSeg(x, z, sg) < 20) return true;
+      // Masjid Quba's compound reaches beyond the area's edge
+      const Q = DISTRICTS.find((d) => d.id === "quba");
+      if (Q && x > Q.origin.x - 140 && x < Q.origin.x + 140 && z > Q.origin.z - 190 && z < Q.origin.z - 60) return true;
       for (const f of this.fuelSpots) if (Math.hypot(x - f.x, z - f.z) < 30) return true;
       return false;
     };
@@ -3407,6 +3584,72 @@ export class IlmCityEngine {
 
   /** The raised ring road round the heart of Makkah and Madinah: a four-lane flyover on
       pillars, high over the roundabout and the expressways, lit along its parapets. */
+  /** The Quba Walkway's line (world x, z): along the pavement of King Faisal Road from the
+      Prophet's Mosque, out beside the road to Quba (clear of the slip road up to the ring
+      flyover), and along the pavement of Quba Road to the mosque's plaza. */
+  private static walkPts(): [number, number][] {
+    const N = districtById("nabawi"),
+      Q = districtById("quba");
+    const z = N.origin.z,
+      nx = N.origin.x,
+      qx = Q.origin.x;
+    const nE = nx + halfOf(N).x,
+      qW = qx - halfOf(Q).x;
+    return [
+      [nx + 85, z - 8.75],
+      [nE - 14, z - 8.75],
+      [nE + 10, z - 26],
+      [qW - 10, z - 26],
+      [qW + 14, z - 8.75],
+      [qx - 76, z - 8.75],
+    ];
+  }
+  /** Is this stretch of an area's main-street north pavement part of the Quba Walkway? */
+  private onWalkway(D: District, x: number) {
+    const p = IlmCityEngine.walkPts();
+    if (D.id === "nabawi") return x > p[0][0] - D.origin.x - 2 && x < p[2][0] - D.origin.x;
+    if (D.id === "quba") return x > p[3][0] - D.origin.x && x < p[5][0] - D.origin.x + 2;
+    return false;
+  }
+  private static walkSegs(): [number, number, number, number][] {
+    const p = IlmCityEngine.walkPts();
+    return p.slice(1).map((q, i) => [p[i][0], p[i][1], q[0], q[1]]);
+  }
+  private buildQubaWalkway() {
+    const N = districtById("nabawi"),
+      Q = districtById("quba");
+    if (!N || !Q || N.origin.z !== Q.origin.z) return;
+    const pts = IlmCityEngine.walkPts();
+    const c = CITY_CENTER.madinah;
+    const segs = this.roadSegments();
+    const nE = N.origin.x + halfOf(N).x,
+      qW = Q.origin.x - halfOf(Q).x,
+      side = Q.origin.x - (halfOf(Q).x - 36); // Quba's road down its west side
+    const onRoad = (x: number, z: number) => {
+      if (x > nE && x < qW) {
+        const r = Math.hypot(x - c.x, z - c.z);
+        if (r > 16 && r < 30.5) return true;
+        return segs.some((sg) => IlmCityEngine.distToSeg(x, z, sg) < 12.6);
+      }
+      return Math.abs(x - side) < 6;
+    };
+    const furnished = (x: number) => x > nE + 4 && x < qW - 4;
+    const cols = qubaWalkway(this.worldBatch, pts, onRoad, (x) => furnished(x));
+    for (const b of cols) this.colliders.out.push(b);
+    // keep the city's filler buildings off it
+    for (const sg of IlmCityEngine.walkSegs()) this.openRoads.push(sg);
+    for (const g of takeIumGlow()) this.glow(g.m, g.k, g.c, g.map);
+    // a sign at each end
+    const ends: [number, number, string][] = [
+      [pts[0][0] + 4, pts[0][1] - 3.6, "Quba Walkway · ممشى قباء  →  Masjid Quba 🚶 🚲"],
+      [pts[pts.length - 1][0] - 4, pts[pts.length - 1][1] - 3.6, "←  Al-Masjid An-Nabawi 🚶 🚲 · ممشى قباء"],
+    ];
+    for (const [x, z, text] of ends) {
+      const t = label(text, { size: 0.9, bg: "rgba(47,122,82,0.94)" });
+      t.position.set(x, 3.4, z);
+      this.scene.add(t);
+    }
+  }
   private buildRingFlyover(city: string) {
     const c = CITY_CENTER[city];
     if (!c) return;
@@ -3544,6 +3787,7 @@ export class IlmCityEngine {
       const x = c.x + Math.cos(a) * r,
         z = c.z + Math.sin(a) * r;
       if (segs.some((sg) => IlmCityEngine.distToSeg(x, z, sg) < 17)) continue;
+      if (IlmCityEngine.walkSegs().some((sg) => IlmCityEngine.distToSeg(x, z, sg) < 6)) continue;
       b.add(new THREE.BoxGeometry(2.6, Y, 7), concrete, x, Y / 2, z, Math.PI / 2 - a);
       b.add(new THREE.BoxGeometry(3.6, 1, R1 - R0 - 2), concrete, x, Y - 0.5, z, Math.PI / 2 - a);
       this.colliders.out.push({ x0: x - 2.2, x1: x + 2.2, z0: z - 2.2, z1: z + 2.2 });
@@ -3744,10 +3988,14 @@ export class IlmCityEngine {
     x1 += this.ox;
     z0 += this.oz;
     z1 += this.oz;
-    for (const b of [...this.colliders.out, ...this.reserved])
-      if (x0 < b.x1 && x1 > b.x0 && z0 < b.z1 && z1 > b.z0) return false;
-    return true;
+    return (
+      !this.outIndex.sync(this.colliders.out).hitBox(x0, x1, z0, z1) &&
+      !this.resIndex.sync(this.reserved).hitBox(x0, x1, z0, z1)
+    );
   }
+  /** grids over the solid boxes outside and the held plots, for quick "is it free?" checks */
+  private outIndex = new BoxIndex();
+  private resIndex = new BoxIndex();
 
   private buildLandmark(l: Landmark, D: District) {
     const sz = D.streets.find((s) => s.id === l.street)?.z ?? 0;
@@ -3757,8 +4005,10 @@ export class IlmCityEngine {
     else if (l.kind === "rahmah") this.buildRahmah(l, D, sz);
     else if (l.kind === "clocktower") this.buildClockTower(l.x, sz - 30, l.name);
     else if (l.kind === "masjid" && l.id === "masjid-dhulhulayfah") this.buildMiqatMosque(l, sz);
+    else if (l.kind === "masjid" && l.id === "masjid-quba") this.buildQuba(l, sz);
     else if (l.kind === "masjid") {
       this.buildMasjid(l.x, sz - 23, l);
+      if (!D.holy) this.notePark(D, l.x, sz - 23, 40, 24, 0);
       // the famous mosques of Madinah keep their own shape: minarets and white domes
       if (l.id === "masjid-quba") this.masjidCrown(l.x, sz - 23, 4, 6);
       if (l.id === "masjid-qiblatayn") this.masjidCrown(l.x, sz - 23, 2, 2);
@@ -3767,9 +4017,15 @@ export class IlmCityEngine {
       // Mosque: two minarets and green domes
       if (l.id === "abuja-national-mosque") this.masjidCrown(l.x, sz - 23, 4, 1, 0xd4a72c, 9);
       if (l.id === "kano-central-mosque") this.masjidCrown(l.x, sz - 23, 2, 3, 0x2e8b57);
-    } else if (l.kind === "school") this.buildSchool(l.x, sz - 20, l);
+    } else if (l.kind === "school") {
+      this.buildSchool(l.x, sz - 20, l);
+      this.notePark(D, l.x, sz - 20, 24, 18, 0);
+    }
     else if (l.kind === "home") this.buildHome(l.x, sz - 17);
-    else if (l.kind === "souq") this.buildSouq(l.x, sz - 19, l);
+    else if (l.kind === "souq") {
+      this.buildSouq(l.x, sz - 19, l);
+      this.notePark(D, l.x, sz - 19, 30, 22, 0);
+    }
     else if (l.kind === "market") this.buildMarket(D);
     else {
       const south = l.side === "s";
@@ -3787,7 +4043,9 @@ export class IlmCityEngine {
             ? mansion(b, o)
             : l.kind === "faculty"
               ? D.campus?.arabic
-                ? iumCollege(b, o)
+                ? D.campus.style === "taibah"
+                  ? taibahCollege(b, o)
+                  : iumCollege(b, o)
                 : faculty(b, o)
               : l.kind === "field"
                 ? (() => {
@@ -3905,6 +4163,8 @@ export class IlmCityEngine {
           z1: this.oz + cz + d / 2,
         });
       for (const c of built.colliders) this.addCollider("out", c.x0, c.x1, c.z0, c.z1);
+      if (["office", "campus", "station", "airport", "faculty"].includes(l.kind) && !D.campus)
+        this.notePark(D, l.x, cz, w, d, turn);
       for (const sp of built.spots) {
         if (sp.key === "gate" && l.kind === "campus") {
           const t = label(sp.label, { size: 1.1 });
@@ -4288,6 +4548,80 @@ export class IlmCityEngine {
   }
 
   /** Three plots in a row, free of everything, for the pitch and the sisters' corner. */
+  /** The police station's walled compound: its own plot and the one beside it, and the two
+      behind them when they're free (the houses there make way; every other plot keeps its
+      number). Area coords; front on the street. */
+  private policeBox(
+    D: District,
+    zs: number[],
+    H: { x: number; z: number },
+    cz: number,
+    north: boolean,
+    x: number,
+    slots: number[],
+    playSz: number,
+    playNorth: boolean,
+    playXs: number[],
+  ) {
+    const front = north ? cz + 10 : cz - 10;
+    const playBoxes = playXs.map((px) => {
+      const pcz = playNorth ? playSz - 21.5 : playSz + 21.5;
+      return { x0: px - 11, x1: px + 11, z0: pcz - 10, z1: pcz + 10 };
+    });
+    const clear = (x0: number, x1: number, z0: number, z1: number) =>
+      x0 > -H.x + 4 &&
+      x1 < H.x - 4 &&
+      z0 > -H.z + 4 &&
+      z1 < H.z - 4 &&
+      !zs.some((z) => z0 < z + 9 && z1 > z - 9) &&
+      !(x0 < 11 && x1 > -11) &&
+      !playBoxes.some((p) => x0 < p.x1 && x1 > p.x0 && z0 < p.z1 && z1 > p.z0) &&
+      this.boxFree(x0, x1, z0, z1);
+    const s = x >= 0 ? 1 : -1;
+    for (const depth of [41, 20])
+      for (const nx of [x + s * 24, x - s * 24]) {
+        if (!slots.includes(nx)) continue;
+        const x0 = Math.min(x, nx) - 11.5,
+          x1 = Math.max(x, nx) + 11.5;
+        const z0 = north ? front - depth : front,
+          z1 = north ? front : front + depth;
+        if (clear(x0, x1, z0, z1)) return { x0, x1, z0, z1 };
+      }
+    return { x0: x - 11, x1: x + 11, z0: cz - 10, z1: cz + 10 };
+  }
+  /** Where an area's café and its garden go: a free plot as near the main cross road as can
+      be, on the main street first, clear of the pitch and the police station. */
+  cafePlot = new Map<string, { sz: number; north: boolean; x: number }>();
+  foodPlot = new Map<string, { sz: number; north: boolean; x: number }>();
+  foodPark = new Map<string, { sz: number; north: boolean; x: number }>();
+  private chooseCafePlot(
+    D: District,
+    zs: number[],
+    H: { x: number; z: number },
+    southEdge: number,
+    play: { sz: number; north: boolean; xs: number[]; police: PolicePlot | null } | null,
+    not?: { sz: number; north: boolean; x: number },
+  ) {
+    const slots: number[] = [];
+    for (let x = -(H.x - 26); x <= H.x - 26; x += 24) if (Math.abs(x) >= 16) slots.push(x);
+    slots.sort((m, n) => Math.abs(m) - Math.abs(n) || m - n);
+    const order = [...zs].sort((a, b) => Math.abs(a) - Math.abs(b));
+    for (const sz of order)
+      for (const north of [true, false]) {
+        const cz = north ? sz - 21.5 : sz + 21.5;
+        if (!north && cz + 10 > southEdge - 3) continue;
+        if (zs.some((z2) => z2 !== sz && Math.abs(cz - z2) < 18)) continue;
+        for (const x of slots) {
+          if (play && play.sz === sz && play.north === north && play.xs.includes(x)) continue;
+          if (not && not.sz === sz && not.north === north && not.x === x) continue;
+          const q = play?.police?.box;
+          if (q && x - 12 < q.x1 && x + 12 > q.x0 && cz - 11 < q.z1 && cz + 11 > q.z0) continue;
+          if (!this.boxFree(x - 11, x + 11, cz - 10, cz + 10)) continue;
+          return { sz, north, x };
+        }
+      }
+    return null;
+  }
   private choosePlayPlots(
     D: District,
     zs: number[],
@@ -4298,7 +4632,7 @@ export class IlmCityEngine {
     north: boolean;
     xs: number[];
     field: boolean;
-    police: { sz: number; north: boolean; x: number } | null;
+    police: PolicePlot | null;
   } | null {
     const field = !D.landmarks.some((l) => l.kind === "field");
     const slots: number[] = [];
@@ -4317,7 +4651,7 @@ export class IlmCityEngine {
         if (set.length < 3 || set[2] - set[0] !== 48) continue;
         if (!set.every((x) => this.boxFree(x - 11, x + 11, cz - 10, cz + 10))) continue;
         // and one more free plot for the police station, as near the cross road as possible
-        let police: { sz: number; north: boolean; x: number } | null = null;
+        let police: PolicePlot | null = null;
         for (const [sz2, n2] of [[0, false], [0, true], ...rows] as [number, boolean][]) {
           if (!zs.includes(sz2)) continue;
           const cz2 = n2 ? sz2 - 21.5 : sz2 + 21.5;
@@ -4331,7 +4665,7 @@ export class IlmCityEngine {
                 this.boxFree(x - 11, x + 11, cz2 - 10, cz2 + 10),
             );
           if (x2 !== undefined) {
-            police = { sz: sz2, north: n2, x: x2 };
+            police = { sz: sz2, north: n2, x: x2, box: this.policeBox(D, zs, H, cz2, n2, x2, slots, sz, isNorth, set) };
             break;
           }
         }
@@ -4347,7 +4681,7 @@ export class IlmCityEngine {
       north: boolean;
       xs: number[];
       field: boolean;
-      police: { sz: number; north: boolean; x: number } | null;
+      police: PolicePlot | null;
     },
   ) {
     const cz = p.north ? p.sz - 21.5 : p.sz + 21.5;
@@ -4403,17 +4737,21 @@ export class IlmCityEngine {
       this.registerPitch(`field:${D.id}-pitch`, f.pitch);
     }
     if (p.police) {
-      const q = p.police;
-      const pz = q.north ? q.sz - 21.5 : q.sz + 21.5;
-      const ps = policeStation(b, {
-        x: q.x,
-        z: pz,
-        turn: q.north ? 0 : Math.PI,
-        width: 21,
-        depth: 19.5,
+      const q = p.police.box;
+      const ps = policeCompound(b, {
+        x: (q.x0 + q.x1) / 2,
+        z: (q.z0 + q.z1) / 2,
+        turn: p.police.north ? 0 : Math.PI,
+        w: q.x1 - q.x0 - 0.4,
+        d: q.z1 - q.z0 - 0.4,
         name: `${D.name} Police Station`,
+        saudi: saudiCity(D),
+        seed: 977 + D.id.length * 31,
       });
-      put(ps, `police:${D.id}`, "Police station", q.x - 10.5, q.x + 10.5, pz);
+      for (const q of takeIumGlow()) this.glow(q.m, q.k, q.c, q.map);
+      put(ps, `police:${D.id}`, "Police station", q.x0, q.x1, (q.z0 + q.z1) / 2);
+      // (put holds 20 m deep; hold the whole compound)
+      this.reserved.push({ x0: this.ox + q.x0, x1: this.ox + q.x1, z0: this.oz + q.z0, z1: this.oz + q.z1 });
     }
     const sc = sistersCorner(b, {
       x: cornerX,
@@ -5098,7 +5436,7 @@ export class IlmCityEngine {
         c.fillText(fx.kind === "shop" ? "SHOP TO LET" : "SPACE FOR RENT", W / 2, H * 0.42);
         c.font = "600 22px system-ui, sans-serif";
         c.fillText(
-          fx.kind === "shop" ? "Tap to view" : "₦2,000 a week · tap to rent",
+          fx.kind === "shop" ? "Tap to view" : "SAR 200 a week · tap to rent",
           W / 2,
           H * 0.8,
         );
@@ -5201,12 +5539,34 @@ export class IlmCityEngine {
           const band = north ? [st.z - 32, st.z - 10] : [st.z + 10, st.z + 32];
           if (!this.boxFree(cx - 25, cx + 25, band[0], band[1])) continue;
           const turn = north ? 0 : Math.PI;
+          // Quba: its first ground stays held, and the big market is built south of Uhud Street
+          if (D.id === "quba") {
+            this.reserved.push({
+              x0: this.ox + cx - 25,
+              x1: this.ox + cx + 25,
+              z0: this.oz + band[0],
+              z1: this.oz + band[1],
+            });
+            this.buildQubaSouq(D);
+            // (the flats look for their first ground near where the market first stood)
+            this.marketSpot.set(D.id, { x: cx, z, sz: st.z, north });
+            return;
+          }
+          // (in Quba, moved back behind the mosque; its first ground stays held)
+          const dz = this.shiftedZ(D, cx - 25, cx + 25, band[0], band[1]);
           const row = stallRow(this.curBatch, {
             x0: north ? cx - 23 : -(cx + 23),
             x1: north ? cx + 23 : -(cx - 23),
-            z,
+            z: z + dz,
             turn,
           });
+          if (dz)
+            this.reserved.push({
+              x0: this.ox + cx - 25,
+              x1: this.ox + cx + 25,
+              z0: this.oz + band[0] + dz,
+              z1: this.oz + band[1] + dz,
+            });
           for (const c of row.colliders) this.addCollider("out", c.x0, c.x1, c.z0, c.z1);
           row.units.forEach((u, k) =>
             this.addShopUnit(
@@ -5225,16 +5585,210 @@ export class IlmCityEngine {
             z1: this.oz + band[1],
           });
           const t = label(`${D.name} Market`, { size: 1.1, bg: "rgba(31,111,99,0.92)" });
-          t.position.set(cx, 5.2, z);
+          t.position.set(cx, 5.2, z + dz);
           this.dg.add(t);
           this.marketSpot.set(D.id, { x: cx, z, sz: st.z, north });
           return;
         }
   }
   marketSpot = new Map<string, { x: number; z: number; sz?: number; north?: boolean }>();
+  /** Quba Market: a souq of covered lanes south of Uhud Street, each lane opening onto the
+      street with a row of stalls down each side (stalls quba-m0 … m39). */
+  private buildQubaSouq(D: District) {
+    const b = this.curBatch;
+    const Z0 = 77,
+      Z1 = 99.4; // the lanes run from the pavement back to the area's edge
+    let k = 0;
+    for (let X = -104; X <= -40; X += 16) {
+      // a lane: one row facing east, one facing west, 6 m apart
+      const rows = [
+        stallRow(b, { x: X, z: 0, turn: Math.PI / 2, x0: -Z1, x1: -Z0 }),
+        stallRow(b, { x: X + 10, z: 0, turn: -Math.PI / 2, x0: Z0, x1: Z1 }),
+      ];
+      for (const row of rows) {
+        for (const c of row.colliders) this.addCollider("out", c.x0, c.x1, c.z0, c.z1);
+        for (const u of row.units)
+          this.addShopUnit(`${D.id}-m${k++}`, "stall", u.center, u.front, D, STREETS.uhud?.name ?? D.name);
+      }
+      // the lane's sandy floor, and a sign over its mouth
+      const lane = new THREE.Mesh(new THREE.PlaneGeometry(6, Z1 - Z0), mat(0xd9ccb0));
+      lane.rotation.x = -Math.PI / 2;
+      lane.position.set(X + 5, 0.035, (Z0 + Z1) / 2);
+      b.addObject(lane);
+      for (const px of [X + 2.3, X + 7.7]) b.box(0.3, 4.2, 0.3, MAT.plain(0x8a6a3e), px, 0, Z0 - 1.2);
+      b.box(6, 0.7, 0.3, MAT.plain(0x1f6f63), X + 5, 3.8, Z0 - 1.2);
+    }
+    this.reserved.push({ x0: this.ox - 108, x1: this.ox - 26, z0: this.oz + 72, z1: this.oz + 100 });
+    const t = label(`${D.name} Market · ${k} stalls`, { size: 1.3, bg: "rgba(31,111,99,0.92)" });
+    t.position.set(-67, 6, Z0 - 1.2);
+    this.dg.add(t);
+  }
+  /** Quba's blocks of flats, south of Uhud Street across the cross road from the market. */
+  private buildQubaFlats(D: District) {
+    // (the food truck parks by the new market)
+    this.marketSpot.set(D.id, { x: -67, z: 88, sz: 66, north: false });
+    const rnd = mulberry(4471);
+    for (const cx of [30, 61, 92]) {
+      const cz = 66 + 21.5;
+      const c = compound(this.curBatch, {
+        x: cx,
+        z: cz,
+        turn: Math.PI,
+        number: 1,
+        rnd,
+        floors: 4,
+        width: 24,
+        wall: 0xe8dcb5,
+        style: "saudi",
+      });
+      for (const bx of c.colliders) this.addCollider("out", bx.x0, bx.x1, bx.z0, bx.z1);
+      this.reserved.push({ x0: this.ox + cx - 12, x1: this.ox + cx + 12, z0: this.oz + cz - 10.5, z1: this.oz + cz + 10.5 });
+      this.zones.push({
+        id: "door:home:" + D.id,
+        label: `${D.name} Estate`,
+        x: this.ox + c.door.x,
+        z: this.oz + c.door.z,
+        r: 3,
+        scene: "out",
+      });
+      const t = label(`${D.name} Estate · flats for every player`, { size: 1.1, bg: "rgba(31,111,99,0.92)" });
+      t.position.set(c.gate.x, 5.6, c.gate.z);
+      this.dg.add(t);
+    }
+  }
 
   /** The eatery: a food truck parked on the pavement near the market. */
+  /** The big fast-food restaurant on its own plot: a dining hall to walk into, a drive-thru
+      lane round the side with a menu board and a window, and a tall sign by the road. */
+  private buildBigEatery(D: District, fp: { sz: number; north: boolean; x: number }) {
+    const cz = fp.north ? fp.sz - 21.5 : fp.sz + 21.5;
+    const s = fp.north ? 1 : -1;
+    const g = new THREE.Group();
+    g.position.set(fp.x, 0, cz);
+    g.rotation.y = fp.north ? 0 : Math.PI;
+    const fb = brandsOf(D.id)?.food;
+    const red = fb?.bg ?? 0xc8102e,
+      fg = fb?.fg ?? 0xffffff;
+    const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
+    const fname = eateryName(D.id);
+    const sign = (w: number, h: number, text: string, bg = hex(red), col = hex(fg)) =>
+      canvasPlane(
+        w,
+        h,
+        (c, W, H) => {
+          c.fillStyle = bg;
+          c.fillRect(0, 0, W, H);
+          c.fillStyle = col;
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          let fs = Math.round(H * 0.56);
+          c.font = `900 ${fs}px "Work Sans", system-ui, sans-serif`;
+          const tw = c.measureText(text.toUpperCase()).width;
+          if (tw > W * 0.88) {
+            fs = Math.floor((fs * W * 0.88) / tw);
+            c.font = `900 ${fs}px "Work Sans", system-ui, sans-serif`;
+          }
+          c.fillText(text.toUpperCase(), W / 2, H * 0.54);
+        },
+        512,
+      ).mesh;
+    // the lot: paving, and the drive-thru lane in asphalt down the right side and round the back
+    const pave = new THREE.Mesh(groundGeo(22, 20, 2), mat(0xd9cfbd));
+    pave.position.set(0, 0.03, 0);
+    g.add(pave);
+    const lane = new THREE.Mesh(groundGeo(4.6, 19, 2), mat(0x3a3a3c));
+    lane.position.set(8.4, 0.04, 0);
+    g.add(lane);
+    const back = new THREE.Mesh(groundGeo(20, 3.6, 2), mat(0x3a3a3c));
+    back.position.set(0, 0.041, -8.1);
+    g.add(back);
+    for (let z = 7; z > -6; z -= 3.2) {
+      const a = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 1.4), mat(0xf4f4ee));
+      a.rotation.x = -Math.PI / 2;
+      a.position.set(8.4, 0.06, z);
+      g.add(a);
+    }
+    // the dining hall: white with a red band and a red roof edge, glass all along the front
+    const BX = -3,
+      BZ = -1.2,
+      BW = 14,
+      BD = 9.5,
+      BH = 5.4;
+    g.add(box(BW, BH, BD, 0xf7f4ee, BX, 0, BZ));
+    g.add(box(BW + 0.3, 1.1, BD + 0.3, red, BX, BH - 1.1, BZ));
+    g.add(box(BW + 0.6, 0.25, BD + 0.6, 0xf7f4ee, BX, BH, BZ));
+    for (const gx of [-8.2, -5.4, 0.6, 3.2])
+      g.add(box(2.4, 2.6, 0.08, 0x2c4a5e, gx, 0.5, BZ + BD / 2 + 0.03));
+    g.add(box(2, 2.9, 0.1, 0x2c4a5e, BX, 0, BZ + BD / 2 + 0.05));
+    // a red canopy over the door
+    g.add(box(4.4, 0.25, 2.2, red, BX, 3.1, BZ + BD / 2 + 1.1));
+    const front = sign(10, 1, fname);
+    front.position.set(BX, BH - 0.55, BZ + BD / 2 + 0.17);
+    g.add(front);
+    const roof = sign(8, 1.6, fname);
+    roof.position.set(BX, BH + 1.25, BZ);
+    g.add(roof, box(0.15, 0.6, 0.15, 0x2e2e2a, BX - 3, BH, BZ), box(0.15, 0.6, 0.15, 0x2e2e2a, BX + 3, BH, BZ));
+    // the drive-thru window on the side, its canopy, and the menu board before it
+    g.add(box(0.08, 1.2, 1.8, 0x2c4a5e, BX + BW / 2 + 0.03, 1.1, -3.2));
+    g.add(box(1.6, 0.2, 2.6, red, BX + BW / 2 + 0.8, 2.8, -3.2));
+    const board = sign(2.2, 1.4, "MENU", "#1d1d1d", "#f2c230");
+    board.position.set(10.9, 1.6, 2);
+    board.rotation.y = -Math.PI / 2;
+    g.add(board, box(0.15, 1, 0.15, 0x2e2e2a, 10.95, 0, 2));
+    const dt = sign(3.2, 0.7, "Drive thru ➜");
+    dt.position.set(8.4, 2.6, 9.6);
+    g.add(dt, box(0.12, 2.3, 0.12, 0x2e2e2a, 7, 0, 9.6), box(0.12, 2.3, 0.12, 0x2e2e2a, 9.8, 0, 9.6));
+    // the tall sign by the road
+    g.add(box(0.5, 8, 0.5, 0x8a8a8a, -9.4, 0, 8.6));
+    const pyl = sign(3.6, 2.2, fname);
+    pyl.position.set(-9.4, 9, 8.86);
+    g.add(pyl, box(3.8, 2.4, 0.4, red, -9.4, 7.8, 8.6));
+    // tables outside under red parasols
+    for (const tx of [-8, -3, 2]) {
+      g.add(cyl(0.5, 0.5, 0.06, 0x6d4a2b, 14).translateX(tx).translateY(0.78).translateZ(7));
+      const umb = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.5, 8, 1, true), mat(red));
+      umb.position.set(tx, 2.4, 7);
+      g.add(umb, box(0.05, 2.3, 0.05, 0xeeeeee, tx, 0, 7));
+      for (const cx of [-0.85, 0.85]) g.add(box(0.45, 0.45, 0.45, 0xf7f4ee, tx + cx, 0, 7));
+    }
+    this.dg.add(g);
+    const W = (lx: number, lz: number) => ({ x: fp.x + lx * s, z: cz + lz * s });
+    const a = W(BX - BW / 2, BZ - BD / 2),
+      c = W(BX + BW / 2, BZ + BD / 2);
+    this.addCollider("out", Math.min(a.x, c.x), Math.max(a.x, c.x), Math.min(a.z, c.z), Math.max(a.z, c.z));
+    const py = W(-9.4, 8.6);
+    this.addCollider("out", py.x - 0.4, py.x + 0.4, py.z - 0.4, py.z + 0.4);
+    this.reserved.push({ x0: this.ox + fp.x - 11, x1: this.ox + fp.x + 11, z0: this.oz + cz - 10, z1: this.oz + cz + 10 });
+    const door = W(BX, BZ + BD / 2 + 1.6);
+    this.zones.push({ id: `door:restaurant:food:${D.id}`, label: `Enter ${fname}`, x: this.ox + door.x, z: this.oz + door.z, r: 2.2, scene: "out" });
+    const win = W(BX + BW / 2 + 1.6, -3.2);
+    this.zones.push({ id: "eatery:" + D.id, label: `Drive thru · ${fname}`, x: this.ox + win.x, z: this.oz + win.z, r: 2.4, scene: "out" });
+    // its car park: covered bays on the plot beside it, or as near as there is room
+    const pk = this.foodPark.get(D.id);
+    if (pk) {
+      const pz = pk.north ? pk.sz - 21.5 : pk.sz + 21.5;
+      const cols = coveredParking(this.curBatch, {
+        x: pk.x,
+        z: pz,
+        turn: pk.north ? 0 : Math.PI,
+        w: 22,
+        d: 19.6,
+        seed: 77 + D.id.length * 13,
+      });
+      for (const q of cols) this.addCollider("out", q.x0, q.x1, q.z0, q.z1);
+      this.reserved.push({ x0: this.ox + pk.x - 11, x1: this.ox + pk.x + 11, z0: this.oz + pz - 10, z1: this.oz + pz + 10 });
+      this.parksMade.push({ area: D.id, x: this.ox + pk.x, z: this.oz + pz, w: 22 });
+      const pt = label(`${fname} parking`, { size: 0.75, bg: hex(red) });
+      pt.position.set(pk.x, 4.6, pz + (pk.north ? 9.6 : -9.6));
+      this.dg.add(pt);
+    } else this.notePark(D, fp.x, cz, 22, 20, fp.north ? 0 : Math.PI, true);
+    const t = label(`${fname} · restaurant & drive thru`, { size: 0.9, bg: hex(red) });
+    t.position.set(fp.x, 9.5, cz);
+    this.dg.add(t);
+  }
   private buildEatery(D: District) {
+    const fp = this.foodPlot.get(D.id);
+    if (fp) return this.buildBigEatery(D, fp);
     const m = this.marketSpot.get(D.id);
     const sz = m?.sz ?? 0,
       north = m?.north ?? true;
@@ -5243,6 +5797,9 @@ export class IlmCityEngine {
     for (const dx of [30, -30, 38, -38, 46, -46, 54, -54, 22, -22]) {
       const x = x0 + dx;
       if (Math.abs(x) < 14 || Math.abs(x) > halfOf(D).x - 20) continue;
+      // not parked in front of Masjid Quba
+      const q = this.qubaShift;
+      if (D.id === "quba" && q && x > q.x0 - 6 && x < q.x1 + 6) continue;
       if (!this.boxFree(x - 3.6, x + 3.6, z - 1.8, z + 1.8)) continue;
       const g = new THREE.Group();
       g.position.set(x, 0, z);
@@ -5307,13 +5864,24 @@ export class IlmCityEngine {
     for (let k = 3; k < 30; k++) xs.push(k * 6, -k * 6);
     const sides = [m?.north ?? true, !(m?.north ?? true)];
     const spots: { x: number; z: number; north: boolean }[] = [];
+    // on its own plot by the cross road, at the back of its garden
+    const cp = this.cafePlot.get(D.id);
+    const forced = !!cp;
+    if (cp) {
+      const cz = cp.north ? cp.sz - 21.5 : cp.sz + 21.5,
+        s = cp.north ? 1 : -1;
+      spots.push({ x: cp.x, z: cz - s * 6.25, north: cp.north });
+    } else
     for (const north of sides)
       for (const off of [9.6, 10.6, 12])
         for (const dx of xs) spots.push({ x: x0 + dx, z: sz + (north ? -off : off), north });
     for (const { x, z, north } of spots) {
       {
-        if (Math.abs(x) < 14 || Math.abs(x) > halfOf(D).x - 12) continue;
-        if (!this.boxFree(x - W / 2 - 0.4, x + W / 2 + 0.4, z - Dp / 2 - 0.4, z + Dp / 2 + 0.4))
+        if (!forced && (Math.abs(x) < 14 || Math.abs(x) > halfOf(D).x - 12)) continue;
+        if (
+          !forced &&
+          !this.boxFree(x - W / 2 - 0.4, x + W / 2 + 0.4, z - Dp / 2 - 0.4, z + Dp / 2 + 0.4)
+        )
           continue;
         const g = new THREE.Group();
         g.position.set(x, 0, z);
@@ -5339,7 +5907,7 @@ export class IlmCityEngine {
             c.textAlign = "center";
             c.textBaseline = "middle";
             c.font = `800 ${Math.round(CH * 0.5)}px "Work Sans", system-ui, sans-serif`;
-            c.fillText(cname.toUpperCase(), CW / 2, CH * 0.53);
+            c.fillText((/coffee|caf/i.test(cname) ? cname : cname + " Coffee").toUpperCase(), CW / 2, CH * 0.53);
           },
           512,
         );
@@ -5362,7 +5930,77 @@ export class IlmCityEngine {
           r: 2.2,
           scene: "out",
         });
+        if (cp) this.buildCoffeeGarden(D, cp.x, z + (north ? 9.75 : -9.75), north, cname, cb?.bg ?? 0x1f6f63, cbg, cfg);
         return;
+      }
+    }
+  }
+  /** The café's garden, beside it with its front in line: tables under parasols where players
+      sit with what they ordered inside. */
+  private buildCoffeeGarden(
+    D: District,
+    x: number,
+    z: number,
+    north: boolean,
+    cname: string,
+    color: number,
+    cbg: string,
+    cfg: string,
+  ) {
+    const s = north ? 1 : -1;
+    {
+      {
+        const GW = 22,
+          GD = 12.5;
+        const g = coffeeGarden(this.curBatch, {
+          x,
+          z,
+          turn: north ? 0 : Math.PI,
+          w: GW,
+          d: GD,
+          color,
+          trim: 0xf4efe4,
+          back: false,
+        });
+        for (const c of g.colliders) this.addCollider("out", c.x0, c.x1, c.z0, c.z1);
+        this.reserved.push({
+          x0: this.ox + x - GW / 2,
+          x1: this.ox + x + GW / 2,
+          z0: this.oz + z - GD / 2,
+          z1: this.oz + z + GD / 2,
+        });
+        g.seats.forEach((p, i) =>
+          this.zones.push({
+            id: `seat:cafe-${D.id}-${i}`,
+            label: "Sit with your coffee",
+            x: this.ox + p.x,
+            z: this.oz + p.z,
+            r: 0.9,
+            scene: "out",
+            seat: { x: this.ox + p.sx, z: this.oz + p.sz, ry: p.ry },
+          }),
+        );
+        // the name over the way in
+        const { mesh } = canvasPlane(
+          4.4,
+          0.7,
+          (c, CW2, CH) => {
+            c.fillStyle = cbg;
+            c.fillRect(0, 0, CW2, CH);
+            c.fillStyle = cfg;
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.font = `800 ${Math.round(CH * 0.48)}px "Work Sans", system-ui, sans-serif`;
+            c.fillText((/coffee|caf/i.test(cname) ? cname : cname + " coffee").toUpperCase(), CW2 / 2, CH * 0.53);
+          },
+          512,
+        );
+        mesh.position.set(g.sign.x, 3.1, g.sign.z);
+        mesh.rotation.y = north ? 0 : Math.PI;
+        this.dg.add(mesh);
+        for (const px of [-2.2, 2.2]) {
+          this.dg.add(box(0.12, 3.4, 0.12, 0x2e2e2a, g.sign.x + px * s, 0, g.sign.z - 0.05 * s));
+        }
       }
     }
   }
@@ -5480,7 +6118,11 @@ export class IlmCityEngine {
       );
     };
     // the front wall, open at the gate on the cross road
-    const ium = c.arabic ? iumGate(c.arabic) : null;
+    const ium = !c.arabic
+      ? null
+      : c.style === "taibah"
+        ? taibahGate(c.arabic, c.gate)
+        : iumGate(c.arabic);
     const gw = ium ? ium.halfWidth : 11.3;
     wall(x0, z, -gw, z);
     wall(gw, z, x1, z);
@@ -5488,7 +6130,7 @@ export class IlmCityEngine {
     wall(x1, z, x1, zb);
     wall(x0, zb, x1, zb);
     if (ium) {
-      // the Islamic University's gate: two striped arches, a domed block on each side
+      // the university gate (the Islamic University's striped arches, or Taibah's lattice frame)
       // a little in front of the wall line, so it greets you from the main road
       const gz = z - ium.front + 6;
       ium.group.position.set(0, 0, gz);
@@ -5499,8 +6141,9 @@ export class IlmCityEngine {
       g.add(hint);
       // gardens and palms in the forecourt between the gate and the colleges
       const av = D.streets[1].z;
-      for (const q of iumForecourt(this.curBatch, gz - 4.6, av + 7))
-        this.addCollider("out", q.x0, q.x1, q.z0, q.z1);
+      // (the covered car parks either side of the drive are built last, see buildCampusParks)
+      iumForecourt(this.curBatch, gz - 4.6, av + 7, false);
+      this.campusParks = { z0: av + 7, z1: gz - 4.6 };
       this.reserved.push({
         x0: this.ox - 28,
         x1: this.ox + 28,
@@ -5509,7 +6152,8 @@ export class IlmCityEngine {
       });
       // the star plaza in the middle of the campus, with the water tower beside it
       const pz = av - 34;
-      for (const q of iumPlaza(this.curBatch, 0, pz)) this.addCollider("out", q.x0, q.x1, q.z0, q.z1);
+      const plaza = c.style === "taibah" ? taibahPlaza : iumPlaza;
+      for (const q of plaza(this.curBatch, 0, pz)) this.addCollider("out", q.x0, q.x1, q.z0, q.z1);
       this.reserved.push({
         x0: this.ox - 40,
         x1: this.ox + 40,
@@ -6603,6 +7247,14 @@ export class IlmCityEngine {
     zone("zamzam", "💧 Drink Zamzam", W(-IN + 3.5, 0));
     zone("safa:sai", "Sa'i between Safa and Marwah", W(IN - 6, -IN + 10));
     zone(`door:masjid:${l.id}`, `Enter ${l.name} for salah`, W(0, OUT + 4), 4);
+    // every other gate opens too (King Fahd, Umrah, King Abdullah, Bab As-Salam)
+    for (const [gx, gz, nx, nz] of [
+      [-OUT, 0, -1, 0],
+      [-OUT, -52, -1, 0],
+      [0, -OUT, 0, -1],
+      [OUT, 22, 1, 0],
+    ])
+      zone(`door:masjid:${l.id}`, `Enter ${l.name} for salah`, W(gx + nx * 10, gz + nz * 10), 4);
     // a great crowd making tawaf, the Kaaba on their left
     this.buildTawafCrowd(g, IN);
     // pilgrims in ihram walking round the Kaaba, the Kaaba on their left
@@ -7410,8 +8062,7 @@ export class IlmCityEngine {
     const gold = lit(GOLD, 1.1, 0.35, 0xffc850);
     const fz = -10 + Dd / 2; // the front (qibla) wall, facing the street
     const bz = -10 - Dd / 2; // the back wall
-    // the great hall in cream stone, on a low marble plinth
-    b.box(W + 2, 0.6, Dd + 2, MAT.plain(0xf8f6f0, 0.4), 0, 0, -10);
+    const marble = MAT.plain(0xf8f6f0, 0.4);
     // the hall is a great ring round two open courtyards, side by side behind the old
     // mosque, with a covered spine between them (as in the model at Dar Al-Madinah)
     // two courtyards in the middle, behind the old mosque; the King Fahd wings on both sides
@@ -7423,10 +8074,68 @@ export class IlmCityEngine {
       { x0: 6, x1: CX, z0: CZ0, z1: CZ1 },
     ];
     const RIM = 0.6 + H;
-    b.box(W, H, fz - CZ1, stone, 0, 0.6, (fz + CZ1) / 2); // the front (old mosque and qibla)
-    b.box(W, H, CZ0 - bz, stone, 0, 0.6, (bz + CZ0) / 2); // the back
-    for (const sx of [-1, 1]) b.box(W / 2 - CX, H, CZ1 - CZ0, stone, sx * (W / 2 + CX) / 2, 0.6, (CZ0 + CZ1) / 2); // the wings
-    b.box(12, H, CZ1 - CZ0, stone, 0, 0.6, (CZ0 + CZ1) / 2); // the spine
+    // the courtyards can be walked into: two gateways in the back wall (one into each
+    // courtyard), one through each side wing, and a passage between the courtyards
+    const PW = 6, // a gateway's width
+      PH = 6.6, // and height
+      PX = 33, // the back gateways, either side of the middle
+      PZ = -29; // the side gateways and the passage, along the hall
+    // each block of the hall stands on its marble plinth and is solid to walk into
+    const mass = (x0: number, x1: number, z0: number, z1: number) => {
+      b.box(x1 - x0, 0.6, z1 - z0, marble, (x0 + x1) / 2, 0, (z0 + z1) / 2);
+      b.box(x1 - x0, H, z1 - z0, stone, (x0 + x1) / 2, 0.6, (z0 + z1) / 2);
+      this.addCollider("out", C.x + x0, C.x + x1, C.z + z0, C.z + z1);
+    };
+    const lantern = new THREE.MeshBasicMaterial({ color: 0xffe6a8 });
+    const lintel = (x0: number, x1: number, z0: number, z1: number) => {
+      b.box(x1 - x0, RIM - PH, z1 - z0, stone, (x0 + x1) / 2, PH, (z0 + z1) / 2);
+      b.add(groundGeo(x1 - x0, z1 - z0, 3), marble, (x0 + x1) / 2, 0.03, (z0 + z1) / 2, 0, false);
+      // brass lanterns hanging down the middle of the passage
+      const alongX = x1 - x0 > z1 - z0,
+        len = alongX ? x1 - x0 : z1 - z0,
+        n = Math.max(1, Math.round(len / 7));
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n;
+        const lx = alongX ? x0 + t * (x1 - x0) : (x0 + x1) / 2,
+          lz = alongX ? (z0 + z1) / 2 : z0 + t * (z1 - z0);
+        b.add(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4), gold, lx, PH - 0.45, lz);
+        b.add(new THREE.CylinderGeometry(0.28, 0.2, 0.6, 8), lantern, lx, PH - 1.2, lz, 0, false);
+        b.add(new THREE.ConeGeometry(0.34, 0.3, 8), gold, lx, PH - 0.75, lz);
+      }
+    };
+    const hx = W / 2;
+    mass(-hx, hx, CZ1, fz); // the front (old mosque and qibla)
+    // the back, with its two gateways
+    mass(-hx, -PX - PW / 2, bz, CZ0);
+    mass(-PX + PW / 2, PX - PW / 2, bz, CZ0);
+    mass(PX + PW / 2, hx, bz, CZ0);
+    for (const sx of [-1, 1]) lintel(sx * PX - PW / 2, sx * PX + PW / 2, bz, CZ0);
+    // the wings, each with a gateway from the side
+    for (const sx of [-1, 1]) {
+      const x0 = sx < 0 ? -hx : CX,
+        x1 = sx < 0 ? -CX : hx;
+      mass(x0, x1, CZ0, PZ - PW / 2);
+      mass(x0, x1, PZ + PW / 2, CZ1);
+      lintel(x0, x1, PZ - PW / 2, PZ + PW / 2);
+    }
+    // the spine between the courtyards, with a passage through
+    mass(-6, 6, CZ0, PZ - PW / 2);
+    mass(-6, 6, PZ + PW / 2, CZ1);
+    lintel(-6, 6, PZ - PW / 2, PZ + PW / 2);
+    // the plinth's lip round the outside, open at the gateways
+    b.box(W + 2, 0.6, 1, marble, 0, 0, fz + 0.5);
+    for (const [a, c] of [
+      [-hx - 1, -PX - PW / 2],
+      [-PX + PW / 2, PX - PW / 2],
+      [PX + PW / 2, hx + 1],
+    ])
+      b.box(c - a, 0.6, 1, marble, (a + c) / 2, 0, bz - 0.5);
+    for (const sx of [-1, 1])
+      for (const [a, c] of [
+        [bz - 1, PZ - PW / 2],
+        [PZ + PW / 2, fz + 1],
+      ])
+        b.box(1, 0.6, c - a, marble, sx * (hx + 0.5), 0, (a + c) / 2);
     // the roof: pale tiles in a grid
     const roofTex = this.paintTex(128, 128, (c) => {
       c.fillStyle = "#efe6d3";
@@ -7481,12 +8190,41 @@ export class IlmCityEngine {
     const courtM = this.glow(new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.4 }), 0.3, 0xfff4e0, courtTex);
     const htx = this.haramTex();
     const arcadeM = this.glow(new THREE.MeshStandardMaterial({ map: htx.facade, roughness: 0.85 }), 1.0, 0xffffff, htx.facadeGlow);
-    const facePlane = (len: number, m: THREE.Material, x: number, z: number, ry: number) => {
-      const geo = new THREE.PlaneGeometry(len, H);
+    // an arcade face from a0 to a1 (along x, or along z), between heights y0 and y1
+    const face = (
+      a0: number,
+      a1: number,
+      y0: number,
+      y1: number,
+      m: THREE.Material,
+      fixed: number,
+      alongX: boolean,
+      ry: number,
+    ) => {
+      const len = a1 - a0,
+        h = y1 - y0;
+      const geo = new THREE.PlaneGeometry(len, h);
       const n = Math.max(1, Math.round(len / 5.6));
       const uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * n);
-      b.add(geo, m, x, 0.6 + H / 2, z, ry, false);
+      for (let i = 0; i < uv.count; i++)
+        uv.setXY(i, uv.getX(i) * n, (y0 - 0.6 + uv.getY(i) * h) / H);
+      const mid = (a0 + a1) / 2;
+      b.add(geo, m, alongX ? mid : fixed, (y0 + y1) / 2, alongX ? fixed : mid, ry, false);
+    };
+    // the same, with a gateway cut through it at `gap`
+    const facePlane = (
+      a0: number,
+      a1: number,
+      m: THREE.Material,
+      fixed: number,
+      alongX: boolean,
+      ry: number,
+      gap?: number,
+    ) => {
+      if (gap === undefined) return face(a0, a1, 0.6, RIM, m, fixed, alongX, ry);
+      face(a0, gap - PW / 2, 0, RIM, m, fixed, alongX, ry);
+      face(gap + PW / 2, a1, 0, RIM, m, fixed, alongX, ry);
+      face(gap - PW / 2, gap + PW / 2, PH, RIM, m, fixed, alongX, ry);
     };
     const courtUmbrellas: [number, number][] = [];
     for (const ct of courts) {
@@ -7494,12 +8232,17 @@ export class IlmCityEngine {
         cd = ct.z1 - ct.z0,
         cx = (ct.x0 + ct.x1) / 2,
         cz = (ct.z0 + ct.z1) / 2;
-      b.add(groundGeo(cw, cd, 3), courtM, cx, 0.63, cz, 0, false);
+      // the floor at ground level, so you can walk in from the gateways
+      b.add(groundGeo(cw, cd, 3), courtM, cx, 0.04, cz, 0, false);
       const E = 0.05;
-      facePlane(cw, arcadeM, cx, ct.z0 + E, 0);
-      facePlane(cw, arcadeM, cx, ct.z1 - E, Math.PI);
-      facePlane(cd, arcadeM, ct.x0 + E, cz, Math.PI / 2);
-      facePlane(cd, arcadeM, ct.x1 - E, cz, -Math.PI / 2);
+      facePlane(ct.x0, ct.x1, arcadeM, ct.z0 + E, true, 0, Math.sign(cx) * PX);
+      facePlane(ct.x0, ct.x1, arcadeM, ct.z1 - E, true, Math.PI);
+      facePlane(ct.z0, ct.z1, arcadeM, ct.x0 + E, false, Math.PI / 2, PZ);
+      facePlane(ct.z0, ct.z1, arcadeM, ct.x1 - E, false, -Math.PI / 2, PZ);
+      // a marble skirting round the walls, where the plinth was
+      for (const z of [ct.z0 + 0.15, ct.z1 - 0.15])
+        b.box(cw, 0.6, 0.3, marble, cx, 0, z);
+      for (const x of [ct.x0 + 0.15, ct.x1 - 0.15]) b.box(0.3, 0.6, cd, marble, x, 0, cz);
       // a parapet round the opening
       for (let x = ct.x0 + 1; x < ct.x1; x += 2.4)
         for (const z of [ct.z0 + 0.25, ct.z1 - 0.25]) b.box(1.2, 1.1, 0.5, stone, x, RIM, z);
@@ -7509,8 +8252,7 @@ export class IlmCityEngine {
       for (let i = 0; i < 3; i++)
         for (let k = 0; k < 4; k++) courtUmbrellas.push([ct.x0 + cw / 6 + (i * cw) / 3, ct.z0 + cd / 8 + (k * cd) / 4]);
     }
-    this.addCollider("out", C.x - W / 2, C.x + W / 2, C.z + bz, C.z + fz);
-    // two rows of arched windows all round, and stone bands
+    // two rows of arched windows all round (not over the gateways), and stone bands
     const arch = MAT3.archWin(STONE, 0x6b5a3a);
     for (const [len, along] of [
       [W, true],
@@ -7521,6 +8263,8 @@ export class IlmCityEngine {
         const t = -len / 2 + 2.1 + k * (len / n);
         for (const y of [4.2, 10.6])
           for (const sd of [1, -1]) {
+            if (y < PH && along && sd < 0 && Math.abs(Math.abs(t) - PX) < PW / 2 + 1.2) continue;
+            if (y < PH && !along && Math.abs(-10 + t - PZ) < PW / 2 + 1.2) continue;
             if (along)
               b.plane(2.2, 4.2, arch, t, y, (sd > 0 ? fz : bz) + sd * 0.04, sd > 0 ? 0 : Math.PI);
             else b.plane(2.2, 4.2, arch, sd * (W / 2 + 0.04), y, -10 + t, (sd * Math.PI) / 2);
@@ -7765,7 +8509,7 @@ export class IlmCityEngine {
       b.add(new THREE.ConeGeometry(0.35, 0.9, 10), poleM, x, y + 9.4 + PEAK + 0.4, z);
       if (solid) this.addCollider("out", C.x + x - 0.45, C.x + x + 0.45, C.z + z - 0.45, C.z + z + 0.45);
     };
-    for (const [x, z] of courtUmbrellas) umbrella(x, z, false, 0.6, 0.64);
+    for (const [x, z] of courtUmbrellas) umbrella(x, z, false, 0, 0.64);
     for (let r = 0; r < 4; r++)
       for (let k = 0; k < 11; k++) umbrella(-W / 2 + 6 + k * ((W - 12) / 10), fz + 10 + r * 14.5);
     for (const sx of [-1, 1])
@@ -7806,6 +8550,17 @@ export class IlmCityEngine {
       r: 4,
       scene: "out",
     });
+    // every gate opens: four along the front, three at the back and two on each side
+    const gates: [number, number][] = [
+      ...[-56, -18, 18, 56].map((x) => [x, -10 + Dd / 2 + 5] as [number, number]),
+      ...[-50, 0, 50].map((x) => [x, -10 - Dd / 2 - 5] as [number, number]),
+      ...[-34, 14].flatMap((z) => [
+        [-W / 2 - 5, -10 + z] as [number, number],
+        [W / 2 + 5, -10 + z] as [number, number],
+      ]),
+    ];
+    for (const [x, z] of gates)
+      this.zones.push({ id: `door:masjid:${l.id}`, label: `Enter ${l.name}`, ...P(x, z), r: 4, scene: "out" });
     this.zones.push({
       id: "nabawi:salam",
       label: "Send salam to the Prophet ﷺ",
@@ -8303,6 +9058,28 @@ export class IlmCityEngine {
       .filter((z) => z.scene === this.where && !z.off && z.id.startsWith(prefix))
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
     if (!zone) return false;
+    this.guideZone(zone);
+    return true;
+  }
+  /** Where the gold arrow is taking you (shown with a Stop button), or null. */
+  onGoing: ((label: string | null) => void) | null = null;
+  private goingLabel: string | null = null;
+  private setGoing(l: string | null) {
+    if (this.goingLabel === l) return;
+    this.goingLabel = l;
+    this.onGoing?.(l);
+  }
+  /** Stop going: no more arrow, and stop walking there. */
+  stopGoing() {
+    this.clearGuide();
+    if (this.tapZone || this.tapTarget) {
+      this.tapTarget = null;
+      this.tapZone = null;
+      this.marker.visible = false;
+    }
+  }
+  private guideZone(zone: Zone) {
+    this.clearGuide();
     const shape = new THREE.Shape();
     shape.moveTo(0, 0.9);
     shape.lineTo(0.55, 0.25);
@@ -8338,13 +9115,14 @@ export class IlmCityEngine {
     this.scene.add(arrow, pin);
     arrow.userData.pin = pin;
     this.guide = { zone, arrow };
-    return true;
+    this.setGoing(zone.label.replace(/^(Enter|Visit) /, ""));
   }
   clearGuide() {
     if (!this.guide) return;
     (this.guide.arrow.userData.pin as THREE.Object3D).removeFromParent();
     this.guide.arrow.removeFromParent();
     this.guide = null;
+    this.setGoing(null);
   }
   private stepGuide(t: number) {
     const g = this.guide;
@@ -8383,9 +9161,7 @@ export class IlmCityEngine {
   } | null = null;
   private carrying: { mesh: THREE.Object3D; how: Carry } | null = null;
   private freeAt(x: number, z: number, r: number) {
-    for (const b of this.colliders.out)
-      if (x - r < b.x1 && x + r > b.x0 && z - r < b.z1 && z + r > b.z0) return false;
-    return true;
+    return !this.outIndex.sync(this.colliders.out).hitBox(x - r, x + r, z - r, z + r);
   }
   /** A clear straight walk between two points. */
   private clearLine(x0: number, z0: number, x1: number, z1: number) {
@@ -8803,13 +9579,16 @@ export class IlmCityEngine {
       colleges: two along the back wall and one beside the library. */
   private buildIumHostels(D: District) {
     const spots = [
-      { x: 60, z: -128, w: 36, d: 14 },
+      { x: 59, z: -128, w: 30, d: 14 },
       { x: 120, z: -101, w: 24, d: 22 },
       { x: -68, z: -124, w: 32, d: 16 },
     ];
     spots.forEach((p, k) => {
       const { name, sisters } = hostelInfo(D.id, k);
-      const h = iumHostel(this.curBatch, { ...p, n: k + 1, sisters, name });
+      const h =
+        D.campus?.style === "taibah"
+          ? taibahHousing(this.curBatch, { ...p, n: k + 1, name })
+          : iumHostel(this.curBatch, { ...p, n: k + 1, sisters, name });
       for (const b of h.colliders) this.addCollider("out", b.x0, b.x1, b.z0, b.z1);
       this.reserved.push({
         x0: this.ox + p.x - p.w / 2 - 1,
@@ -8835,7 +9614,8 @@ export class IlmCityEngine {
   }
   /** A lawn with palms where a plot was taken out (the entrance of the Islamic University). */
   private ghostGarden(batch: Batch, x: number, cz: number) {
-    for (const b of iumGarden(batch, x, cz)) this.addCollider("out", b.x0, b.x1, b.z0, b.z1);
+    const cols = iumGarden(batch, x, cz);
+    for (const b of cols) this.addCollider("out", b.x0, b.x1, b.z0, b.z1);
     this.reserved.push({
       x0: this.ox + x - 11,
       x1: this.ox + x + 11,
@@ -8936,9 +9716,36 @@ export class IlmCityEngine {
           // Lekki and Ikeja: an apartment tower with as many flats as there are players (the
           // dry run keeps the area's random layout as it was); elsewhere a Lagos block of flats
           const prime = isPrimeArea(D.id);
+          // Quba: the first ground stays held (drawn nowhere, so the area's dice fall as they
+          // did), and the blocks of flats are built south of Uhud Street
+          if (D.id === "quba") {
+            compound(new Batch(true), {
+              x: cx,
+              z: cz,
+              turn: north ? 0 : Math.PI,
+              number: 1,
+              rnd,
+              floors: 3,
+              width: 24,
+              wall: 0xe8dcb5,
+              style: saudiCity(D) ? "saudi" : "storey",
+            });
+            this.reserved.push({ x0: this.ox + cx - 12, x1: this.ox + cx + 12, z0: this.oz + cz - 10.5, z1: this.oz + cz + 10.5 });
+            this.buildQubaFlats(D);
+            return;
+          }
+          // (in Quba, moved back behind the mosque; its first ground stays held)
+          const edz = this.shiftedZ(D, cx - 12, cx + 12, cz - 10.5, cz + 10.5);
+          if (edz)
+            this.reserved.push({
+              x0: this.ox + cx - 12,
+              x1: this.ox + cx + 12,
+              z0: this.oz + cz - 10.5 + edz,
+              z1: this.oz + cz + 10.5 + edz,
+            });
           const c = compound(prime ? new Batch(true) : this.curBatch, {
             x: cx,
-            z: cz,
+            z: cz + edz,
             turn: north ? 0 : Math.PI,
             number: 1,
             rnd,
@@ -9155,6 +9962,7 @@ export class IlmCityEngine {
       under the area's welcome gate and along the main street. */
   /** Arrive straight at a place (off a plane): outside, standing at its zone. */
   arriveAt(zoneId: string) {
+    this.finishStepping();
     if (!this.zones.some((q) => q.id === zoneId))
       for (const id of [...this.placeholders.keys()]) this.buildLater(id);
     const z = this.zones.find((q) => q.id === zoneId);
@@ -9427,6 +10235,8 @@ export class IlmCityEngine {
     this.tapTarget = new THREE.Vector3(z.x, 0, z.z);
     this.marker.position.set(z.x, 0.05, z.z);
     this.marker.visible = true;
+    // and the gold arrow shows the way, even if you take over walking
+    this.guideZone(z);
     return true;
   }
   /** Begin in this area: you stand on the main street, your car parked beside you. */
@@ -10029,6 +10839,302 @@ export class IlmCityEngine {
     const t = label(text.replace(/^Enter /, ""), { size: 0.85 });
     t.position.set(x, labelY, z - 0.5);
     this.dg.add(t);
+  }
+
+  /* ---------- car parks ---------- */
+  private parkWants = new Map<string, { x: number; z: number; w: number; d: number; turn: number; big: boolean }[]>();
+  /** A building that should have a car park: its centre, size and which way it faces. */
+  private notePark(D: District, x: number, z: number, w: number, d: number, turn: number, big = false) {
+    const list = this.parkWants.get(D.id) ?? [];
+    list.push({ x, z, w, d, turn, big });
+    this.parkWants.set(D.id, list);
+  }
+  /** Is this box (area coords) clear of the area's roads and pavements and inside its edge? */
+  private offRoads(D: District, x0: number, x1: number, z0: number, z1: number) {
+    const H = halfOf(D);
+    if (x0 < -H.x + 6 || x1 > H.x - 6 || z0 < -H.z + 6 || z1 > H.z - 6) return false;
+    for (const st of D.streets) if (z0 < st.z + 11 && z1 > st.z - 11) return false;
+    if (x0 < 11 && x1 > -11) return false; // the cross road
+    if (saudiCity(D) && !D.holy && !D.campus)
+      for (const bx of [-(H.x - 36), H.x - 36]) if (x0 < bx + 11 && x1 > bx - 11) return false;
+    return true;
+  }
+  /** every car park made (where, how wide): for checking and for the map */
+  parksMade: { area: string; x: number; z: number; w: number }[] = [];
+  parkAsked: Record<string, number> = {};
+  private buildParks(D: District, batch: Batch) {
+    const wants = this.parkWants.get(D.id) ?? [];
+    this.parkWants.delete(D.id);
+    this.parkAsked[D.id] = wants.length;
+    let seed = 0;
+    for (const ch of D.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    let made = 0;
+    for (const f of wants) {
+      if (made >= 12) break;
+      const sizes: [number, number][] = f.big ? [[32, 18], [24, 18], [16, 12]] : [[16, 12], [11, 12]];
+      const cos = Math.cos(f.turn),
+        sin = Math.sin(f.turn);
+      let done = false;
+      for (const [LW, LD] of sizes) {
+        if (done) break;
+        // beside it (front edges in line), then behind it, then any free ground near it
+        const spots: [number, number][] = [];
+        for (const gap of [1.5, 5, 9])
+          for (const side of [1, -1]) spots.push([side * (f.w / 2 + gap + LW / 2), f.d / 2 - LD / 2]);
+        spots.push([0, -f.d / 2 - 1 - LD / 2], [0, -f.d / 2 - 5 - LD / 2]);
+        const near: [number, number, number][] = [];
+        for (let gx = -50; gx <= 50; gx += 4)
+          for (let gz = -50; gz <= 50; gz += 4) {
+            // not on the building itself
+            if (Math.abs(gx) < (f.w + LW) / 2 && Math.abs(gz) < (f.d + LD) / 2) continue;
+            near.push([gx, gz, Math.hypot(gx, gz)]);
+          }
+        near.sort((a, b) => a[2] - b[2]);
+        for (const [gx, gz] of near) spots.push([gx, gz]);
+        for (const [lx, lz] of spots) {
+          const x = f.x + lx * cos + lz * sin,
+            z = f.z - lx * sin + lz * cos;
+          const turned = Math.abs(sin) > 0.5;
+          const hw = (turned ? LD : LW) / 2 + 0.3,
+            hd = (turned ? LW : LD) / 2 + 0.3;
+          if (!this.offRoads(D, x - hw + 0.3, x + hw - 0.3, z - hd + 0.3, z + hd - 0.3)) continue;
+          // (Quba's ground held for the market it moved is empty: only real things count there)
+          const blocked = f.big
+            ? this.outIndex
+                .sync(this.colliders.out)
+                .hitBox(x - hw + this.ox, x + hw + this.ox, z - hd + this.oz, z + hd + this.oz)
+            : !this.boxFree(x - hw, x + hw, z - hd, z + hd);
+          if (blocked) continue;
+          const cols = parkingLot(batch, { x, z, turn: f.turn, w: LW, d: LD, seed: seed + made * 7919 });
+          for (const c of cols) this.addCollider("out", c.x0, c.x1, c.z0, c.z1);
+          this.reserved.push({
+            x0: this.ox + x - hw,
+            x1: this.ox + x + hw,
+            z0: this.oz + z - hd,
+            z1: this.oz + z + hd,
+          });
+          made++;
+          this.parksMade.push({ area: D.id, x: x + this.ox, z: z + this.oz, w: LW });
+          done = true;
+          break;
+        }
+      }
+    }
+  }
+  private qubaYard: { cx: number; aw: number; plaza: Box } | null = null;
+  /** Things shown only by day or only by night (Masjid Quba's umbrellas), by area. */
+  private dayNight = new Map<string, { day: THREE.Object3D; night: THREE.Object3D }>();
+  private setDayNight() {
+    const day = this.dkNow < 0.4;
+    for (const v of this.dayNight.values()) {
+      v.day.visible = day;
+      v.night.visible = !day;
+    }
+  }
+  /** Masjid Quba's big walled compound behind Awali Street, with its covered car park (built
+      last, so nothing else moves). */
+  /** Gardens to sit and rest in, at the area's east and west edges: one for brothers, one
+      for sisters (walled), one for families. Built last, so no plot moves. */
+  private buildRestGardens(D: District, batch: Batch) {
+    if (!brandsOf(D.id)) return;
+    const H = halfOf(D);
+    const GW = 26, // along the edge
+      GD = 18; // into the area
+    const zs: number[] = [];
+    for (let z = -H.z + GW / 2 + 2; z <= H.z - GW / 2 - 2; z += 4) {
+      if (Math.abs(z) < GW / 2 + 12) continue; // the road out of the area
+      if (D.streets.some((st) => Math.abs(z - st.z) < GW / 2 + 8)) continue;
+      zs.push(z);
+    }
+    zs.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+    // keep off the roads between the areas
+    const near = (x: number, z: number) =>
+      Math.abs(x - D.origin.x) < H.x + 120 && Math.abs(z - D.origin.z) < H.z + 120;
+    const roads = [...this.roadSegments(), ...this.openRoads, ...IlmCityEngine.walkSegs()].filter(
+      ([ax, az, bx, bz]) => near(ax, az) || near(bx, bz) || near((ax + bx) / 2, (az + bz) / 2),
+    );
+    const offRoad = (x0: number, x1: number, z0: number, z1: number) => {
+      for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / 6)
+        for (let z = z0; z <= z1 + 0.01; z += (z1 - z0) / 8)
+          for (const sg of roads)
+            if (IlmCityEngine.distToSeg(this.ox + x, this.oz + z, sg) < 14) return false;
+      return true;
+    };
+    const plan: ["b" | "s" | "f", number[]][] = [
+      ["b", [-1, 1]],
+      ["s", [1, -1]],
+      ["f", [-1, 1]],
+    ];
+    const names = { b: "Brothers' garden · للرجال", s: "Sisters' garden · للنساء", f: "Family garden · للعائلات" };
+    for (const [kind, sides] of plan) {
+      let done = false;
+      for (const side of sides) {
+        if (done) break;
+        // just outside the road round the area's edge
+        for (const inset of [1, 4, 8]) {
+          if (done) break;
+          const x = side * (H.x + GD / 2 + inset);
+          for (const z of zs) {
+            const x0 = x - GD / 2,
+              x1 = x + GD / 2,
+              z0 = z - GW / 2,
+              z1 = z + GW / 2;
+            if (!this.boxFree(x0 - 1, x1 + 1, z0 - 1, z1 + 1)) continue;
+            if (!offRoad(x0, x1, z0, z1)) continue;
+            const g = restGarden(batch, { x, z, turn: side < 0 ? Math.PI / 2 : -Math.PI / 2, w: GW, d: GD, kind });
+            for (const c of g.colliders) this.addCollider("out", c.x0, c.x1, c.z0, c.z1);
+            this.reserved.push({ x0: this.ox + x0, x1: this.ox + x1, z0: this.oz + z0, z1: this.oz + z1 });
+            g.seats.forEach((p, i) =>
+              this.zones.push({
+                id: `rest:${kind}:${D.id}:${i}`,
+                label: kind === "b" ? "Sit and rest (brothers)" : kind === "s" ? "Sit and rest (sisters)" : "Sit and rest",
+                x: this.ox + p.x,
+                z: this.oz + p.z,
+                r: 0.9,
+                scene: "out",
+                seat: { x: this.ox + p.sx, z: this.oz + p.sz, ry: p.ry },
+              }),
+            );
+            const t = label(names[kind], {
+              size: 0.9,
+              bg: "#" + g.tint.toString(16).padStart(6, "0"),
+            });
+            t.position.set(g.gate.x, 4.2, g.gate.z);
+            this.dg.add(t);
+            done = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+  private buildQubaCompound(D: District, batch: Batch, S: THREE.Object3D) {
+    const q = this.qubaYard;
+    this.qubaYard = null;
+    if (!q || D.id !== "quba") return;
+    const free = (x0: number, x1: number, z0: number, z1: number) =>
+      !this.outIndex.sync(this.colliders.out).hitBox(x0 + this.ox, x1 + this.ox, z0 + this.oz, z1 + this.oz);
+    const uOpen = new Batch(),
+      uShut = new Batch();
+    const cols = qubaCompound(batch, {
+      x0: -130,
+      x1: 130,
+      z0: -178,
+      z1: q.aw - 6.8,
+      gates: [
+        [q.cx - 10, q.cx + 10],
+        [-6, 6],
+        [64, 76],
+        [-112, -104],
+      ],
+      skip: [q.plaza],
+      park: { x0: 22, x1: 120, z0: -170, z1: -104, gate: 70 },
+      free,
+      seed: 7331,
+      umbrellas: { open: uOpen, shut: uShut },
+    });
+    // the umbrellas open in the morning and fold away at night
+    const gOpen = new THREE.Group(),
+      gShut = new THREE.Group();
+    for (const m of uOpen.build()) gOpen.add(m);
+    for (const m of uShut.build()) gShut.add(m);
+    S.add(gOpen, gShut);
+    this.dayNight.set(D.id, { day: gOpen, night: gShut });
+    this.setDayNight();
+    for (const c of cols) this.addCollider("out", c.x0, c.x1, c.z0, c.z1);
+    this.reserved.push({ x0: this.ox - 130, x1: this.ox + 130, z0: this.oz - 178, z1: this.oz + q.aw - 6.5 });
+    this.parksMade.push({ area: D.id, x: this.ox + 71, z: this.oz - 137, w: 98 });
+    for (const g of takeIumGlow()) this.glow(g.m, g.k, g.c, g.map);
+  }
+  private campusParks: { z0: number; z1: number } | null = null;
+  /** Inside the university gate: a big covered car park either side of the drive, with
+      palms and lamps along it (built last, so nothing else moves). */
+  private buildCampusParks(D: District, batch: Batch) {
+    const c = this.campusParks;
+    this.campusParks = null;
+    if (!c) return;
+    // (a lamp or a bin may stand in it; only buildings and walls push it back)
+    const hit = (x0: number, x1: number, z0: number, z1: number) =>
+      this.colliders.out.some(
+        (c) =>
+          (c.x1 - c.x0 > 1.5 || c.z1 - c.z0 > 1.5) &&
+          c.x0 < x1 + this.ox &&
+          c.x1 > x0 + this.ox &&
+          c.z0 < z1 + this.oz &&
+          c.z1 > z0 + this.oz,
+      );
+    for (const s of [-1, 1]) {
+      const xin = 10.8;
+      let xout = 40;
+      while (xout > 26 && hit(Math.min(s * xin, s * xout), Math.max(s * xin, s * xout), c.z0, c.z1)) xout -= 0.5;
+      const xc = (s * (xin + xout)) / 2,
+        zc = (c.z0 + c.z1) / 2;
+      const cols = coveredParking(batch, {
+        x: xc,
+        z: zc,
+        turn: (-s * Math.PI) / 2,
+        w: c.z1 - c.z0,
+        d: xout - xin,
+        seed: 31 + (s > 0 ? 7 : 0) + D.id.length * 101,
+      });
+      for (const q of cols) this.addCollider("out", q.x0, q.x1, q.z0, q.z1);
+      this.reserved.push({
+        x0: this.ox + Math.min(s * xin, s * xout),
+        x1: this.ox + Math.max(s * xin, s * xout),
+        z0: this.oz + c.z0,
+        z1: this.oz + c.z1,
+      });
+      this.parksMade.push({ area: D.id, x: this.ox + xc, z: this.oz + zc, w: xout - xin });
+    }
+  }
+  private lateBoxes: { x0: number; x1: number; z0: number; z1: number }[] = [];
+  /** Masjid Quba's ground behind Awali Street: whatever would be built there (the market,
+      the flats) is moved back by dz instead, its own ground still held. */
+  private qubaShift: { x0: number; x1: number; z0: number; z1: number; dz: number } | null = null;
+  private shiftedZ(D: District, x0: number, x1: number, z0: number, z1: number) {
+    const q = this.qubaShift;
+    if (D.id !== "quba" || !q) return 0;
+    return x0 < q.x1 && x1 > q.x0 && z0 < q.z1 && z1 > q.z0 ? q.dz : 0;
+  }
+  /** Masjid Quba as it stands today (see qubaMosque), its white plaza reaching the road. */
+  private buildQuba(l: Landmark, sz: number) {
+    // across Awali Street, a long white forecourt with gardens running back to it from Quba
+    // Road. The ground it used to stand on is held, so every plot keeps its number; the
+    // market and the flats behind Awali Street are moved back behind it (see quba below).
+    const cx = l.x - 2,
+      cz = sz - 91;
+    this.reserved.push({
+      x0: this.ox + l.x - 32.9,
+      x1: this.ox + l.x + 32.9,
+      z0: this.oz + sz - 56.9,
+      z1: this.oz + sz - 23.1,
+    });
+    const aw = sz - 66; // Awali Street
+    const q = qubaMosque(this.curBatch, cx, cz, {
+      x0: cx - 36,
+      x1: cx + 30,
+      z1: aw - 6.2,
+      gardens: false,
+    });
+    const fore = qubaForecourt(this.curBatch, cx - 36, cx + 30, sz - 11, aw + 5.6);
+    // a wide zebra over Awali Street between the forecourt and the mosque
+    for (let x = cx - 9; x <= cx + 9; x += 1.2) {
+      const zb = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 11.4), mat(0xf6f6f2));
+      zb.rotation.x = -Math.PI / 2;
+      zb.position.set(x, 0.07, aw);
+      this.curBatch.addObject(zb);
+    }
+    // the mosque itself goes solid once the area is laid out: until then the market and the
+    // flats are placed as if it were not there, and moved out of its way
+    for (const c of [...q.colliders, ...q.late, ...fore])
+      this.lateBoxes.push({ x0: c.x0 + this.ox, x1: c.x1 + this.ox, z0: c.z0 + this.oz, z1: c.z1 + this.oz });
+    this.qubaShift = { x0: cx - 33, x1: cx + 33, z0: cz - 15, z1: cz + 12, dz: -40 };
+    this.qubaYard = { cx, aw, plaza: { x0: cx - 36, x1: cx + 30, z0: cz - 16, z1: aw - 6.2 } };
+    this.door(q.door.x, q.door.z, `door:masjid:${l.id}`, `Enter ${l.name}`, 17);
+    // its other doors, front, back and both ends
+    for (const d of q.doors)
+      this.zones.push({ id: `door:masjid:${l.id}`, label: `Enter ${l.name}`, x: d.x + this.ox, z: d.z + this.oz, r: 2.6, scene: "out" });
+    for (const g of takeIumGlow()) this.glow(g.m, g.k, g.c, g.map);
   }
 
   private buildMasjid(cx: number, cz: number, l: Landmark) {
@@ -14027,8 +15133,7 @@ export class IlmCityEngine {
   private fillCells = new Set<string>();
   /** Free ground outside, wherever you are. */
   private freeOut(x: number, z: number, r: number) {
-    for (const b of this.colliders.out)
-      if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) return false;
+    if (this.outIndex.sync(this.colliders.out).hitPoint(x, z, r)) return false;
     // your parked car (and the car you are driving) is in the way too
     if (this.car.visible && Math.hypot(x - this.car.position.x, z - this.car.position.z) < 2.6 + r)
       return false;
@@ -14047,6 +15152,7 @@ export class IlmCityEngine {
           if (Math.abs(x - bx) < C / 2 - 1 + r && Math.abs(z - bz) < C / 2 - 1 + r) return false;
         }
     }
+    if (this.where === "out") return !this.outIndex.sync(this.colliders.out).hitPoint(x, z, r);
     for (const b of this.colliders[this.where])
       if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) return false;
     return true;
@@ -14164,13 +15270,51 @@ export class IlmCityEngine {
     fog.near = 50;
     fog.far = this.viewDist - 10;
   }
+  /** The sharpest the picture is drawn: phones have very dense screens (3 pixels to a
+      point), and drawing every one of them is most of the work; 1.5 looks the same there. */
+  static maxDpr() {
+    const phone =
+      typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    return phone ? 1.5 : 2;
+  }
+  private frameNo = 0;
+  /** Room lights (every interior has one) are far from the city but every lamp that is on
+      costs every pixel on screen, so a light is only on when the camera is near it. */
+  private pointLights: THREE.PointLight[] = [];
+  private lightScan = 0;
+  private lightWhere = "";
+  private cullLights() {
+    // going in or out: decide at once, so a room is never dark for a moment
+    if (this.where !== this.lightWhere) {
+      this.lightWhere = this.where;
+      this.lightScan = 0;
+    }
+    if (this.lightScan-- <= 0) {
+      this.lightScan = 90;
+      const all: THREE.PointLight[] = [];
+      this.scene.traverse((o) => {
+        if ((o as THREE.PointLight).isPointLight) all.push(o as THREE.PointLight);
+      });
+      this.pointLights = all;
+    } else if (this.lightScan % 6) return;
+    const c = this.camera.position,
+      w = new THREE.Vector3();
+    for (const l of this.pointLights) {
+      l.getWorldPosition(w);
+      const reach = (l.distance || 200) + 40;
+      const on = l.intensity > 0 && (w.x - c.x) ** 2 + (w.z - c.z) ** 2 < reach * reach;
+      if (l.visible !== on) l.visible = on;
+    }
+  }
+  /** seconds you have stood still (the background building waits for that) */
+  private stillFor = 0;
   /** Smooth: fewer pixels, no shadows, a shorter view. Beautiful: everything. */
   setQuality(q: "low" | "high", auto = false) {
     this.low = q === "low";
     this.fps.auto = auto;
     const dpr = window.devicePixelRatio || 1;
     // smooth keeps the look: full sharpness on normal screens, lighter shadows, a little less view
-    this.renderer.setPixelRatio(this.low ? Math.min(1.25, dpr) : Math.min(2, dpr));
+    this.renderer.setPixelRatio(this.low ? Math.min(1.25, dpr) : Math.min(IlmCityEngine.maxDpr(), dpr));
     const size = this.low ? 512 : 1024;
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
@@ -14178,6 +15322,7 @@ export class IlmCityEngine {
       this.sun.shadow.map = null;
     }
     this.viewDist = this.low ? 220 : 300;
+    setPeopleFar(this.low ? 55 : 80);
     this.camera.far = this.low ? 400 : 600;
     this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
@@ -14197,22 +15342,34 @@ export class IlmCityEngine {
       f.t += dt;
       f.frames++;
       if (f.t > 8) {
-        f.checked = true;
-        if (f.frames / f.t < 20) {
+        // under 28 frames a second feels sluggish: switch to smooth. Checked again every
+        // 8 seconds, since a phone or tablet that gets hot slows down later on.
+        if (f.frames / f.t < 28) {
+          f.checked = true;
           this.setQuality("low", true);
           this.onSlowPhone?.();
         }
+        f.t = 0;
+        f.frames = 0;
       }
     }
     this.raf = requestAnimationFrame(this.loop);
     this.update(dt, now / 1000);
     // while the graphics card is resetting there is nothing to draw on
     if (this.renderer.getContext().isContextLost()) return;
+    if (this.frameNo++ % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
     try {
       this.renderer.render(this.scene, this.camera);
     } catch (err) {
       console.warn("IlmCity: a frame could not be drawn", err);
     }
+    // the next area, built a few milliseconds a frame so the game never freezes; never
+    // while you are walking or driving, so moving always feels instant
+    const busy =
+      this.moveVec().lengthSq() > 0 || !!this.tapTarget || !!this.pathWalk || this.driving;
+    if (busy) this.stillFor = 0;
+    else this.stillFor += dt;
+    if (this.stepping && !this.cine && this.stillFor > 0.4) this.runSteps(this.low ? 3 : 5);
   };
 
   private moveVec() {
@@ -14484,6 +15641,16 @@ export class IlmCityEngine {
     if (!z) return false;
     this.tapTarget = null;
     this.marker.visible = false;
+    if (z.seat) {
+      // a garden chair or bench: sit on it, and get up where you were
+      const back = { x: this.player.position.x, z: this.player.position.z, rot: this.player.rotation.y };
+      this.homeActEnd();
+      this.player.position.set(z.seat.x, 0, z.seat.z);
+      this.player.rotation.set(0, z.seat.ry, 0);
+      poseHuman(this.player, "sit");
+      this.acting = { ...back, scene: this.where };
+      return true;
+    }
     this.player.position.set(z.x, 0, z.z - 0.8);
     this.player.rotation.y = Math.PI;
     poseHuman(this.player, "sit");
@@ -14604,14 +15771,14 @@ export class IlmCityEngine {
       if (!w.hisbah || !w.g.parent) continue;
       const x = w.g.position.x + w.g.parent.position.x,
         z = w.g.position.z + w.g.parent.position.z;
-      if (Math.hypot(x - p.x, z - p.z) < radius) return w.name ?? "Hisbah";
+      if (Math.hypot(x - p.x, z - p.z) < radius) return w.name ?? "Community Guard";
     }
     for (const v of this.traffic.vehicles)
       if (
         v.kind === "hisbah" &&
         Math.hypot(v.mesh.position.x - p.x, v.mesh.position.z - p.z) < radius
       )
-        return "The Hisbah patrol";
+        return "The Community Guard patrol";
     return null;
   }
   /** The Hisbah officer walking right next to you (index for talkTo), or null. */
@@ -14723,7 +15890,7 @@ export class IlmCityEngine {
     for (const m of b.build()) this.scene.add(m);
     for (const v of this.traffic.vehicles)
       if (v.kind === "hisbah") {
-        const t = label("HISBAH", { size: 0.8, bg: "rgba(29,122,58,0.92)" });
+        const t = label("COMMUNITY GUARD", { size: 0.8, bg: "rgba(29,122,58,0.92)" });
         t.position.y = 3.6;
         v.mesh.add(t);
       }
@@ -14863,16 +16030,18 @@ export class IlmCityEngine {
       }
 
     this.updateUhudSky();
+    this.cullLights();
     // neighbours (passers-by far from the camera are hidden and stand still)
     const camP = this.camera.position;
-    const crowdCap = Math.max(20, 120 - this.remotes.size * 4);
+    const crowdCap = Math.max(20, (this.low ? 70 : 120) - this.remotes.size * 4);
+    const seeTo = this.low ? 70 : 100;
     for (const w of this.walkers) {
       if (w.crowd !== undefined) {
         const par = w.g.parent;
         if (!par?.visible) continue;
         const dx = Math.abs(w.g.position.x + par.position.x - camP.x),
           dz = Math.abs(w.g.position.z + par.position.z - camP.z);
-        w.g.visible = w.crowd < crowdCap && dx < 120 && dz < 120 && this.where === "out";
+        w.g.visible = w.crowd < crowdCap && dx < seeTo && dz < seeTo && this.where === "out";
         if (!w.g.visible) continue;
         // full detail close to you, a simple figure further away
         const close = dx < 40 && dz < 40;
@@ -15492,6 +16661,7 @@ export class IlmCityEngine {
     this.lampMat.emissiveIntensity = dk * 2.6;
     this.poolMat.opacity = dk * 0.75;
     this.dkNow = dk;
+    this.setDayNight();
     for (const n of this.nightGlow) n.m.emissiveIntensity = dk * n.k;
     this.haramLight.intensity = this.holy.kaaba ? Math.min(1, dk * 1.5) * 2.6 : 0;
   }
