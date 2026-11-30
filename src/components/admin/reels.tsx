@@ -36,7 +36,7 @@ async function verseSource(id: string, surah: number, ayah: number): Promise<Src
 /** Light and dark looks for the reel. */
 const LIGHT = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17", shadow: "#1c1a17", soft: "#d8d1c2", chip: "#e9e3d6", faded: "#a59f92", ok: "#c9f2dc", pairs: ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"] };
 const DARK: typeof LIGHT = { bg: "#14130f", ink: "#f4eee2", cream: "#24221c", gold: "#e6b84a", green: "#3f9a6c", muted: "#a59f92", line: "#f4eee2", shadow: "#000000", soft: "#3a372f", chip: "#2e2b25", faded: "#6f6a5e", ok: "#2e5a43", pairs: ["#2e5a43", "#26476a", "#6a4128", "#553063"] };
-const GREEN: typeof LIGHT = { bg: "#0f3b2c", ink: "#f6efdc", cream: "#174a38", gold: "#e6b84a", green: "#e6b84a", muted: "#b9c9bd", line: "#e6b84a", shadow: "#06241a", soft: "#2c5c49", chip: "#1d5240", faded: "#7f9a8b", ok: "#2f6e52", pairs: ["#2f6e52", "#2b5f73", "#7a5a22", "#5e3f66"] };
+const GREEN: typeof LIGHT = { bg: "#0f3b2c", ink: "#f6efdc", cream: "#174a38", gold: "#e6b84a", green: "#2f9e6a", muted: "#b9c9bd", line: "#e6b84a", shadow: "#06241a", soft: "#2c5c49", chip: "#1d5240", faded: "#7f9a8b", ok: "#2f6e52", pairs: ["#2f6e52", "#2b5f73", "#7a5a22", "#5e3f66"] };
 const LOOKS = { light: LIGHT, dark: DARK, green: GREEN };
 let C = LIGHT;
 const RTL = new Set(["ar", "ur"]);
