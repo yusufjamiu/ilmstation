@@ -90,6 +90,14 @@ export default {
     // play.ilmstation.com opens IlmWorld straight away.
     const url = new URL(request.url);
     if (url.pathname === "/api/turn") return turnServers();
+    if (url.pathname === "/api/waitlist")
+      return import("./lib/waitlist-server").then((m) => m.handleWaitlist(request));
+    if (url.pathname === "/api/waitlist-list")
+      return import("./lib/waitlist-server").then((m) => m.handleWaitlistList(request));
+    if (process.env.WAITLIST_MODE === "1") {
+      const gated = await import("./lib/waitlist-server").then((m) => m.waitlistGate(request, url));
+      if (gated) return gated;
+    }
     // IlmWorld money: every change to a player's naira goes through the server
     // Paystack: buying IlmWorld naira
     if (url.pathname.startsWith("/api/pay/"))
@@ -109,6 +117,8 @@ export default {
       return import("./lib/stt-server").then((m) => m.handleStt(request));
     if (url.pathname === "/api/ilmbot")
       return import("./lib/bot-server").then((m) => m.handleBot(request));
+    if (url.pathname === "/api/visit")
+      return import("./lib/visit-server").then((m) => m.handleVisit(request));
     // Qira'ah lessons: Arabic read aloud with every harakah (OpenAI voice)
     if (url.pathname === "/api/tts")
       return import("./lib/tts-server").then((m) => m.handleTts(request));
@@ -137,6 +147,14 @@ export default {
     if (url.pathname === "/api/study-exam")
       return import("./lib/study-server").then((m) => m.handleStudyExam(request));
     // Ramadan prize quiz: marked on the server
+    if (url.pathname === "/api/audio")
+      return import("./lib/audio-server").then((m) => m.handleAudio(request));
+    if (url.pathname === "/api/recite-align")
+      return import("./lib/recite-server").then((m) => m.handleReciteAlign(request));
+    if (url.pathname === "/api/recite")
+      return import("./lib/recite-server").then((m) => m.handleRecite(request));
+    if (url.pathname === "/api/quran-daily")
+      return import("./lib/quran-daily-server").then((m) => m.handleQuranDaily(request));
     if (url.pathname === "/api/ramadan-quiz")
       return import("./lib/ramadan-server").then((m) => m.handleRamadanQuiz(request));
     if (url.pathname === "/api/ramadan-payout")

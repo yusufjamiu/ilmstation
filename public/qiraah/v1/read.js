@@ -233,6 +233,77 @@ function heardRight(text, accept){
   return accept.some(a=>{ const n=normAr(a); if(!n) return false; if(t===n) return true;
     return n.length>1 && (t.split(/\s+/).includes(n) || t.startsWith(n) || (n.length>2 && lev(t,n)<=1)); });
 }
+/* ===== LISTEN & REPEAT (the Hadith class way; default) ============================================
+   No mic needed, so it works in a noisy place too. The teacher reads each item (adults 3 times, kids 4), with a pause
+   after each one to repeat. Then the items of the group so far are joined and read together 3 times.
+   "🎤 Check me" switches to the mic check; the choice is remembered. */
+let quiet = true; try{ quiet = localStorage.getItem("q_quiet")!=="0"; }catch(e){}
+function setQuiet(v){ quiet=!!v; try{ localStorage.setItem("q_quiet", quiet?"1":"0"); }catch(e){} }
+let QCFG = { plays:3, join:3, gap:1200 };                     // adults; kids get 4 plays and a longer pause
+function qKids(){ let k=false; try{ k = (typeof KIDS!=="undefined" && KIDS) || (typeof STEPS!=="undefined" && STEPS.includes("reward")); }catch(e){} QCFG = k ? { plays:4, join:3, gap:1500 } : { plays:3, join:3, gap:1200 }; }
+let qSlow = false, qSaid = new Set();
+(function(){ const s=document.createElement("style"); s.textContent=`
+.qmode{display:flex;justify-content:center;gap:6px;margin:4px auto 10px;flex-wrap:wrap}
+.qmode button{border:2px solid #111;border-radius:999px;padding:7px 14px;font:700 14px system-ui,sans-serif;background:#fff;color:#111;cursor:pointer}
+.qmode button.on{background:#111;color:#fff}
+.qecho{text-align:center;margin:10px 0}
+.qlab{font:800 16px system-ui,sans-serif;min-height:24px}
+.qdots{display:flex;justify-content:center;gap:10px;margin:8px 0}
+.qdots i{width:16px;height:16px;border-radius:50%;border:2px solid #111;background:#fff;transition:background .2s}
+.qdots i.on{background:#3ddc97}
+.qjoin{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;direction:rtl;margin-top:6px;min-height:0}
+.qjoin span{font-size:26px;padding:2px 10px;border-radius:10px;border:2px dashed #bbb;opacity:.5;transition:.2s}
+.qjoin span.on{opacity:1;border-color:#111;background:#fff3c4}
+.qtools{display:flex;justify-content:center;gap:8px;margin:6px 0}
+.qtools button{border:1px solid #ccc;border-radius:999px;padding:7px 14px;font:700 14px system-ui,sans-serif;background:#fff;color:#111;cursor:pointer}`; document.head.append(s); })();
+const qWait = ms => new Promise(r=>setTimeout(r,ms));
+/** The two buttons: listen & repeat (default) or the mic check. `onChange` redraws the step. */
+function quietSwitch(onChange){
+  return { html:`<div class="qmode"><button data-q="1" class="${quiet?"on":""}">🎧 ${TX("Listen & repeat")}</button><button data-q="0" class="${quiet?"":"on"}">🎤 ${TX("Check me")}</button></div>`,
+    bind(root){ root.querySelectorAll(".qmode [data-q]").forEach(b=>b.onclick=()=>{ const v=b.dataset.q==="1"; if(v===quiet) return; stopEcho(); setQuiet(v); onChange(); }); } };
+}
+function echoBox(){ qKids(); return `<div class="qecho"><div class="qlab" id="qlab">${TX("Listen to me.")}</div><div class="qdots" id="qdots">${"<i></i>".repeat(QCFG.plays)}</div><div class="qjoin" id="qjoin"></div>
+  <div class="qtools"><button id="qslow">${qSlow?"▶ "+TX("Normal"):"🐢 "+TX("Slower")}</button></div></div>`; }
+let echoRun = 0;
+function qRate(){ try{ voiceEl.defaultPlaybackRate = voiceEl.playbackRate = qSlow ? .8 : 1; }catch(e){} }
+function stopEcho(){ echoRun++; try{ stopVoice(); voiceEl.defaultPlaybackRate = voiceEl.playbackRate = 1; }catch(e){} }
+/** Speaks an instruction only the first time in this lesson (like the Hadith class). */
+async function qSay(t){ if(qSaid.has(t)) return; qSaid.add(t); try{ voiceEl.defaultPlaybackRate = voiceEl.playbackRate = 1; }catch(e){} await speakEn(t); }
+/** Reads `say` QCFG.plays times (a pause after each to repeat); then, if `join` has 2+ items, reads them together 3 times.
+    Resolves true when finished, false if the learner left, pressed Again or changed mode. */
+async function echo(root, say, join=[]){
+  const run = ++echoRun, alive = () => run===echoRun && root.isConnected;
+  const lab = root.querySelector("#qlab"), dots = root.querySelector("#qdots"), jb = root.querySelector("#qjoin"), sl = root.querySelector("#qslow");
+  if (sl) sl.onclick = () => { qSlow=!qSlow; sl.textContent = qSlow ? "▶ "+TX("Normal") : "🐢 "+TX("Slower"); qRate(); };
+  await qWait(300);
+  if (!qSaid.size){ lab.textContent = TX("Listen to me, then repeat after me."); await qSay("Listen to me, then repeat after me."); }
+  for (let k=0; k<QCFG.plays; k++){
+    if (!alive()) return false;
+    lab.textContent = k===0 ? TX("Listen to me.") : `${TX("Repeat after me.")} (${k}/${QCFG.plays-1})`;
+    [...dots.children].forEach((d,j)=>d.classList.toggle("on", j<=k));
+    const t0 = Date.now(); qRate(); await speak(say); if (!alive()) return false;
+    await qWait(Math.min(5000, Math.max(QCFG.gap, Date.now()-t0)));        // time to repeat it
+  }
+  if (join.length > 1){
+    jb.innerHTML = join.map(j=>`<span>${j.show||j}</span>`).join("");
+    const parts = [...jb.children];
+    lab.textContent = TX("Now let's join them together."); await qSay("Now let's join them together."); if (!alive()) return false;
+    for (let k=0; k<QCFG.join; k++){
+      lab.textContent = k===0 ? TX("Now let's join them together.") : `${TX("Again, together.")} (${k}/${QCFG.join-1})`;
+      for (let i=0; i<join.length; i++){
+        if (!alive()) return false;
+        parts.forEach((e,j)=>e.classList.toggle("on", j===i));
+        qRate(); await speak(join[i].say||join[i]); if (!alive()) return false; await qWait(250);
+      }
+      parts.forEach(e=>e.classList.add("on"));
+      await qWait(QCFG.gap);
+    }
+  }
+  try{ voiceEl.defaultPlaybackRate = voiceEl.playbackRate = 1; }catch(e){}
+  return alive();
+}
+/** The items joined with this one: from the start of its group (groups of `size`) up to it, like the Hadith groups. */
+const qGroup = (list, i, size) => list.slice(i - i%size, i+1);
 
 
 
@@ -485,12 +556,33 @@ function Repeat(st){
   const list=pick(6); let i=0, ok=0;
   function draw(){ if(!st.isConnected) return;
     if(i>=list.length){ st.innerHTML=doneCard("🎙️", `${ok} / ${list.length} read correctly`); bindNext(); return; }
-    const w=list[i]; let tries=0, myUrl=null, busy=false;
-    st.innerHTML=head("repeat")+`<div class="card" style="text-align:center"><span class="counter">${i+1} / ${list.length}</span>
+    const w=list[i]; let tries=0, myUrl=null, busy=false; const qs=quietSwitch(draw);
+    if(quiet){
+      // like the Hadith class: a phrase is learned word by word, joining the words as we go; single words are joined in threes
+      const ph=isPh(w), parts=ph ? w.split(" ") : [w];
+      st.innerHTML=`<h2>${STEP_INFO.repeat.t}</h2><p class="lead">${TX("Listen to me, then repeat after me.")}</p>`+qs.html+`<div class="card" style="text-align:center"><span class="counter">${i+1} / ${list.length}</span>
+        <div class="${ph?"phrase":"word"}" id="qw">${ph?parts.map((p,k)=>`<span data-k="${k}">${p}</span>`).join(" "):w}</div><div class="tr">${tr(w)}</div>
+        ${echoBox()}<div class="row mid"><button class="btn sec" id="qa">↻ ${TX("Try again")}</button><button class="btn" id="qn">${TX("Next →")}</button></div></div>`;
+      qs.bind(st);
+      const step=()=>{ stopEcho(); ok++; addStars(1); i++; draw(); };
+      $("#qn").onclick=step; $("#qa").onclick=()=>{ stopEcho(); draw(); };
+      (async()=>{
+        for(let k=0;k<parts.length;k++){
+          st.querySelectorAll("#qw span").forEach(e=>e.style.background=""); const sp=st.querySelector(`#qw [data-k="${k}"]`); if(sp) sp.style.background="#ffe9a8";
+          const qj=st.querySelector("#qjoin"); if(qj) qj.innerHTML="";
+          const join = ph ? parts.slice(0,k+1) : qGroup(list, i, 3);
+          if(!await echo(st, parts[k], join)) return;
+        }
+        st.querySelectorAll("#qw span").forEach(e=>e.style.background="");
+        step();
+      })();
+      return;
+    }
+    st.innerHTML=head("repeat")+qs.html+`<div class="card" style="text-align:center"><span class="counter">${i+1} / ${list.length}</span>
       <div class="${isPh(w)?"phrase":"word"}">${w}</div><div class="tr" id="t" style="opacity:0">${tr(w)}</div>
       <div class="row mid" style="margin:8px 0"><button class="btn sec" id="ls">🔊 Listen</button><button class="btn sec" id="mine" style="display:none">▶ My voice</button></div>
       <button class="micBtn" id="mic">🎤</button><div class="fb" id="fb">Read it, then tap the mic</div><div id="act"></div></div>`;
-    const fb=$("#fb"), mic=$("#mic"), act=$("#act");
+    const fb=$("#fb"), mic=$("#mic"), act=$("#act"); qs.bind(st);
     $("#ls").onclick=()=>{ $("#t").style.opacity=1; speak(w); };
     $("#mine").onclick=()=>{ if(myUrl){ stopVoice(); player=new Audio(myUrl); player.play(); } };
     mic.onclick=async()=>{
@@ -498,7 +590,8 @@ function Repeat(st){
       busy=true; stopVoice(); act.innerHTML=""; mic.classList.add("rec"); mic.textContent="⏹"; fb.className="fb"; fb.textContent="Listening… tap again to stop";
       const r=await record({ms: isPh(w) ? 2400+w.split(" ").length*1300 : 3200, check:true, hint:w}); busy=false; mic.classList.remove("rec"); mic.textContent="🎤";
       if(r.url){ myUrl=r.url; $("#mine").style.display=""; }
-      if(r.error){ fb.textContent = r.error==="mic" ? "Microphone not available. Read it aloud, then continue." : "Compare your voice with the teacher's:"; return self(); }
+      if(r.error==="mic"){ setQuiet(true); return draw(); }               // no mic: switch to quiet mode
+      if(r.error){ fb.textContent = "Compare your voice with the teacher's:"; return self(); }
       if(heardRight(r.text,[w])){ ok++; good(); addStars(2); praise(fb); afterPraise(()=>{ i++; draw(); }); return; }
       tries++; bad(); missed.add(w); fb.className="fb no"; fb.textContent="Not quite. Listen, then try again."; $("#t").style.opacity=1; speak(w);
       if(tries>=2) self();

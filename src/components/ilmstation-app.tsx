@@ -21,6 +21,7 @@ import { InstallBanner, InstallCard } from "@/components/install-app";
 import { DeleteMyAccount, MyCustomPlans, QuoteButton } from "@/components/premium";
 import { consumeFeature } from "@/components/premium";
 import { isQuote, lagosDate } from "@/lib/premium-config";
+import { AdultGames } from "@/components/adult-quiz";
 import { KidGames, KidHome, TimeUp, usePlaytime, useShowQuickQuiz } from "@/components/kids";
 import { AdhanWatcher } from "@/components/today";
 import { KahfReminder } from "@/components/today";
@@ -144,7 +145,7 @@ const topics = ["Aqeedah", "Hadith", "Seerah", "Fiqh", "Arabic", "Qur’an", "Ta
 const KID_SCREENS = ["kidrank", "home", "kidgames", "study", "library", "settings", "you", "kidprogress"];
 const kidNav = [
   { label: "Learn & play", items: [["home", "Home", Home], ["kidrank", "Leaderboard", Trophy], ["kidgames", "Games", Play], ["study", "Study", GraduationCap], ["library", "Library", Library]] },
-  { label: "You", items: [["settings", "Settings", Settings]] },
+  { label: "You", items: [["you", "Me", CircleUserRound], ["kidprogress", "My stars & badges", YAward], ["settings", "Settings", Settings]] },
 ] as const;
 const navGroups = [
   { label: "Today", items: [["home", "Today", Home], ["quests", "Quest map", Sparkles], ["ramadan", "Ramadan", MoonStar], ["cards", "Cards", CardsIcon]] },
@@ -194,7 +195,7 @@ export function IlmStationApp() {
   // links from the homepage open a screen directly: /app?s=hifz
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("s");
-    const ok = ["home", "study", "play", "quests", "hifz", "halaqah", "chatrooms", "challenge", "library", "wisdom", "bot", "community", "progress", "rewards", "ramadan", "family", "settings", "cards", "games"];
+    const ok = ["home", "study", "play", "quests", "hifz", "halaqah", "chatrooms", "challenge", "library", "bot", "community", "progress", "rewards", "ramadan", "family", "settings", "cards", "games"];
     if (s && ok.includes(s)) { setScreen(s as Screen); window.history.replaceState(null, "", window.location.pathname); }
   }, []);
 
@@ -223,7 +224,7 @@ export function IlmStationApp() {
         {screen === "kidrank" && <KidLeaderboard />}
         {!isKid && <PremiumEnded go={selectScreen} />}
         {screen === "kidgames" && <KidGames />}
-        {screen === "games" && <KidGames audience="all" />}
+        {screen === "games" && <AdultGames />}
         {screen === "play" && <PlayScreen go={selectScreen} onShare={openShare} />}
         {screen === "quests" && <QuestScreen onShare={openShare} />}
         {screen === "hifz" && <QuranScreen />}
@@ -232,7 +233,6 @@ export function IlmStationApp() {
         {screen === "challenge" && <ChallengeScreen />}
         {screen === "study" && <StudyScreen />}
         {screen === "library" && <LibraryScreen onShare={openShare} />}
-        {screen === "wisdom" && <WisdomScreen onShare={openShare} />}
         {screen === "bot" && <BotScreen />}
         {screen === "community" && <CommunityScreen go={selectScreen} onShare={openShare} />}
         {screen === "you" && <YouScreen go={selectScreen} />}
@@ -350,7 +350,7 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
       <button onClick={() => go("games")} className="border-2 border-foreground bg-secondary p-6 text-left text-secondary-foreground shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
         <small className="text-xs font-bold uppercase">New</small>
         <strong className="mt-2 block font-serif text-4xl font-normal">Games &amp; quizzes</strong>
-        <p className="mt-2 text-sm opacity-90">Fresh quizzes and interactive games from the IlmStation team.</p>
+        <p className="mt-2 text-sm opacity-90">Qur’an quizzes with real reciters: name the surah, complete the verse, arrange the verse. Hadith, Qira’ah and Arabiyyah next.</p>
         <span className="mt-5 inline-flex items-center gap-1 text-sm font-bold">Play now <ChevronRight className="size-4" /></span>
       </button>
     </div>
@@ -371,7 +371,6 @@ function QuestScreen({ onShare }: { onShare: () => void }) { void onShare; retur
 
 
 function HalaqahScreen({ onShare }: { onShare: () => void }) { void onShare; return <Frame eyebrow="Family learning" title="Family Halaqah"><FamilyHalaqahLive /></Frame>; }
-function WisdomScreen({onShare}:{onShare:(card?:ShareCard)=>void}){const[saved,setSaved]=useState(false);return <Frame eyebrow="A new entry every Fajr" title="Daily Wisdom"><Panel title="Today · Patience" tag="Hadith"><p className="font-arabic text-4xl leading-loose" dir="rtl">وَمَن يَتَصَبَّرْ يُصَبِّرْهُ اللَّهُ</p><p className="mt-4 font-serif text-3xl italic">“Whoever strives to be patient, Allah will make him patient.”</p><p className="mt-3 text-sm text-muted-foreground">Sahih al-Bukhari 1469 · Authenticated</p><div className="mt-6 flex gap-3"><Button onClick={()=>{setSaved(!saved);toast.success(saved?"Removed from bookmarks":"Wisdom saved")}}>{saved?"Saved ✓":"Bookmark"}</Button><Button variant="outline" onClick={() => onShare(patienceCard)}><Share2/> Share</Button></div></Panel><h2 className="mb-4 mt-8 font-serif text-3xl">Recent wisdom</h2><div className="grid gap-3 md:grid-cols-3">{["Gratitude","Sincerity","Good character"].map((x,i)=><button key={x} className="border-2 border-foreground p-5 text-left hover:bg-primary"><span className="text-xs uppercase text-muted-foreground">{i+1} day ago</span><h3 className="mt-2 font-serif text-2xl">{x}</h3><p className="mt-2 text-sm">A sourced reflection from Qur’an and Sunnah.</p></button>)}</div></Frame>}
 
 function BotScreen(){return <Frame eyebrow="Ask about your deen" title="IlmBot"><IlmBot /></Frame>}
 
@@ -463,7 +462,7 @@ function PlansPanel(){
 
 /** "You": everything about the user in one place. */
 function YouScreen({ go }: { go: (s: Screen) => void }) {
-  const { logOut } = useAuth(); const navigate = useNavigate();
+  const { logOut, account: yAcct } = useAuth(); const navigate = useNavigate();
   const pr = usePremium() as unknown as { premium: boolean; trial?: boolean; premiumUntil?: number | string | null; points?: number };
   const [me, setMe] = useState<{ name?: string; username?: string; zone?: string; xp?: number; level?: number; streak?: number }>({});
   useEffect(() => {
@@ -475,7 +474,7 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
         xp: num(pb.xp) ?? num(pa.xp), level: num(pb.level) ?? num(pa.level), streak: num(pb.streak) ?? num(pa.streak) });
     }).catch(() => {});
   }, []);
-  const kid = me.zone === "kids";
+  const kid = (yAcct?.zone ?? me.zone) === "kids";
   const until = pr.premiumUntil ? new Date(pr.premiumUntil).toLocaleDateString() : "";
   const status = pr.premium ? `${pr.trial ? "Free trial" : "Premium"}${until ? ` · until ${until}` : ""}` : "Free plan";
   let yti = 0; const YTINTS = ["max-sm:bg-primary", "max-sm:bg-[#d7ecd9]", "max-sm:bg-[#f7d9c4]", "max-sm:bg-[#d9e3f7]"];
@@ -508,8 +507,7 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
     </section>
     <div className="mt-5 grid gap-3 sm:grid-cols-2 max-sm:gap-0 max-sm:overflow-hidden max-sm:rounded-2xl max-sm:border-[1.5px] max-sm:border-foreground max-sm:bg-card max-sm:shadow-[0_4px_0_var(--foreground)]">
       {kid ? <>
-        {tile(YTrend, "My progress", "Stars, levels and streak", () => go("kidprogress" as Screen))}
-        {tile(YAward, "My badges", "Everything you’ve earned", () => go("kidprogress" as Screen))}
+                {tile(YAward, "My stars & badges", "Stars, streak and badges", () => go("kidprogress" as Screen))}
         {tile(YBook, "My lessons", "Keep learning", () => go("study"))}
         {tile(YCog, "Settings", "Language and more", () => go("settings"))}
       </> : <>
