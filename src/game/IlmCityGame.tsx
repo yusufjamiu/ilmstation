@@ -259,6 +259,14 @@ type Save = {
   job?: string;
   /** the day you last worked a shift */
   worked?: string;
+  /** on leave from work up to and including this day (YYYY-MM-DD) */
+  leaveUntil?: string;
+  /** leave days taken this month: { month: "YYYY-MM", days } */
+  leaveUsed?: { month: string; days: number };
+  /** shifts missed in a row without leave (three and you're let go) */
+  absences?: number;
+  /** the last day checked for a missed shift */
+  absentChecked?: string;
   streak?: { n: number; last: string };
   items?: string[];
   needs?: Needs;
@@ -319,14 +327,15 @@ type Look = {
 };
 
 /* ---------- money ----------
-   Everything is priced in IlmWorld naira (₦). The save keeps whole units of ₦10. */
+   Everything is priced in Saudi riyals (SAR). The save keeps whole riyals (the server still
+   names the field `naira`, in tens). */
 const NAIRA_PER_POINT = 10;
-/** Show an amount (in ₦10 units) as naira, e.g. 25 → "₦250". */
-const N = (units: number) => "₦" + Math.round(units * NAIRA_PER_POINT).toLocaleString();
+/** Show an amount (in ₦10 units) in riyals, e.g. 25 → "SAR 25". */
+const N = (units: number) => "SAR " + Math.round(units).toLocaleString();
 /** Cashing out: ₦5 in the game is ₦1 in your bank, from ₦10,000. */
 const CASH_RATE = 5;
 const MIN_WITHDRAW = 1000;
-/** New clothes cost ₦500 each. */
+/** New clothes cost SAR 50 each. */
 const CLOTHES_PRICE = 50;
 
 /** What to do next in Umrah. */
@@ -429,8 +438,8 @@ const hajjIhram = (st?: HajjStage) => !!st && HAJJ_ORDER.indexOf(st) < HAJJ_ORDE
 const countryOf = (d: District) =>
   WORLD_CITIES.find((w) => w.id === cityOf(d))?.country ?? "Nigeria";
 
-/** Badges others see on your name: ✨ when Allah has blessed you with wealth (₦100,000 or a
-    house of your own), 💚 when you have given ₦5,000 or more in sadaqah. */
+/** Badges others see on your name: ✨ when Allah has blessed you with wealth (SAR 10,000 or a
+    house of your own), 💚 when you have given SAR 500 or more in sadaqah. */
 const BLESSED_MONEY = 10000;
 const GENEROUS_GIVING = 500;
 /** What you are worth, in ₦10 units: your money and the houses you own. */
@@ -440,7 +449,7 @@ function worthOf(s: Save) {
     if (o.kind === "bought" || o.kind === "built") w += ECONOMY.build[o.floors]?.points ?? 0;
   return w;
 }
-/** Wealth others can see on your name: 💰 ₦1m, 💎 ₦5m, 👑 ₦20m and more. */
+/** Wealth others can see on your name: 💰 SAR 100k, 💎 SAR 500k, 👑 SAR 2m and more. */
 const WEALTH_TIERS = [
   { min: 2000000, icon: "👑", name: "Very wealthy" },
   { min: 500000, icon: "💎", name: "Wealthy" },
@@ -451,14 +460,14 @@ function badgeOf(s: Save) {
   const owns = Object.values(s.plots ?? {}).some((o) => o.kind === "bought" || o.kind === "built");
   return `${(s.sadaqah ?? 0) >= GENEROUS_GIVING ? "💚" : ""}${s.coins >= BLESSED_MONEY || owns ? "✨" : ""}${(s.umrah?.done ?? 0) > 0 ? "🕋" : ""}${wealthTier(s)?.icon ?? ""}`;
 }
-/** Premium clothes for those who can afford them: ₦20,000 each. */
+/** Premium clothes for those who can afford them: SAR 2,000 each. */
 const PREMIUM_PRICE = 2000;
 const PREMIUM_THOBES = [0xc9a227, 0x5a1f6a, 0x0f2a5a, 0xf7f3e8, 0x7a1f1f];
 const PREMIUM_ABAYAS = [0xc9a227, 0x3a1f4a, 0x0f2a5a, 0x101014, 0x6a1f3a];
 const PREMIUM_CAPS = [0xc9a227, 0xe6d3a0, 0x5a1f6a];
 const PREMIUM_HIJABS = [0xc9a227, 0xe6d3a0, 0xf2e6f0, 0x5a1f6a];
 
-/** Weekly rent for a flat, by how costly the area is (₦1,400 in Lekki down to ₦500). */
+/** Weekly rent for a flat, by how costly the area is (in riyals). */
 const FLAT_RENT: Record<number, number> = { 1: 140, 2: 100, 3: 70, 4: 50 };
 const flatRent = (area: string) => FLAT_RENT[districtById(area).tier ?? 2] ?? 100;
 /** Taking your bicycle on a danfo to another area of your city costs this much more. */
@@ -520,7 +529,7 @@ function collectRent(before: Save, after: Save): Save {
 const TIER_LEVEL: Record<number, number> = { 1: 2, 2: 1, 3: 0, 4: 0 };
 /** How full each area's original houses are (0 to 1): prices rise with demand. */
 const AREA_DEMAND: Record<string, number> = {};
-/** Petrol: litres a trip uses, the tank, and the pump price (₦10 units per litre). */
+/** Petrol: litres a trip uses, the tank, and the pump price (riyals per litre). */
 const FUEL = { trip: 10, far: 25, tank: 50, start: 20, perLitre: 0.7 };
 function houseRent(area: string, floors: number, ilm: number, type?: HomeType) {
   const { base, buy, tier: t } = housePrice(area, floors, type, AREA_DEMAND[area] ?? 0);
@@ -576,13 +585,13 @@ const LIFE_PATHS: { id: LifePath; icon: string; name: string; text: string }[] =
     id: "student",
     icon: "🎓",
     name: "Student",
-    text: "Study at the Islamic University of Madinah: classes in your faculty, questions and friends on campus.",
+    text: "Study at the Islamic University of Madinah (brothers) or Taibah University (sisters): classes in your faculty, questions and friends on campus.",
   },
   {
     id: "worker",
     icon: "💼",
     name: "Worker",
-    text: "A job with a daily salary: teacher, developer, decorator, barista at Half Million, AlBaik crew…",
+    text: "A job with a daily salary: teacher, developer, decorator, barista at ½ Million, AlBaik crew…",
   },
   {
     id: "trader",
@@ -1006,14 +1015,104 @@ export default function IlmCityGame() {
   if (!uid && (!import.meta.env.DEV || new URLSearchParams(window.location.search).has("gate")))
     return <SignInGate />;
   return (
-    <CityGame
-      key={uid ?? "guest"}
-      uid={uid}
-      loggedIn={!!uid}
-      firstName={firstName}
-      female={female}
-      adult={adult}
-    />
+    <>
+      <CityGame
+        key={uid ?? "guest"}
+        uid={uid}
+        loggedIn={!!uid}
+        firstName={firstName}
+        female={female}
+        adult={adult}
+      />
+      <WorldConfig uid={uid} />
+    </>
+  );
+}
+
+/** What the admin sets for everyone, live: price levels, a notice on every screen, and
+    blocked players (who can't play while blocked). */
+function WorldConfig({ uid }: { uid: string | null }) {
+  const [notice, setNotice] = useState<{ text: string; at: number; until: number } | null>(null);
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return Number(localStorage.getItem("ilmworld-notice-seen") ?? 0);
+    } catch {
+      return 0;
+    }
+  });
+  useEffect(() => {
+    const offs: (() => void)[] = [];
+    void (async () => {
+      try {
+        const { db } = await import("@/lib/firebase");
+        const { doc, onSnapshot } = await import("firebase/firestore");
+        const { applyPrices } = await import("./prices");
+        offs.push(
+          onSnapshot(doc(db, "city_config", "prices"), (s) => applyPrices(s.data()), () => {}),
+          onSnapshot(
+            doc(db, "city_config", "notice"),
+            (s) => {
+              const d = s.data() as { text?: string; at?: number; until?: number } | undefined;
+              setNotice(d?.text ? { text: d.text, at: d.at ?? 0, until: d.until ?? 0 } : null);
+            },
+            () => {},
+          ),
+          onSnapshot(
+            doc(db, "city_config", "bans"),
+            (s) => {
+              const u = (s.data() as { uids?: Record<string, string> } | undefined)?.uids ?? {};
+              setBlocked(uid && uid in u ? u[uid] || "" : null);
+            },
+            () => {},
+          ),
+        );
+      } catch {
+        /* offline */
+      }
+    })();
+    return () => offs.forEach((f) => f());
+  }, [uid]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <>
+      {notice && notice.until > now && notice.at > hidden && blocked === null && (
+        <div className="pointer-events-auto fixed inset-x-3 top-[calc(env(safe-area-inset-top)+64px)] z-[60] mx-auto flex max-w-md items-start gap-3 rounded-2xl bg-[#1f6f63] px-4 py-3 text-[14px] text-white shadow-lg">
+          <span className="text-lg">📢</span>
+          <span className="flex-1">{notice.text}</span>
+          <button
+            onClick={() => {
+              setHidden(notice.at);
+              try {
+                localStorage.setItem("ilmworld-notice-seen", String(notice.at));
+              } catch {
+                /* storage blocked */
+              }
+            }}
+            className="rounded-lg bg-white/20 px-2 py-0.5 font-bold"
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      {blocked !== null && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-[#10201e]/95 p-6 text-center text-[#fdf8ec]">
+          <div className="max-w-sm space-y-3">
+            <div className="text-4xl">🚫</div>
+            <div className="font-serif text-2xl">Your IlmWorld account is blocked</div>
+            {blocked && <p className="text-[15px] opacity-90">Reason: {blocked}</p>}
+            <p className="text-[14px] opacity-75">
+              If you think this is a mistake, contact IlmStation support.
+            </p>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1063,6 +1162,26 @@ function CityGame({
   const [clock, setClock] = useState<Clock>(() => clockFor(city, Date.now() + offset));
   const clockRef = useRef(clock);
   clockRef.current = clock;
+  // a shift missed without leave: noticed once the shift is over (while you're playing)
+  useEffect(() => {
+    const s = saveRef.current;
+    const job = JOBS.find((j) => j.id === s.job);
+    if (!job?.hours || !s.profile) return;
+    const c = clock;
+    if (c.min < job.hours[1] * 60 || s.worked === c.key || s.absentChecked === c.key) return;
+    if (onLeave(s, c.key)) return;
+    // only counts from the day after you got the job
+    if (s.jobSince && Date.now() - s.jobSince < 86400000) return;
+    const n = (s.absences ?? 0) + 1;
+    if (n >= 3) {
+      update((x) => ({ ...x, job: undefined, jobSince: undefined, jobTested: undefined, absences: 0, absentChecked: c.key }));
+      toast(`You missed three shifts in a row without leave, so you lost your job as ${job.name.toLowerCase()}. Find work again in 💼 Jobs.`, "warn");
+    } else {
+      update((x) => ({ ...x, absences: n, absentChecked: c.key }));
+      toast(`You missed today's shift at work without leave (${n} of 3). Take leave next time from Profile → Work.`, "warn");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clock.key, Math.floor(clock.min / 10)]);
   const [ctx, setCtx] = useState<Context>(null);
   const [place, setPlace] = useState(() => {
     const d = districtById(save.district ?? DEFAULT_AREA);
@@ -1079,6 +1198,8 @@ function CityGame({
   const [toasts, setToasts] = useState<{ id: number; text: string; tone?: "good" | "warn" }[]>([]);
   const [driving, setDriving] = useState(false);
   const [inside, setInside] = useState(false);
+  /** where the gold arrow is taking you */
+  const [going, setGoing] = useState<string | null>(null);
   /** the area's name shows for a moment when you come outside or walk into a new area */
   const [placeShown, setPlaceShown] = useState(false);
   useEffect(() => {
@@ -1207,7 +1328,7 @@ function CityGame({
             return n;
           });
           toast(
-            `${diff > 0 ? "+" : "−"}₦${Math.abs(diff * NAIRA_UNIT).toLocaleString()} from IlmWorld admin`,
+            `${diff > 0 ? "+" : "−"}SAR ${Math.abs(diff).toLocaleString()} from IlmWorld admin`,
             "good",
           );
         });
@@ -1316,8 +1437,8 @@ function CityGame({
       toast(
         r.ok
           ? r.pack === "rich"
-            ? "Payment received. Your family house and naira are on the way!"
-            : "Payment received. Your naira is in your wallet!"
+            ? "Payment received. Your family house and riyals are on the way!"
+            : "Payment received. Your riyals are in your wallet!"
           : r.error === "not-paid"
             ? "That payment didn't go through. No money was taken."
             : "We couldn't confirm the payment yet. If you were charged, it will arrive shortly.",
@@ -1350,7 +1471,7 @@ function CityGame({
     };
   }, [syncCoins]);
 
-  /** Finish a step of the guided start: +₦100. */
+  /** Finish a step of the guided start: +SAR 10. */
   const advance = useCallback(
     (which: number | string) => {
       const step = typeof which === "number" ? which : GUIDE.findIndex((g) => g.id === which) + 1;
@@ -1360,7 +1481,7 @@ function CityGame({
       toast(
         step < GUIDE.length
           ? `Step ${step} done! +${N(10)}`
-          : "You're ready. Enjoy IlmWorld! +₦100",
+          : "You're ready. Enjoy IlmWorld! +SAR 10",
         "good",
       );
     },
@@ -3551,7 +3672,7 @@ function CityGame({
                   coins: x.coins + 2,
                 }));
                 toast(
-                  `You prayed ${fard.name} in jama'ah. May Allah accept it. +₦20, +5 Ilm`,
+                  `You prayed ${fard.name} in jama'ah. May Allah accept it. +SAR 2, +5 Ilm`,
                   "good",
                 );
               } else if (name === "Tahajjud") {
@@ -4729,7 +4850,7 @@ function CityGame({
       const t = transfers.current;
       const net = callNet.current;
       if (!o || !t || !net) return "Log in to IlmStation to send money.";
-      if (!Number.isFinite(units) || units < 1) return "Enter an amount of at least ₦10.";
+      if (!Number.isFinite(units) || units < 1) return "Enter an amount of at least SAR 1.";
       if (units > MAX_TRANSFER) return `You can send up to ${N(MAX_TRANSFER)} at a time.`;
       if (units > saveRef.current.coins) return `You only have ${N(saveRef.current.coins)}.`;
       const clean = cleanNumber(number);
@@ -4826,7 +4947,7 @@ function CityGame({
               return null;
             }
             return r.error === "not-configured"
-              ? "Buying naira opens soon, in shaa Allah."
+              ? "Buying riyals opens soon, in shaa Allah."
               : r.error === "no-email"
                 ? "Your account needs an email address to pay."
                 : "Couldn't start the payment. Please try again.";
@@ -5914,24 +6035,37 @@ function CityGame({
     total: number;
     text: string;
   } | null>(null);
+  /** how many minutes late you started today's shift */
+  const lateBy = useRef(0);
   const payShift = useCallback(
     (job: Job, quality: number) => {
-      const pay = Math.round(
+      const full = Math.round(
         job.pay * (0.5 + 0.5 * quality) * (1 + ilmLevel(saveRef.current.ilm).bonus),
       );
+      // late: 10% less for every 15 minutes after the first 15 (half the pay at most)
+      const cut = latePenalty(lateBy.current);
+      const pay = Math.round(full * (1 - cut));
       update((x) => ({
         ...x,
         coins: x.coins + pay,
         ilm: x.ilm + 2,
         worked: clockRef.current.key,
+        absences: 0,
       }));
       need({ energy: -15, social: 10 });
-      toast(`Salary paid: +${N(pay)}. Hard work is worship when the intention is right.`, "good");
+      toast(
+        cut > 0
+          ? `Salary paid: +${N(pay)}. You were ${Math.round(lateBy.current)} minutes late, so ${N(full - pay)} was taken off. Be on time tomorrow, in shaa Allah.`
+          : `Salary paid: +${N(pay)}. Hard work is worship when the intention is right.`,
+        cut > 0 ? "warn" : "good",
+      );
+      lateBy.current = 0;
     },
     [update, need, toast],
   );
   const startWork = useCallback(
     (job: Job, tested = false) => {
+      lateBy.current = job.hours ? Math.max(0, clockRef.current.min - job.hours[0] * 60) : 0;
       // once a week: a short assessment before work. Fail it and you are laid off
       const since = saveRef.current.jobTested ?? saveRef.current.jobSince;
       if (!since) {
@@ -6073,7 +6207,34 @@ function CityGame({
                 );
                 return;
               }
-              if (!engine.current?.goToZone(j.at)) toast("Go outside first.");
+              if (!engine.current?.goToZone(workPrefix(j, engine.current?.districtId() ?? ""))) toast("Go outside first.");
+            }}
+            onLeave={(days) => {
+              const c = clockRef.current;
+              const month = c.key.slice(0, 7);
+              const used = saveRef.current.leaveUsed?.month === month ? saveRef.current.leaveUsed.days : 0;
+              if (days === 0) {
+                update((x) => ({ ...x, leaveUntil: undefined }));
+                toast("Welcome back! Your shift is waiting.", "good");
+                setPanel(null);
+                return;
+              }
+              if (used + days > LEAVE_PER_MONTH) {
+                toast(`You have ${LEAVE_PER_MONTH - used} leave days left this month.`);
+                return;
+              }
+              const until = addDays(c.key, days - 1);
+              update((x) => ({ ...x, leaveUntil: until, leaveUsed: { month, days: used + days } }));
+              toast(`Leave approved until ${until}. Rest well!`, "good");
+              setPanel(null);
+            }}
+            leave={{
+              until: onLeave(saveRef.current, clockRef.current.key) ? saveRef.current.leaveUntil : undefined,
+              left:
+                LEAVE_PER_MONTH -
+                (saveRef.current.leaveUsed?.month === clockRef.current.key.slice(0, 7)
+                  ? saveRef.current.leaveUsed.days
+                  : 0),
             }}
           />
         ),
@@ -6162,6 +6323,7 @@ function CityGame({
       const allowed =
         id.startsWith("stairs:") ||
         id.startsWith("seat:") ||
+        id.startsWith("rest:") ||
         id === "exit" ||
         id === "eat" ||
         id === "cook" ||
@@ -6211,8 +6373,10 @@ function CityGame({
         return;
       }
       const job = JOBS.find((j) => j.id === s.job);
-      if (job && id.startsWith(job.at) && s.worked !== c.key && !workSkip.current) {
-        if (!onShift(job, c)) {
+      if (job && atWork(job, id) && s.worked !== c.key && !workSkip.current) {
+        if (onLeave(s, c.key)) {
+          toast(`You're on leave until ${s.leaveUntil}. Enjoy your rest! (Profile → Work to come back early.)`);
+        } else if (!onShift(job, c)) {
           toast(`Your shift is ${hoursText(job)}. Come back then, in shaa Allah.`);
         } else {
           setPanel({
@@ -6334,12 +6498,12 @@ function CityGame({
       // a faculty building: a corridor with a classroom for each department and level, the
       // higher levels upstairs
       const fac0 = id.startsWith("faculty:") ? landmarkById(id.slice(8)) : null;
-      // the Islamic University of Madinah has a brothers' campus and a sisters' campus
+      // the Islamic University of Madinah is for brothers; sisters study at Taibah University
       if (fac0?.d.only && (fac0.d.only === "sisters") !== !!saveRef.current.profile?.female) {
         toast(
           fac0.d.only === "sisters"
-            ? "This is the sisters' campus. The brothers' campus is in Sultanah, take the bus there."
-            : "This is the brothers' campus. The sisters' campus is in Shuran, take the bus there.",
+            ? "Taibah University is for sisters. Brothers study at the Islamic University in Sultanah: take the bus there."
+            : "The Islamic University is for brothers. Sisters study at Taibah University in Shuran: take the bus there.",
           "warn",
         );
         return;
@@ -6571,7 +6735,7 @@ function CityGame({
                 update((x) => ({ ...x, carrying: kind }));
                 setPanel(null);
                 toast(
-                  `Take the ${it.name} to the police station or a Hisbah officer. 📱 Phone → Places shows the way.`,
+                  `Take the ${it.name} to the police station or a Community Guard. 📱 Phone → Places shows the way.`,
                 );
               }}
               onKeep={() => {
@@ -7933,7 +8097,7 @@ function CityGame({
             h.commended.add(k);
             update((x) => ({ ...x, ilm: x.ilm + 5 }));
             setTimeout(
-              () => toast('The Hisbah officer smiles: "May Allah accept from you!" +5 Ilm', "good"),
+              () => toast('The Community Guard smiles: "May Allah accept from you!" +5 Ilm', "good"),
               1200,
             );
           }
@@ -8004,7 +8168,7 @@ function CityGame({
                 <div className="mt-3 rounded-xl border border-[#1d6b3a]/25 bg-[#eef6ef] p-3">
                   <div className="text-[13px] font-bold">💚 Sadaqah box</div>
                   <div className="mb-2 text-[12px] opacity-75">
-                    For the upkeep of the masjid and the needy. Give ₦5,000 in all to become a
+                    For the upkeep of the masjid and the needy. Give SAR 500 in all to become a
                     Generous giver.
                   </div>
                   <div className="flex gap-2">
@@ -8205,6 +8369,40 @@ function CityGame({
         e.changeFloor(id === "stairs:up");
         return;
       }
+      if (id.startsWith("rest:")) {
+        // a bench in one of the rest gardens: brothers', sisters' or families'
+        const kind = id.split(":")[1];
+        const fem = !!saveRef.current.profile?.female;
+        if ((kind === "b" && fem) || (kind === "s" && !fem)) {
+          toast(
+            kind === "b"
+              ? "This garden is for brothers. The sisters' garden and the family garden are at the edge of the area too."
+              : "This garden is for sisters. The brothers' garden and the family garden are at the edge of the area too.",
+          );
+          return;
+        }
+        e.sitAt(id);
+        need({ energy: 10, social: 5 });
+        setPanel({
+          kind: "info",
+          title: kind === "f" ? "Resting in the family garden" : "Resting in the garden",
+          body: (
+            <div className="space-y-3 text-[14px]">
+              <p>
+                You sit in the shade by the fountain and rest. A good time for dhikr: SubhanAllah,
+                Alhamdulillah, Allahu akbar.
+              </p>
+              <button
+                onClick={() => setPanel(null)}
+                className="w-full rounded-xl bg-[#1f6f63] px-4 py-3 font-bold text-white"
+              >
+                Stand up
+              </button>
+            </div>
+          ),
+        });
+        return;
+      }
       if (id.startsWith("seat:")) {
         const m = saveRef.current.meal && MENU.find((x) => x.id === saveRef.current.meal);
         if (!m) {
@@ -8216,7 +8414,11 @@ function CityGame({
         return;
       }
       if (id.startsWith("door:restaurant:")) {
-        e.enterInterior("restaurant", cafeName(id.slice(16)));
+        const rest = id.slice(16);
+        e.enterInterior(
+          "restaurant",
+          rest.startsWith("food:") ? eateryName(rest.slice(5)) : cafeName(rest),
+        );
         setInside(true);
         tuneRef.current();
         toast("Assalamu alaikum! Order at the counter, then sit and eat.");
@@ -8948,6 +9150,7 @@ function CityGame({
       return;
     }
     engine.current = e;
+    e.onGoing = setGoing;
     requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => setShown(true), 250)));
     if (import.meta.env.DEV) Object.assign(window, { __ilmcity: e, __districts: DISTRICTS });
     e.setAds(adsRef.current);
@@ -9215,25 +9418,25 @@ function CityGame({
         if (hi !== null) {
           if (!h.asked.has(key)) {
             h.asked.add(key);
-            const who = hi >= 0 ? e.talkTo(hi) : { name: "Hisbah patrol officer" };
+            const who = hi >= 0 ? e.talkTo(hi) : { name: "Community Guard" };
             talkingRef.current = hi >= 0 ? hi : null;
             const ask = cp2
               ? ({ kind: "prayer", name: cp2.name } as const)
               : ({ kind: "quran" } as const);
             setPanel({
               kind: "info",
-              title: who?.name ?? "Hisbah",
+              title: who?.name ?? "Community Guard",
               body: (
                 <HisbahStop
                   sister={!!saveRef.current.profile?.female}
-                  who={who?.name ?? "Hisbah"}
+                  who={who?.name ?? "Community Guard"}
                   ask={ask}
                   onAnswer={(yes) => {
                     const gain = ask.kind === "prayer" ? 3 : 2;
                     if (yes) {
                       engine.current?.talkGesture(hi, "agree");
                       update((x) => ({ ...x, coins: x.coins + gain }));
-                      toast(`+${N(gain)} from the Hisbah`, "good");
+                      toast(`+${N(gain)} from the Community Guard`, "good");
                       return ask.kind === "prayer"
                         ? `MashaAllah! May Allah accept it from you. Keep guarding your salah. (+${N(gain)})`
                         : `Barakallahu fik! The Qur'an will come on the Day of Judgement to intercede for its companions. (+${N(gain)})`;
@@ -10223,6 +10426,18 @@ function CityGame({
                   : `opens ${ms.next ? fmtTime(ms.next.start - 10) : "for Fajr"}`}
             </span>
           )}
+        {going && (
+          <div className="pointer-events-auto flex max-w-[min(92vw,420px)] items-center gap-2 rounded-xl border-2 border-[#f2c230] bg-[#10201e]/90 py-1.5 pl-3 pr-1.5 text-[13px] font-semibold text-[#fdf8ec] shadow-lg">
+            <span className="text-[#f2c230]">➜</span>
+            <span className="min-w-0 flex-1 truncate">Going to {going}</span>
+            <button
+              onClick={() => engine.current?.stopGoing()}
+              className="rounded-lg bg-[#f2c230] px-3 py-1 font-bold text-[#10201e]"
+            >
+              Stop
+            </button>
+          </div>
+        )}
         {rite && (
           <div className="pointer-events-auto max-w-[min(92vw,520px)] rounded-xl border-2 border-[#2bd47a] bg-[#0e2a1c]/92 px-3 py-2 text-[#fdf8ec] shadow-lg">
             <div className="text-[11px] font-bold uppercase tracking-wide text-[#7ee8a8]">
@@ -10296,7 +10511,7 @@ function CityGame({
             let plots = saveRef.current.plots ?? {};
             let shops = saveRef.current.shops ?? {};
             let homePlot: string | undefined;
-            let msg = `Welcome home, ${look.name}! Your flat in ${estateName(area)} has a bed and a bathroom. Here is a gift of ₦1,000 to start.`;
+            let msg = `Welcome home, ${look.name}! Your flat in ${estateName(area)} has a bed and a bathroom. Here is a gift of SAR 100 to start.`;
             let lease: Save["lease"];
             if (path === "rich") {
               // the family house: a big house on the street that no other player has, furnished
@@ -10333,9 +10548,9 @@ function CityGame({
               }
               items = HOME_ITEMS.map((i) => i.id);
               bonus = 600;
-              msg = `Welcome to the family house, ${look.name}! It is fully furnished, and here is ₦6,000.`;
+              msg = `Welcome to the family house, ${look.name}! It is fully furnished, and here is SAR 600.`;
               if (!p)
-                msg = `Welcome, ${look.name}! Every family house here is taken, so you start in a furnished flat with ₦6,000.`;
+                msg = `Welcome, ${look.name}! Every family house here is taken, so you start in a furnished flat with SAR 600.`;
             } else if (path === "trader") {
               const sid = e.shopIds().find((id) => id.startsWith(area + "-") && !/-m\d+$/.test(id));
               // the free week is recorded by the server, once per player
@@ -10354,9 +10569,9 @@ function CityGame({
               }
               msg = `Welcome, ${look.name}! Your first shop is free for 7 days. Find it with Places → Shops, name it and add products.`;
             } else if (path === "student")
-              msg = `Welcome, ${look.name}! You are now a student of the Islamic University of Madinah. Your classes are on campus; My Day shows you the way. Here is ₦1,000 to start.`;
+              msg = `Welcome, ${look.name}! You are now a student of ${look.female ? "Taibah University" : "the Islamic University of Madinah"}. Your classes are on campus; My Day shows you the way. Here is SAR 100 to start.`;
             else
-              msg = `Welcome home, ${look.name}! Choose your job from 👤 Profile → Work. Here is ₦1,000 to start.`;
+              msg = `Welcome home, ${look.name}! Choose your job from 👤 Profile → Work. Here is SAR 100 to start.`;
             if (!homePlot) {
               // every new player is given a small house of their own in the area they chose
               const got = await starterHouse(e, area, look.name);
@@ -11273,11 +11488,11 @@ function TalkView({
     options.splice(3, 1);
     options.unshift({
       key: "hisbah",
-      label: "What does the Hisbah do?",
+      label: "What does the Community Guard do?",
       run: () =>
         say(
           "hisbah",
-          "What does the Hisbah do?",
+          "What does the Community Guard do?",
           "We remind people about salah, help keep the streets clean and safe, and settle small quarrels with good words. Respect everyone, brothers and sisters alike.",
         ),
     });
@@ -11406,7 +11621,7 @@ function topicReply(
     };
   if (has("shop", "market", "buy", "sell", "stall", "business"))
     return {
-      text: `${c.D.name} Market has stalls for ₦2,000 a week, and there are shops to let on the streets.`,
+      text: `${c.D.name} Market has stalls for SAR 200 a week, and there are shops to let on the streets.`,
       nod: "agree",
     };
   if (has("bus", "danfo", "travel", "go to", "keke", "road"))
@@ -12245,11 +12460,11 @@ function ShopView({
             onClick={onFood}
             className="w-full rounded-xl bg-[#1f6f63] py-3 font-bold text-[#fdf8ec]"
           >
-            🍽️ Buy something to eat · ₦50
+            🍽️ Buy something to eat · SAR 5
           </button>
         )}
         <p className="text-[12px] opacity-70">
-          Want your own stall? Empty spaces cost ₦2,000 a week.
+          Want your own stall? Empty spaces cost SAR 200 a week.
         </p>
       </div>
     );
@@ -12260,7 +12475,7 @@ function ShopView({
         <p>
           {kind === "shop"
             ? `A lock-up shop on ${where}, with a counter and a roller shutter. Rent it, give it a name and show your products to every player who passes.`
-            : `A market stall in ${where}. ₦2,000 a week. Add your business name and product photos, and they show on your stall for everyone to see.`}
+            : `A market stall in ${where}. SAR 200 a week. Add your business name and product photos, and they show on your stall for everyone to see.`}
         </p>
         {kind === "shop" ? (
           <>
@@ -12338,7 +12553,7 @@ function ShopView({
                     ps.map((x, j) => (j === k ? { ...x, price: e.target.value } : x)),
                   )
                 }
-                placeholder="Price, e.g. ₦3,500"
+                placeholder="Price, e.g. SAR 35"
                 className="w-full rounded-lg border border-black/10 px-2 py-1 text-[13px]"
               />
             </div>
@@ -12596,7 +12811,7 @@ function HisbahStop({
           </button>
         </div>
       )}
-      <p className="text-[12px] opacity-60">{who} · Hisbah</p>
+      <p className="text-[12px] opacity-60">{who} · Community Guard</p>
     </div>
   );
 }
@@ -12607,7 +12822,7 @@ const BROTHER_CLOTHES = [0xf4efe4, 0xcdb38a, 0x2f6f8f, 0x3d5a4a, 0x5a3f6a, 0x2a2
 const SISTER_CLOTHES = [0x1d1d26, 0x3d5a4a, 0x5a3f6a, 0x7d2f3a, 0x2a4a6a, 0xcdb38a];
 const CAPS = [0xffffff, 0x2f8f83, 0x1d1d26, 0x7d2f3a, 0xd9b45a];
 const HIJABS = [0xe9e2d0, 0x8a2f4f, 0x2a4a6a, 0x3d5a4a, 0x1d1d26];
-/** More to buy in the clothes shop (₦500 each). */
+/** More to buy in the clothes shop (SAR 50 each). */
 const SHOP_THOBES = [
   ...BROTHER_CLOTHES,
   0x1f2f55,
@@ -12886,8 +13101,8 @@ function Onboarding({
               <span>
                 <span className="block text-[16px] font-bold">Rich family pack</span>
                 <span className="block text-[13px] opacity-75">
-                  A furnished family house and ₦20,000. Start any life, then buy it from Wallet →
-                  Buy naira.
+                  A furnished family house and SAR 2,000. Start any life, then buy it from Wallet →
+                  Buy riyals.
                 </span>
               </span>
             </div>
@@ -12907,8 +13122,8 @@ function Onboarding({
             Which faculty?
           </h2>
           <p className="text-[13px] opacity-75">
-            Islamic University of Madinah,{" "}
-            {look.female ? "sisters' campus" : "brothers' campus"}. You'll attend classes,
+            {look.female ? "Taibah University (female campus)" : "Islamic University of Madinah"}
+            . You'll attend classes,
             answer questions in your faculty and meet other students.
           </p>
           <div className="mt-3 space-y-2 overflow-y-auto">
@@ -13188,13 +13403,13 @@ const GUIDE: GuideStep[] = [
   {
     id: "clothes",
     title: "Your clothes",
-    text: "👤 Profile → Clothes shows what you own. New thobes, abayas, caps and hijabs (₦500) are sold at IlmWorld Fashion shops.",
+    text: "👤 Profile → Clothes shows what you own. New thobes, abayas, caps and hijabs (SAR 50) are sold at IlmWorld Fashion shops.",
     open: { what: "clothes", label: "Open my clothes" },
   },
   {
     id: "wallet",
     title: "Your wallet",
-    text: "Open 📱 Phone → Wallet: see your naira and send money to a friend with their IlmWorld number.",
+    text: "Open 📱 Phone → Wallet: see your riyals and send money to a friend with their IlmWorld number.",
     open: { what: "wallet", label: "Open my wallet" },
   },
   {
@@ -13235,7 +13450,7 @@ function Guide({
       <div className="pointer-events-auto w-full max-w-sm rounded-2xl border-2 border-[#e6b84a] bg-[#10201e]/92 p-3 text-[#fdf8ec] shadow-2xl">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#e6b84a]">
-            Step {step} of {GUIDE.length} · +₦100
+            Step {step} of {GUIDE.length} · +SAR 10
           </div>
           <button onClick={onSkip} className="text-[11px] opacity-60 underline">
             Skip guide
@@ -13340,7 +13555,7 @@ function placesIn(id: string): Place[] {
     out.push({
       icon: "🛒",
       name: `${D.name} Market`,
-      sub: "Stalls for rent · ₦2,000 a week",
+      sub: "Stalls for rent · SAR 200 a week",
       prefix: `stall:${D.id}-m`,
     });
   if (!D.landmarks.some((l) => l.kind === "field"))
@@ -13385,6 +13600,26 @@ function placesIn(id: string): Place[] {
       sub: "Running and cycling races · between Agege and Ikeja",
       prefix: "arena",
     });
+  if (["madinah", "makkah"].includes(cityOf(D))) {
+    const cafe = cafeName(D.id);
+    out.push(
+      {
+        icon: "☕",
+        name: /coffee|caf/i.test(cafe) ? cafe : `${cafe} Coffee`,
+        sub: "Coffee, and a garden of tables to sit at · by the main crossroad",
+        prefix: `door:restaurant:${D.id}`,
+      },
+      {
+        icon: "🍗",
+        name: eateryName(D.id),
+        sub: "Restaurant and drive thru · broasted chicken and more",
+        prefix: `door:restaurant:food:${D.id}`,
+      },
+      { icon: "🌳", name: "Brothers' garden", sub: "Sit and rest · brothers only", prefix: `rest:b:${D.id}:` },
+      { icon: "🌸", name: "Sisters' garden", sub: "Sit and rest · sisters only, walled", prefix: `rest:s:${D.id}:` },
+      { icon: "👨‍👩‍👧", name: "Family garden", sub: "Sit and rest · families", prefix: `rest:f:${D.id}:` },
+    );
+  }
   out.push({
     icon: "🏓",
     name: `${D.name} Table Tennis`,
@@ -14376,7 +14611,7 @@ function FuelView({
   return (
     <div className="space-y-3">
       <p className="text-[13px] opacity-75">
-        Barakah Oil filling station, {where}. Petrol is ₦{FUEL.perLitre * 10} a litre. A trip across
+        Barakah Oil filling station, {where}. Petrol is SAR {FUEL.perLitre} a litre. A trip across
         town uses {FUEL.trip} litres; to another city, {FUEL.far}.
       </p>
       <div className="rounded-xl bg-white p-3 shadow-sm">
@@ -14462,7 +14697,7 @@ function WalletView({
           onClick={() => setTab(t)}
           className={`flex-1 rounded-lg py-1.5 text-[13px] font-bold ${tab === t ? "bg-white shadow-sm" : "opacity-60"}`}
         >
-          {t === "wallet" ? "💰 Wallet" : t === "buy" ? "➕ Buy naira" : "📤 Send"}
+          {t === "wallet" ? "💰 Wallet" : t === "buy" ? "➕ Buy riyals" : "📤 Send"}
         </button>
       ))}
     </div>
@@ -14486,7 +14721,7 @@ function WalletView({
           </p>
         )}
         {!online || !canBuy ? (
-          <p className="text-[13px] opacity-75">Log in to IlmStation to buy IlmWorld naira.</p>
+          <p className="text-[13px] opacity-75">Log in to IlmStation to buy IlmWorld riyals.</p>
         ) : (
           <>
             <div className="space-y-2">
@@ -14533,8 +14768,8 @@ function WalletView({
             ))}
             {err && <p className="text-[13px] font-bold text-[#b3261e]">{err}</p>}
             <p className="text-[12px] opacity-70">
-              Paid securely with Paystack (card, bank transfer or USSD). Naira you buy is for
-              spending in IlmWorld; only naira you earn can be cashed out.
+              Paid securely with Paystack (card, bank transfer or USSD). Riyals you buy is for
+              spending in IlmWorld; only riyals you earn can be cashed out.
             </p>
           </>
         )}
@@ -14543,12 +14778,12 @@ function WalletView({
   }
   if (tab === "send") {
     const naira = Math.floor(Number(amt.replace(/[^0-9]/g, "")) || 0);
-    const units = Math.floor(naira / NAIRA_PER_POINT);
+    const units = naira;
     return (
       <div className="space-y-3">
         {tabs}
         <p className="text-[13px] opacity-75">
-          Send IlmWorld naira to another player with their IlmWorld number (Phone → Calls shows
+          Send riyals to another player with their IlmWorld number (Phone → Calls shows
           yours). You have {N(bal)}.
         </p>
         <input
@@ -14561,7 +14796,7 @@ function WalletView({
           value={amt}
           onChange={(e) => setAmt(e.target.value)}
           inputMode="numeric"
-          placeholder="Amount in ₦ (e.g. 500)"
+          placeholder="Amount in SAR (e.g. 50)"
           className="w-full rounded-xl border border-[#10201e]/15 bg-white px-3 py-2.5 text-[15px]"
         />
         <input
@@ -14602,7 +14837,7 @@ function WalletView({
     <div className="space-y-3">
       {tabs}
       <div className="rounded-2xl bg-gradient-to-br from-[#1d6b3a] to-[#10201e] p-4 text-white">
-        <div className="text-[12px] opacity-80">IlmWorld naira</div>
+        <div className="text-[12px] opacity-80">IlmWorld riyals</div>
         <div className="text-[30px] font-black leading-tight">{N(bal)}</div>
         <div className="text-[13px] opacity-85">
           Cash value ₦{Math.floor((bal * NAIRA_PER_POINT) / CASH_RATE).toLocaleString()}
@@ -14836,7 +15071,14 @@ function outingsFor(tab: string, here: string, c: Clock, has: (id: string) => bo
           sub: "Walk in · sit at a table and eat",
           prefix: `door:restaurant:${D.id}`,
         });
-      if (has(`eatery:${D.id}`))
+      if (has(`door:restaurant:food:${D.id}`))
+        at({
+          icon: "🍗",
+          name: `${eateryName(D.id)}, ${D.name}`,
+          sub: "Restaurant and drive thru · walk in, order and eat",
+          prefix: `door:restaurant:food:${D.id}`,
+        });
+      else if (has(`eatery:${D.id}`))
         at({
           icon: "🍗",
           name: `${eateryName(D.id)}, ${D.name}`,
@@ -15592,7 +15834,7 @@ function HomeShopView({
               <div className="text-[13px] font-bold leading-tight">{i.name}</div>
               <div className="text-[11px] opacity-70">{i.does}</div>
               <div className="mt-1 text-[12px] font-bold text-[#1f6f63]">
-                ₦{i.naira} · {N(itemPoints(i))}
+                {N(itemPoints(i))} · or ₦{i.naira} by card
               </div>
             </button>
           );
@@ -15636,19 +15878,39 @@ const onShift = (j: Job, c: Clock) =>
 const hoursText = (j: Job) =>
   j.hours ? `${fmtTime(j.hours[0] * 60)} – ${fmtTime(j.hours[1] * 60)}` : "Any time";
 
+/** Leave days a worker can take in a month. */
+const LEAVE_PER_MONTH = 6;
+const onLeave = (s: { leaveUntil?: string }, today: string) => !!s.leaveUntil && today <= s.leaveUntil;
+/** 10% off for every 15 minutes late after the first 15, half the pay at most. */
+const latePenalty = (min: number) => (min <= 15 ? 0 : Math.min(0.5, Math.ceil((min - 15) / 15) * 0.1));
+function addDays(key: string, n: number) {
+  const d = new Date(key + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+/** Where to walk to for this job in an area. */
+const workPrefix = (j: Job, area: string) => (j.atNot && area ? `${j.at}${area}` : j.at);
+/** Is this place where this job is done? */
+const atWork = (j: Job, id: string) => id.startsWith(j.at) && !(j.atNot && id.startsWith(j.atNot));
 function JobsView({
   current,
   onTake,
   onGo,
+  onLeave: takeLeave,
+  leave,
 }: {
   current?: string;
   onTake: (j: Job) => void;
   onGo: (j: Job) => void;
+  onLeave: (days: number) => void;
+  leave: { until?: string; left: number };
 }) {
   return (
     <div className="space-y-2">
       <p className="text-[13px] opacity-75">
-        One shift a day, paid when you finish. You can change jobs any time.
+        One shift a day, paid when you finish. Be on time: after 15 minutes late, 10% of the pay
+        is taken off for every 15 minutes. Missing three shifts in a row without leave and you
+        lose the job. You can take up to {LEAVE_PER_MONTH} days of leave a month.
       </p>
       {JOBS.map((j) => {
         const mine = j.id === current;
@@ -15679,6 +15941,32 @@ function JobsView({
             >
               {mine ? "Go to work" : "Apply · short interview"}
             </button>
+            {mine && (
+              <div className="mt-2 rounded-lg bg-[#f4efe2] p-2 text-[12.5px]">
+                {leave.until ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>🌴 On leave until {leave.until}</span>
+                    <button onClick={() => takeLeave(0)} className="rounded-md bg-white px-2 py-1 font-bold">
+                      Come back now
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1">🌴 Take leave ({leave.left} days left this month):</span>
+                    {[1, 3, 6].map((d) => (
+                      <button
+                        key={d}
+                        disabled={d > leave.left}
+                        onClick={() => takeLeave(d)}
+                        className="rounded-md bg-white px-2 py-1 font-bold disabled:opacity-40"
+                      >
+                        {d === 1 ? "Today" : `${d} days`}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })}
@@ -15846,8 +16134,8 @@ function nextGoal(s: Save, c: Clock, inside: boolean, area: string): Goal | null
       ? { text: "You're tired: book a hotel or travel home", act: "rest" }
       : { text: "You're tired: go home and rest", prefix: inside ? "sleep" : homeDoor };
   const job = JOBS.find((j) => j.id === s.job);
-  if (job && s.worked !== c.key && onShift(job, c))
-    return { text: `Go to work: ${job.name}`, prefix: job.at };
+  if (job && s.worked !== c.key && onShift(job, c) && !onLeave(s, c.key))
+    return { text: `Go to work: ${job.name}`, prefix: workPrefix(job, s.district ?? "") };
   const night = c.min >= c.times.isha || c.min < c.times.fajr;
   // low iman in the night: stand for Tahajjud or read the Qur'an
   if (night && n && n.iman < 50 && !t.night)
@@ -16469,10 +16757,10 @@ function ProfileView({
         <summary className="cursor-pointer font-bold">Badges others see</summary>
         <div className="mt-1.5 space-y-1 opacity-85">
           <div>
-            • 💚 <b>Generous giver</b>: ₦5,000 or more given in the masjid sadaqah box.
+            • 💚 <b>Generous giver</b>: SAR 500 or more given in the masjid sadaqah box.
           </div>
           <div>
-            • ✨ <b>Blessed</b>: ₦100,000 in the wallet, or a house of your own. Your name tag turns
+            • ✨ <b>Blessed</b>: SAR 10,000 in the wallet, or a house of your own. Your name tag turns
             gold.
           </div>
           <div>• Premium clothes, a big car and a duplex show it too. Be grateful, not proud.</div>
@@ -16483,7 +16771,7 @@ function ProfileView({
   );
 }
 
-/** Your clothes: wear what you own, buy new ones for ₦500. */
+/** Your clothes: wear what you own, buy new ones for SAR 50. */
 function WardrobeView({
   look,
   owned,
@@ -16544,7 +16832,7 @@ function WardrobeView({
             >
               {!mine && (
                 <span className="absolute -bottom-1 -right-1 rounded-full bg-[#10201e] px-1 text-[8.5px] font-bold text-white">
-                  ₦
+                  SAR
                 </span>
               )}
             </button>
@@ -16558,7 +16846,7 @@ function WardrobeView({
       <p className="text-[13px] opacity-75">
         {shop
           ? `Tap a colour to try it. New clothes cost ${N(CLOTHES_PRICE)} each, premium ${N(PREMIUM_PRICE)}. You have ${N(money)}.`
-          : "Tap something you own to wear it. Clothes marked ₦ are sold at IlmWorld Fashion."}
+          : "Tap something you own to wear it. Clothes marked SAR are sold at IlmWorld Fashion."}
       </p>
       {row(cur.female ? "Abaya" : "Thobe", "robe", cur.female ? SHOP_ABAYAS : SHOP_THOBES)}
       {row(cur.female ? "Hijab" : "Cap", "accent", cur.female ? SHOP_HIJABS : SHOP_CAPS)}
@@ -18165,7 +18453,7 @@ function NoPointsView({
         This costs {N(price)} and you have {N(points)}.
       </p>
       <p className="rounded-xl bg-white p-3 text-[14px]">
-        Earn money by praying on time (+₦20 for each fard salah), lecture minutes and the mosque
+        Earn money by praying on time (+SAR 2 for each fard salah), lecture minutes and the mosque
         quiz, or top up your wallet.
       </p>
       <button

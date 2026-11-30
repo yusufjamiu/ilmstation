@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { JuzPicker, REEL_PACKS, answerText, markReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { JuzPicker, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { Field, inputCls, Page, Panel } from "./ui";
 
@@ -11,7 +11,11 @@ import { Field, inputCls, Page, Panel } from "./ui";
    The video is built frame by frame and the sound is placed at exact times (WebCodecs + mp4-muxer), so
    picture and sound always stay together — recording the screen live let them drift apart. */
 
-const W = 1080, H = 1920, PAD = 72;
+const W = 1080, H = 1920;
+/* Safe area: TikTok, Instagram and Facebook put their search bar on top, the like/comment/share buttons on the right
+   and the caption at the bottom. Everything important stays inside: below TOP, above H - BOTTOM, and away from the sides. */
+const TOP = 250, BOTTOM = 420, SIDE = 150;
+let PAD = 72; // side margin (SIDE while drawing the question)
 const SECS = 5;
 const LANGS: [string, string][] = [["en", "English"], ["ar", "العربية"], ["fr", "Français"], ["ur", "اردو"], ["ha", "Hausa"], ["yo", "Yorùbá"], ["ig", "Igbo"], ["id", "Indonesia"], ["tl", "Filipino"], ["bn", "বাংলা"], ["ms", "Melayu"]];
 // reciters with one-verse files and word times (Quran.com), so the words light up and a hidden word is never heard
@@ -33,7 +37,12 @@ async function verseSource(id: string, surah: number, ayah: number): Promise<Src
   if (v.url) return { url: v.url, base: 0, segs: v.words ?? [] }; // one file per verse
   return { url: j.url, base: v.from, end: v.to, segs: v.words ?? [] };
 }
-const C = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17" };
+/** Light and dark looks for the reel. */
+const LIGHT = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17", shadow: "#1c1a17", soft: "#d8d1c2", chip: "#e9e3d6", faded: "#a59f92", ok: "#c9f2dc", pairs: ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"] };
+const DARK: typeof LIGHT = { bg: "#14130f", ink: "#f4eee2", cream: "#24221c", gold: "#e6b84a", green: "#3f9a6c", muted: "#a59f92", line: "#f4eee2", shadow: "#000000", soft: "#3a372f", chip: "#2e2b25", faded: "#6f6a5e", ok: "#2e5a43", pairs: ["#2e5a43", "#26476a", "#6a4128", "#553063"] };
+const GREEN: typeof LIGHT = { bg: "#0f3b2c", ink: "#f6efdc", cream: "#174a38", gold: "#e6b84a", green: "#2f9e6a", muted: "#b9c9bd", line: "#e6b84a", shadow: "#06241a", soft: "#2c5c49", chip: "#1d5240", faded: "#7f9a8b", ok: "#2f6e52", pairs: ["#2f6e52", "#2b5f73", "#7a5a22", "#5e3f66"] };
+const LOOKS = { light: LIGHT, dark: DARK, green: GREEN };
+let C = LIGHT;
 const RTL = new Set(["ar", "ur"]);
 
 type Clip = { buf: AudioBuffer; from: number; to?: number; words?: number[][] }; // seconds; words = light up the verse on screen
@@ -59,17 +68,17 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number) {
   return out;
 }
 function box(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, r = 28) {
-  ctx.fillStyle = C.ink; ctx.beginPath(); ctx.roundRect(x + 8, y + 10, w, h, r); ctx.fill(); // shadow
+  ctx.fillStyle = C.shadow; ctx.beginPath(); ctx.roundRect(x + 8, y + 10, w, h, r); ctx.fill(); // shadow
   ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
   ctx.lineWidth = 5; ctx.strokeStyle = C.line; ctx.stroke();
 }
 function brand(ctx: CanvasRenderingContext2D) {
-  ctx.fillStyle = C.ink; ctx.fillRect(PAD, 70, 96, 96);
-  ctx.fillStyle = C.cream; ctx.font = "64px 'Instrument Serif'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("I", PAD + 48, 116);
-  ctx.fillStyle = C.gold; ctx.fillRect(PAD + 30, 146, 36, 6);
-  ctx.textAlign = "left"; ctx.fillStyle = C.ink; ctx.font = "60px 'Instrument Serif'"; ctx.fillText("IlmStation", PAD + 120, 106);
-  ctx.font = "600 26px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.fillText("SEEK · LEARN · GROW", PAD + 122, 148);
-  ctx.textAlign = "right"; ctx.font = "600 34px 'Work Sans'"; ctx.fillStyle = C.ink; ctx.fillText("@ilmstation_hq", W - PAD, 116);
+  ctx.fillStyle = C.ink; ctx.fillRect(PAD, TOP - 10, 96, 96);
+  ctx.fillStyle = C.cream; ctx.font = "64px 'Instrument Serif'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("I", PAD + 48, TOP + 36);
+  ctx.fillStyle = C.gold; ctx.fillRect(PAD + 30, TOP + 66, 36, 6);
+  ctx.textAlign = "left"; ctx.fillStyle = C.ink; ctx.font = "60px 'Instrument Serif'"; ctx.fillText("IlmStation", PAD + 120, TOP + 26);
+  ctx.font = "600 26px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.fillText("SEEK · LEARN · GROW", PAD + 122, TOP + 68);
+  ctx.textAlign = "right"; ctx.font = "600 34px 'Work Sans'"; ctx.fillStyle = C.ink; ctx.fillText("@ilmstation_hq", W - SIDE, TOP + 36);
 }
 /** The verse, right to left, wrapped, with the hidden words as a gold gap and the word being recited highlighted. */
 function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, revealed: boolean) {
@@ -136,44 +145,64 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
     return;
   }
   if (v.scene === "outro") {
-    center("🏆", 600, "220px serif");
-    let y = center(trIn(lang, "What’s your score?"), 860, "120px 'Instrument Serif'");
-    y = center(`? / ${list.length}`, y + 80, "700 150px 'Work Sans'", C.green);
-    y = center(trIn(lang, "Comment below 👇"), y + 90, "600 64px 'Work Sans'");
-    box(ctx, PAD + 40, y + 120, W - PAD * 2 - 80, 150, C.gold, 75);
-    center(trIn(lang, "Play more at ilmstation.com"), y + 195, "700 46px 'Work Sans'", C.ink, W - PAD * 2 - 140);
+    center("🏆", 480, "180px serif");
+    let y = center(trIn(lang, "What’s your score?"), 690, "104px 'Instrument Serif'", C.ink, W - SIDE * 2);
+    y = center(`? / ${list.length}`, y + 60, "700 140px 'Work Sans'", C.green);
+    y = center(trIn(lang, "Comment below 👇"), y + 70, "600 60px 'Work Sans'", C.ink, W - SIDE * 2);
+    box(ctx, SIDE, y + 80, W - SIDE * 2, 140, C.gold, 70);
+    center(trIn(lang, "Play more at ilmstation.com"), y + 150, "700 42px 'Work Sans'", C.ink, W - SIDE * 2 - 60);
     return;
   }
 
   const p = list[v.i]!; const q = p.q; const revealed = v.phase === "reveal";
-  ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - 110);
+  // ilmstation.com just above the caption zone (lower down, the platform's caption would cover it)
+  ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - BOTTOM - 30);
   // progress dots + countdown
-  list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : "#d8d1c2"; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, 250, 16, 0, Math.PI * 2); ctx.fill(); });
-  const cx = W - PAD - 70;
-  box(ctx, cx - 70, 196, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : "#e9e3d6", 18);
+  list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : C.soft; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, TOP + 170, 16, 0, Math.PI * 2); ctx.fill(); });
+  const cx = W - SIDE - 70;
+  box(ctx, cx - 70, TOP + 110, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : C.chip, 18);
   ctx.fillStyle = v.phase === "count" && v.left <= 3 ? "#fff" : C.ink; ctx.font = "800 72px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(v.phase === "count" ? String(v.left) : v.phase === "reveal" ? "✓" : String(p.secs), cx, 258);
+  ctx.fillText(v.phase === "count" ? String(v.left) : v.phase === "reveal" ? "✓" : String(p.secs), cx, TOP + 172);
+  // the question block sits in the middle of the free space (not stuck at the top with an empty bottom half)
+  let h = heights.get(p);
+  const keep = PAD; PAD = SIDE;
+  if (h === undefined) { const m = scratch(); h = body(m, p, v, lang, false) - 0; heights.set(p, h); }
+  const area = H - BOTTOM - 80 - BODY_TOP, used = h - 410; // room above the ilmstation.com line
+  const dy = BODY_TOP - 410 + Math.max(0, (area - used) / 2);
+  ctx.save(); ctx.translate(0, dy); body(ctx, p, v, lang, revealed); ctx.restore();
+  PAD = keep;
+}
+const heights = new WeakMap<Prepared, number>();
+const BODY_TOP = TOP + 270; // under the countdown
+let scratchCtx: CanvasRenderingContext2D | null = null;
+const scratch = () => (scratchCtx ??= Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d")!);
+type Center = (text: string, y: number, font: string, color?: string, max?: number, lh?: number) => number;
+/** The question, verse and options, drawn from y = 410; returns where it ends. */
+function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string, revealed: boolean): number {
+  const q = p.q;
+  const center: Center = (t, yy, font, color = C.ink, max = W - PAD * 2, lh = 0) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = "center"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr"; ctx.textBaseline = "middle";
+    const lines = wrap(ctx, t, max); const step = lh || Number(/(\d+)px/.exec(font)?.[1] ?? 40) * 1.15; lines.forEach((l, k) => ctx.fillText(l, W / 2, yy + k * step)); ctx.direction = "ltr"; return yy + lines.length * step; };
   // question
   let y = center(reelPrompt(q, lang), 410, "84px 'Instrument Serif'", C.ink, W - PAD * 2, 96);
   // verse / hadith / letter
-  if (q.kind === "match") { drawMatch(ctx, q, lang, y + 60, revealed); return; }
-  if (q.kind === "arrange") { drawArrange(ctx, q, y + 40, revealed); return; }
+  if (q.kind === "match") return drawMatch(ctx, q, lang, y + 60, revealed);
+  if (q.kind === "arrange") return drawArrange(ctx, q, y + 40, revealed);
   if ("verse" in q && q.verse) y = drawVerse(ctx, q, v, y + 40, revealed) + 30;
   if (p.reciter) { ctx.font = "500 32px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.fillText(p.reciter, W / 2, y + 10); }
   y += 70;
-  if (q.kind === "reveal" && !revealed) center(trIn(lang, "Say it from memory!"), y + 40, "600 56px 'Work Sans'", C.green);
-  if (q.kind !== "choice") return;
+  if (q.kind === "reveal") return revealed ? y : center(trIn(lang, "Say it from memory!"), y + 40, "600 56px 'Work Sans'", C.green);
+  if (q.kind !== "choice") return y;
   // options: Arabic on the right; names, topics and readings in Latin letters on the left
   const two = q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length <= 12));
   const long = q.options.some((o) => (o.arabic ? o.label.split(" ").length > 4 : o.label.length > 26));
   const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = long && !q.options.every((o) => o.arabic) ? 180 : 150;
   // full verse meanings: smaller text, up to 5 lines, boxes as tall as the longest meaning (and all of it fitting on screen)
-  if (q.options.some((o) => !o.arabic && !o.loc && o.label.length > 60)) { drawParagraphs(ctx, q, lang, y, revealed); return; }
+  if (q.options.some((o) => !o.arabic && !o.loc && o.label.length > 60)) return drawParagraphs(ctx, q, lang, y, revealed);
   q.options.forEach((o, k) => {
     const x = PAD + (two ? (k % 2) * (bw + 30) : 0); const yy = y + (two ? Math.floor(k / 2) : k) * (bh + 26);
     const right = k === q.answer;
     box(ctx, x, yy, bw, bh, revealed && right ? C.green : C.cream);
-    const ink = revealed && right ? "#fff" : revealed ? "#a59f92" : C.ink;
+    const ink = revealed && right ? "#fff" : revealed ? C.faded : C.ink;
     ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x + 60, yy + bh / 2, 32, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = ink; ctx.font = "700 34px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ABCD"[k]!, x + 60, yy + bh / 2);
     const inner = bw - 150;
@@ -202,10 +231,11 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
       if (showSub && o.sub) { ctx.font = "44px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillText(o.sub, x + bw - 36, yy + bh / 2); ctx.direction = "ltr"; }
     }
   });
+  return y + (two ? 2 : q.options.length) * (bh + 26);
 }
 
 function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "choice" }>, lang: string, y: number, revealed: boolean) {
-  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - 120 - y;
+  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - BOTTOM - 80 - (BODY_TOP - 410) - y;
   let size = rtl ? 44 : 38, lines: string[][] = [], lh = 0, bh = 0;
   for (; size >= 28; size -= 2) { // the biggest text where all 4 meanings fit on screen
     ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr";
@@ -215,13 +245,14 @@ function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind:
   q.options.forEach((_, k) => {
     const yy = y + k * (bh + 22); const right = k === q.answer;
     box(ctx, PAD, yy, bw, bh, revealed && right ? C.green : C.cream);
-    const ink = revealed && right ? "#fff" : revealed ? "#a59f92" : C.ink;
+    const ink = revealed && right ? "#fff" : revealed ? C.faded : C.ink;
     ctx.direction = "ltr"; ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(PAD + 60, yy + bh / 2, 30, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = ink; ctx.font = "700 32px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ABCD"[k]!, PAD + 60, yy + bh / 2);
     ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr"; ctx.textAlign = rtl ? "right" : "left";
     const ls = lines[k]!; ls.forEach((l, li) => ctx.fillText(l, rtl ? PAD + bw - 36 : PAD + 116, yy + bh / 2 + (li - (ls.length - 1) / 2) * lh));
   });
   ctx.direction = "ltr";
+  return y + 4 * (bh + 22);
 }
 
 /** Arrange the verse: the words mixed up as tiles; at the reveal, the verse in the right order. */
@@ -237,23 +268,28 @@ function drawArrange(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "a
   rows.forEach((row, ri) => {
     const widths = row.map((i) => ctx.measureText(q.words[i]!).width + 60); const total = widths.reduce((a, b) => a + b, 0) + sp * (row.length - 1);
     let x = W / 2 + total / 2; const yy = y + ri * (th + 30);
-    row.forEach((i, k) => { const w = widths[k]!; box(ctx, x - w, yy, w, th, revealed ? "#c9f2dc" : C.cream, 22); ctx.fillStyle = C.ink; ctx.font = "68px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillText(q.words[i]!, x - w / 2, yy + th / 2 + 6); x -= w + sp; });
+    row.forEach((i, k) => { const w = widths[k]!; box(ctx, x - w, yy, w, th, revealed ? C.ok : C.cream, 22); ctx.fillStyle = C.ink; ctx.font = "68px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillText(q.words[i]!, x - w / 2, yy + th / 2 + 6); x -= w + sp; });
   });
   ctx.direction = "ltr";
+  return y + rows.length * (th + 30);
 }
-const PAIRS = ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"];
 /** A matching board: words on the left, partners on the right; at the reveal, pairs take one colour and a line joins them. */
 function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "match" }>, lang: string, y: number, revealed: boolean) {
-  const gap = 90, bw = (W - PAD * 2 - gap) / 2, bh = 190, step = bh + 34;
+  const gap = 70, bw = (W - PAD * 2 - gap) / 2, bh = 170, step = bh + 26;
   const text = (o: (typeof q.left)[number]) => (o.loc ? (o.loc[lang] ?? o.label) : RTL.has(lang) && o.ar ? o.ar : trIn(lang, o.label));
   const cell = (o: (typeof q.left)[number], x: number, yy: number, fill: string) => {
     box(ctx, x, yy, bw, bh, fill, 28);
     ctx.fillStyle = C.ink; ctx.textBaseline = "middle"; ctx.textAlign = "center";
-    if (o.arabic) { ctx.font = "64px Amiri"; ctx.direction = "rtl"; ctx.fillText(o.label, x + bw / 2, yy + bh / 2 + 6); ctx.direction = "ltr"; return; }
+    if (o.arabic) { // shrink long Arabic (a duʿa) to fit; if still too long, two lines
+      ctx.direction = "rtl"; let size = 64; for (; size > 40; size -= 4) { ctx.font = `${size}px Amiri`; if (ctx.measureText(o.label).width <= bw - 30) break; }
+      if (ctx.measureText(o.label).width <= bw - 30) ctx.fillText(o.label, x + bw / 2, yy + bh / 2 + 6);
+      else { ctx.font = "40px Amiri"; const ls = wrap(ctx, o.label, bw - 30).slice(0, 2); ls.forEach((l, k) => ctx.fillText(l, x + bw / 2, yy + bh / 2 + 6 + (k - (ls.length - 1) / 2) * 58)); }
+      ctx.direction = "ltr"; return;
+    }
     let ty = yy + bh / 2;
     if (o.emoji) { ctx.font = "80px serif"; ctx.fillText(o.emoji, x + bw / 2, yy + 66); ty = yy + 150; }
-    ctx.font = o.emoji ? "600 34px 'Work Sans'" : "600 36px 'Work Sans'"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr";
-    const lines = wrap(ctx, text(o), bw - 40).slice(0, o.emoji ? 1 : 3); const lh = 42;
+    ctx.font = o.emoji ? "600 32px 'Work Sans'" : "600 32px 'Work Sans'"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr";
+    const lines = wrap(ctx, text(o), bw - 34).slice(0, o.emoji ? 1 : 3); const lh = 38;
     lines.forEach((l, k) => ctx.fillText(l, x + bw / 2, ty + (k - (lines.length - 1) / 2) * lh)); ctx.direction = "ltr";
     if (o.sub && !o.emoji && !RTL.has(lang) && lines.length < 3) { ctx.font = "38px Amiri"; ctx.fillText(o.sub, x + bw / 2, yy + bh - 30); }
   };
@@ -261,8 +297,9 @@ function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "mat
     const j = q.pairs[i]!; ctx.strokeStyle = C.ink; ctx.lineWidth = 8; ctx.beginPath();
     ctx.moveTo(PAD + bw, y + i * step + bh / 2); ctx.lineTo(PAD + bw + gap, y + j * step + bh / 2); ctx.stroke();
   });
-  q.left.forEach((o, i) => cell(o, PAD, y + i * step, revealed ? PAIRS[i % 4]! : C.cream));
-  q.right.forEach((o, j) => { const i = q.pairs.indexOf(j); cell(o, PAD + bw + gap, y + j * step, revealed ? PAIRS[i % 4]! : C.cream); });
+  q.left.forEach((o, i) => cell(o, PAD, y + i * step, revealed ? C.pairs[i % 4]! : C.cream));
+  q.right.forEach((o, j) => { const i = q.pairs.indexOf(j); cell(o, PAD + bw + gap, y + j * step, revealed ? C.pairs[i % 4]! : C.cream); });
+  return y + 4 * step - 34;
 }
 
 /** The reel's timeline: intro, then for each question listen → countdown → answer, then the outro. */
@@ -364,7 +401,7 @@ async function prepSpoken(dec: BaseAudioContext, q: ReelQ, lang: string): Promis
   // time to read the board: long Fiqh meanings need more than pictures
   if (q.kind === "match") return { q, reciter: "", secs: q.pk === "fmatch" ? 25 : q.pk === "smatch" ? 18 : 12 };
   // nothing to recite after the answer (Seerah, Fiqh…): the guide says the right answer
-  const said = !q.tts?.ans && answerText(q, lang) ? `/api/tts?text=${encodeURIComponent(answerText(q, lang)!)}&lang=${lang}&who=adult` : undefined;
+  const said = !q.tts?.ans && answerText(q, lang) ? guideUrl(answerText(q, lang)!, lang) : undefined;
   return { q, reciter: "", pre: q.preAudio ? await clip(q.tts?.pre) : undefined, ans: await clip(q.tts?.ans ?? said), secs: textOptions ? 7 : SECS };
 }
 
@@ -377,6 +414,7 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
+  const [look, setLook] = useState<keyof typeof LOOKS>("light");
   const [level, setLevel] = useState("easy");
   const [lang, setLang] = useState("en");
   const [status, setStatus] = useState("");
@@ -389,6 +427,7 @@ export function ReelsSection() {
   async function make() {
     setBusy(true); setVideo(null);
     try {
+      C = LOOKS[look]; // the look for this reel
       if (typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined") throw new Error("This browser can’t make videos. Use Chrome on a computer.");
       const vcfg: VideoEncoderConfig = { codec: "avc1.640032", width: W, height: H, bitrate: 6_000_000, framerate: FPS };
       if (!(await VideoEncoder.isConfigSupported(vcfg)).supported) throw new Error("This browser can’t make MP4 video. Use Chrome on a computer.");
@@ -403,7 +442,8 @@ export function ReelsSection() {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
         const prepared = pack.id === "quran" ? await prepQuran(dec, q, k, reciters) : await prepSpoken(dec, q, lang);
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
-        prepared.guide = await loadBuf(dec, `/api/tts?text=${encodeURIComponent(reelPrompt(q, lang))}&lang=${lang}&who=adult`).catch(() => undefined);
+        prepared.guide = await loadBuf(dec, guideUrl(reelPrompt(q, lang), lang)).catch(() => undefined);
+        if (!prepared.guide) throw new Error(`Couldn’t load the voice for question ${k + 1}. Try again.`); // never a silent question
         list.push(prepared);
       }
 
@@ -453,9 +493,10 @@ export function ReelsSection() {
   return <Page eyebrow="Social" title="Reels">
     <Panel title="Make a quiz reel" tag="1080×1920 MP4">
       <p className="text-sm text-muted-foreground">4 questions (Qur’an, Hadith or Qira’ah) with the reciter or reader, countdown and answers, ending with “What’s your score? Comment below”. The video is built frame by frame, so the sound always matches the picture. Use Chrome on a computer.</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid gap-3 sm:grid-cols-4">
         <Field label="Subject"><select className={inputCls} value={packId} onChange={(e) => choosePack(e.target.value)} disabled={busy}>{REEL_PACKS.map((x) => <option key={x.id} value={x.id}>{x.emoji} {x.title.replace(" quiz", "")}</option>)}</select></Field>
         {pack.levels.length > 0 && pack.id !== "quran" && <Field label="Level"><select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>{pack.levels.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}
+        <Field label="Look"><select className={inputCls} value={look} onChange={(e) => setLook(e.target.value as keyof typeof LOOKS)} disabled={busy}><option value="light">☀️ Light</option><option value="dark">🌙 Dark</option><option value="green">🕌 Green & gold</option></select></Field>
         <Field label="Language"><select className={inputCls} value={lang} onChange={(e) => setLang(e.target.value)} disabled={busy}>{LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
       </div>
       <div className="mt-4">
@@ -473,6 +514,7 @@ export function ReelsSection() {
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
         {status && <span className="text-sm">{status}</span>}
+        {!busy && <button type="button" className="text-sm underline" onClick={() => { resetReelUsed(pack.id); setStatus(`All ${pack.title.replace(" quiz", "")} questions can be used again.`); }}>↺ Reuse all questions</button>}
         {video && <a className="border-2 border-foreground bg-primary px-4 py-2 text-sm font-bold" href={video} download={`ilmstation-${pack.id}-quiz-${Date.now()}.mp4`}>⬇ Download video</a>}
       </div>
       <div className="mt-4 flex flex-wrap gap-4">

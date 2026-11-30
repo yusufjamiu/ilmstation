@@ -1138,6 +1138,9 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Finish the duʿa": {ar: "أكمل الدعاء", fr: "Complète l’invocation", ur: "دعا مکمل کریں", ha: "Cika addu’ar", id: "Lengkapi doanya", tl: "Tapusin ang duʿa", yo: "Parí àdúrà náà", ig: "Mezue ekpere ahụ", bn: "দোয়াটি সম্পূর্ণ করুন", ms: "Lengkapkan doa"},
   "One word is missing.": {ar: "كلمة واحدة ناقصة.", fr: "Un mot manque.", ur: "ایک لفظ غائب ہے۔", ha: "Kalma ɗaya ta ɓace.", id: "Satu kata hilang.", tl: "May isang salitang nawawala.", yo: "Ọ̀rọ̀ kan ló kù.", ig: "Otu okwu na-efu.", bn: "একটি শব্দ নেই।", ms: "Satu perkataan hilang."},
   "Match 4 times to their duʿas.": {ar: "صِل 4 أوقات بأدعيتها.", fr: "Relie 4 moments à leurs invocations.", ur: "4 مواقع کو ان کی دعاؤں سے ملائیں۔", ha: "Haɗa lokuta 4 da addu’o’insu.", id: "Pasangkan 4 waktu dengan doanya.", tl: "Itugma ang 4 na oras sa kanilang duʿa.", yo: "So àsìkò mẹ́rin pọ̀ mọ́ àdúrà wọn.", ig: "Jikọọ oge 4 na ekpere ha.", bn: "৪টি সময় তাদের দোয়ার সাথে মেলান।", ms: "Padankan 4 waktu dengan doanya."},
+  "Share my score": {ar: "شارك نتيجتي", fr: "Partager mon score", ur: "اپنا اسکور شیئر کریں", ha: "Raba makina na", id: "Bagikan skor saya", tl: "Ibahagi ang aking iskor", yo: "Pín àmì mi", ig: "Kekọrịta akara m", bn: "আমার স্কোর শেয়ার করুন", ms: "Kongsi skor saya"},
+  "Can you beat me?": {ar: "هل تستطيع التفوق عليّ؟", fr: "Peux-tu me battre ?", ur: "کیا آپ مجھ سے آگے نکل سکتے ہیں؟", ha: "Za ka iya doke ni?", id: "Bisakah kamu mengalahkanku?", tl: "Kaya mo ba akong talunin?", yo: "Ṣé o lè borí mi?", ig: "Ị nwere ike imeri m?", bn: "আমাকে হারাতে পারবেন?", ms: "Bolehkah anda mengalahkan saya?"},
+  "I got {s} out of {t} in {g} on IlmStation. Can you beat me?": {ar: "حصلت على {s} من {t} في {g} على IlmStation. هل تستطيع التفوق عليّ؟", fr: "J’ai eu {s} sur {t} en {g} sur IlmStation. Peux-tu me battre ?", ur: "میں نے IlmStation پر {g} میں {t} میں سے {s} حاصل کیے۔ کیا آپ مجھ سے آگے نکل سکتے ہیں؟", ha: "Na samu {s} cikin {t} a {g} a IlmStation. Za ka iya doke ni?", id: "Saya dapat {s} dari {t} di {g} di IlmStation. Bisakah kamu mengalahkanku?", tl: "Nakakuha ako ng {s} sa {t} sa {g} sa IlmStation. Kaya mo ba akong talunin?", yo: "Mo gba {s} nínú {t} nínú {g} lórí IlmStation. Ṣé o lè borí mi?", ig: "Enwetara m {s} n’ime {t} na {g} na IlmStation. Ị nwere ike imeri m?", bn: "আমি IlmStation-এ {g}-এ {t}-এর মধ্যে {s} পেয়েছি। আমাকে হারাতে পারবেন?", ms: "Saya dapat {s} daripada {t} dalam {g} di IlmStation. Bolehkah anda mengalahkan saya?"},
   "All hadith": {ar: "كل الأحاديث", fr: "Tous les hadiths", ur: "تمام احادیث", ha: "Dukkan hadisai", id: "Semua hadis", tl: "Lahat ng hadith", yo: "Gbogbo hadith", ig: "Hadith niile", bn: "সব হাদিস", ms: "Semua hadis"},
   "Hadith {a}–{b}": {ar: "الأحاديث {a}–{b}", fr: "Hadiths {a}–{b}", ur: "احادیث {a}–{b}", ha: "Hadisi {a}–{b}", id: "Hadis {a}–{b}", tl: "Hadith {a}–{b}", yo: "Hadith {a}–{b}", ig: "Hadith {a}–{b}", bn: "হাদিস {a}–{b}", ms: "Hadis {a}–{b}"},
   "{n} hadith": {ar: "{n} أحاديث", fr: "{n} hadiths", ur: "{n} احادیث", ha: "Hadisai {n}", id: "{n} hadis", tl: "{n} hadith", yo: "Hadith {n}", ig: "Hadith {n}", bn: "{n}টি হাদিস", ms: "{n} hadis"},
@@ -1324,7 +1327,12 @@ export function answerText(q: Q, lang: string): string | undefined {
   const o = q.options[q.answer]; if (!o || o.arabic) return undefined;
   return o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label);
 }
-const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURIComponent(text)}&lang=${lang}&who=adult`;
+/** Text the voice can read: ﷺ written out, curly quotes and dashes made plain (the voice server refuses symbols it doesn't know). */
+const SALLA: Record<string, string> = { ar: "صلى الله عليه وسلم", ur: "صلی اللہ علیہ وسلم" };
+export function speakable(text: string, lang: string) {
+  return text.replace(/\s*ﷺ/g, ` ${SALLA[lang] ?? "sallallahu alayhi wa sallam"}`).replace(/[‘’ʿʾ]/g, "'").replace(/[“”«»]/g, "\"").replace(/[–—]/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").trim();
+}
+export const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURIComponent(speakable(text, lang))}&lang=${lang}&who=adult`;
 
 /* ---------------- screens ---------------- */
 
@@ -1728,6 +1736,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
         {!daily && <Button size="lg" variant="outline" className="bg-background" onClick={begin}><RotateCcw /> {tr("Play again")}</Button>}
         <Button size="lg" variant="outline" className="bg-background" onClick={onExit}>{tr("Back to games")}</Button>
       </div>
+      <Button size="lg" className="mt-3 w-full max-w-sm" onClick={() => void shareScore({ subject: topic.split(":")[0]!.trim(), game: tr(title), score, total, lang, tr })}>📤 {tr("Share my score")}</Button>
     </div>
     {daily && sent !== "idle" && <DailyBoard date={utcDay()} />}
   </div>;
@@ -1852,6 +1861,39 @@ function ArrangeBoard({ q, order, built, setBuilt, answered, onCheck }: { q: Arr
   </div>;
 }
 
+/* ---------------- Share my score: a picture card for WhatsApp, Instagram… ---------------- */
+const SUBJECT: Record<string, [string, string]> = { "Qur’an": ["📖", "Qur’an"], Hadith: ["📜", "Hadith"], "Qira’ah": ["🔤", "Qira’ah"], Arabiyyah: ["✍️", "Arabiyyah"], Seerah: ["🌙", "Seerah"], Fiqh: ["🕌", "Fiqh"], Dua: ["🤲", "Duʿa & Adhkar"] };
+async function shareScore({ subject, game, score, total, lang, tr }: { subject: string; game: string; score: number; total: number; lang: string; tr: (k: string, v?: Record<string, string | number>) => string }) {
+  const [emoji, name] = SUBJECT[subject] ?? ["⭐", subject];
+  const W = 1080, H = 1350; const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d")!;
+  await Promise.all(["700 120px 'Instrument Serif'", "600 40px 'Work Sans'", "60px Amiri"].map((f) => document.fonts.load(f).catch(() => null)));
+  const rtl = lang === "ar" || lang === "ur";
+  const center = (t: string, y: number, font: string, color = "#1c1a17") => { x.font = font; x.fillStyle = color; x.textAlign = "center"; x.textBaseline = "middle"; x.direction = rtl ? "rtl" : "ltr"; x.fillText(t, W / 2, y); x.direction = "ltr"; };
+  const card = (cx: number, cy: number, w: number, h: number, fill: string) => { x.fillStyle = "#1c1a17"; x.beginPath(); x.roundRect(cx + 10, cy + 10, w, h, 36); x.fill(); x.fillStyle = fill; x.beginPath(); x.roundRect(cx, cy, w, h, 36); x.fill(); x.lineWidth = 6; x.strokeStyle = "#1c1a17"; x.stroke(); };
+  x.fillStyle = "#f7f2e7"; x.fillRect(0, 0, W, H);
+  // brand
+  x.fillStyle = "#1c1a17"; x.fillRect(72, 72, 96, 96); x.fillStyle = "#f7f2e7"; x.font = "64px 'Instrument Serif'"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("I", 120, 116); x.fillStyle = "#e6b84a"; x.fillRect(102, 150, 36, 6);
+  x.fillStyle = "#1c1a17"; x.textAlign = "left"; x.font = "56px 'Instrument Serif'"; x.fillText("IlmStation", 196, 106); x.font = "600 24px 'Work Sans'"; x.fillStyle = "#6b6559"; x.fillText("SEEK · LEARN · GROW", 198, 150);
+  // the score
+  const good = score >= total * 0.8, ok = score >= total / 2;
+  card(90, 250, W - 180, 760, good ? "#e6b84a" : ok ? "#fdf8ec" : "#d7ecd9");
+  center(emoji, 370, "110px serif");
+  center(tr(name), 490, "600 52px 'Work Sans'");
+  center(game, 560, "500 38px 'Work Sans'", "#3d3a33");
+  center(`${score} / ${total}`, 720, "210px 'Instrument Serif'");
+  center("⭐".repeat(Math.max(1, Math.round((score / Math.max(1, total)) * 5))), 870, "64px serif");
+  center(tr(good ? "Mā shā’ Allāh!" : ok ? "Bārak Allāhu fīk!" : "Keep going!"), 950, "600 40px 'Work Sans'");
+  center(tr("Can you beat me?"), 1110, "86px 'Instrument Serif'");
+  center("ilmstation.com · @ilmstation_hq", 1240, "600 34px 'Work Sans'", "#2f7352");
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png")); if (!blob) return;
+  const file = new File([blob], "ilmstation-score.png", { type: "image/png" });
+  const text = `${tr("I got {s} out of {t} in {g} on IlmStation. Can you beat me?", { s: score, t: total, g: `${tr(name)} · ${game}` })} https://ilmstation.com`;
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text }); return; }
+  } catch (e) { if ((e as Error).name === "AbortError") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "ilmstation-score.png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
 const PAIR = ["bg-[#d7ecd9] text-[#1c1a17]", "bg-[#cfe3f7] text-[#1c1a17]", "bg-[#f7d9c4] text-[#1c1a17]", "bg-[#efd9f7] text-[#1c1a17]"];
 /** Matching: tap one on the left, then its partner on the right. A wrong pair shakes red; right pairs take the same colour. */
 function MatchBoard({ q, answered, onCheck }: { q: MatchQ; answered: boolean | null; onCheck: (ok: boolean) => void }) {
@@ -1971,6 +2013,8 @@ function freshSession(s: Session, subject: string): Session {
 }
 const reelSig = (q: Q) => [q.pk, q.prompt, "verse" in q && q.verse ? q.verse.join(" ") : "", q.kind === "choice" ? q.options[q.answer]?.label : "", q.kind === "match" ? q.left.map((o) => o.label).sort().join("|") : "", q.kind === "choice" && q.blank !== undefined ? String(q.blank) : ""].join("¦");
 function reelUsed(pack: string): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(usedKey(pack)) ?? "[]") as string[]); } catch { return new Set(); } }
+/** Forget which questions were used in reels for a subject (they can all come back). */
+export function resetReelUsed(pack: string) { try { localStorage.removeItem(usedKey(pack)); } catch { /* ignore */ } }
 /** Call once a reel is made: its questions won't be picked again until the game runs out. */
 export function markReelUsed(pack: string, qs: ReelQ[]) {
   try { const all = [...reelUsed(pack), ...qs.map(reelSig)].slice(-5000); localStorage.setItem(usedKey(pack), JSON.stringify(all)); } catch { /* storage full or blocked: just forget */ }

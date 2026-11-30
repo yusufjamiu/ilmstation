@@ -530,6 +530,28 @@ export class Traffic {
   private tmp = new THREE.Vector2();
   update(dt: number, obstacles: { x: number; z: number; r: number }[], cam: THREE.Vector3) {
     const vs = this.vehicles;
+    // cars only need to look at cars near them: sort them into 48 m squares once a frame
+    const C = 48,
+      grid = new Map<number, Vehicle[]>();
+    const cell = (x: number, z: number) => (Math.floor(x / C) + 4096) * 8192 + Math.floor(z / C) + 4096;
+    for (const u of vs) {
+      const k = cell(u.mesh.position.x, u.mesh.position.z);
+      const l = grid.get(k);
+      if (l) l.push(u);
+      else grid.set(k, [u]);
+    }
+    const near: Vehicle[] = [];
+    const nearOf = (x: number, z: number) => {
+      near.length = 0;
+      const cx = Math.floor(x / C) + 4096,
+        cz = Math.floor(z / C) + 4096;
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) {
+          const l = grid.get((cx + i) * 8192 + cz + j);
+          if (l) for (const u of l) near.push(u);
+        }
+      return near;
+    };
     for (const v of vs) {
       if (v.dwell > 0) {
         v.dwell -= dt;
@@ -560,7 +582,8 @@ export class Traffic {
           v.lastHail = performance.now();
         }
       }
-      for (const u of vs)
+      const close = nearOf(v.mesh.position.x, v.mesh.position.z);
+      for (const u of close)
         if (u !== v && u.mesh.visible !== false)
           block(u.mesh.position.x, u.mesh.position.z, u.half, 1);
       // danfos stop at bus stops
@@ -595,7 +618,7 @@ export class Traffic {
       const ns = (v.s + v.v * dt) % v.path.length;
       const np = v.path.at(ns);
       let hit = false;
-      for (const u of vs) {
+      for (const u of close) {
         if (u === v) continue;
         const dx = u.mesh.position.x - np.x,
           dz = u.mesh.position.z - np.z;

@@ -233,7 +233,7 @@ export const STREETS: Record<string, Street> = {
   kingsalmanroad: {
     id: "kingsalmanroad",
     name: "King Salman Road",
-    bio: "Madinah's business district: glass towers, company offices, AlBaik, Half Million and the busiest coffee corner in town.",
+    bio: "Madinah's business district: glass towers, company offices, AlBaik, ½ Million and the busiest coffee corner in town.",
   },
   marifahstreet: {
     id: "marifahstreet",
@@ -293,14 +293,18 @@ export const STREETS: Record<string, Street> = {
   },
   iumsroad: {
     id: "iumsroad",
-    name: "University Road (Sisters)",
-    bio: "The road through the sisters' campus of the Islamic University of Madinah.",
+    name: "Taibah University Road",
+    bio: "The road through the female campus of Taibah University.",
   },
-  iumsavenue: { id: "iumsavenue", name: "Students' Avenue (Sisters)", bio: IUM_ST },
+  iumsavenue: {
+    id: "iumsavenue",
+    name: "Taibah Avenue",
+    bio: "The avenue of Taibah University's colleges, between the gate and the star roundabout.",
+  },
   iumslodge: {
     id: "iumslodge",
     name: "Al-Ilm Street",
-    bio: "Sisters' residences, bookshops and cafés outside the sisters' campus.",
+    bio: "Sisters' residences, bookshops and cafés outside Taibah University.",
   },
   miqatroad: {
     id: "miqatroad",
@@ -764,7 +768,10 @@ export type District = {
   /** Makkah and Madinah: no football pitch, police station or sisters' corner */
   holy?: boolean;
   /** a walled university campus behind the main road, entered through a named gate */
-  campus?: { gate: string; z: number; arabic?: string };
+  campus?: { gate: string; z: number; arabic?: string; style?: "ium" | "taibah" };
+  /** the name the area's layout was first built from, if it has been renamed since (so its
+      houses and shops keep their numbers) */
+  seedName?: string;
   /** a campus for brothers only or sisters only */
   only?: "brothers" | "sisters";
   /** the students' society that runs the hostels (default MSSN) */
@@ -776,7 +783,7 @@ export function hostelInfo(area: string, k: number) {
   const club = D.club ?? "MSSN";
   const ab = ["A", "B", "C"][k] ?? "A";
   // the Islamic University of Madinah: Student Hostels 1, 2 and 3 inside the campus
-  if (D.only === "sisters") return { name: `Sisters' Hostel ${k + 1}`, sisters: true };
+  if (D.only === "sisters") return { name: `Taibah Student Housing ${k + 1}`, sisters: true };
   if (D.only === "brothers") return { name: `Student Hostel ${k + 1}`, sisters: false };
   return k === 1
     ? { name: `${club} Sisters' Hostel`, sisters: true }
@@ -794,6 +801,18 @@ const IUM_COLLEGES = [
   "College of Science",
   "College of Engineering",
   "College of Computer Science",
+];
+
+/** The colleges of Taibah University (its female campus). */
+const TAIBAH_COLLEGES = [
+  "College of Medicine",
+  "College of Pharmacy",
+  "College of Engineering",
+  "College of Computer Science and Engineering",
+  "College of Science",
+  "College of Education",
+  "College of Arts and Humanities",
+  "College of Business Administration",
 ];
 
 /** A university area: faculties on the main road, and the MSSN mosque, secretariat,
@@ -821,6 +840,10 @@ function universityArea(o: {
   gate?: string;
   /** the name in Arabic on a gate built in the Madinah style */
   gateArabic?: string;
+  /** which university's buildings: the Islamic University's (default) or Taibah's */
+  style?: "ium" | "taibah";
+  /** the area's first name, if renamed (keeps the layout) */
+  seedName?: string;
   /** more places in the area */
   extra?: Landmark[];
   link?: "north" | "east" | "south";
@@ -841,8 +864,9 @@ function universityArea(o: {
     ...[-52, 26, -76, 116].map((x) => ({ x, side: "n" as const })),
   ];
   if (o.ium)
-    [-38, 38, -59, 59, -80, 80, -101, 101].forEach((x, i) => (slots[i] = { x, side: "s" }));
-  const facW = o.ium ? 19 : 22;
+    // well back from the gate (20 m of gardens), with room between the colleges
+    [-49, 49, -72, 72, -95, 95, -118, 118].forEach((x, i) => (slots[i] = { x, side: "s" }));
+  const facW = o.ium ? 17 : 22;
   const allFaculties = [...o.faculties, ...(o.more ?? [])].slice(0, slots.length);
   return {
     id: o.id,
@@ -862,7 +886,13 @@ function universityArea(o: {
     toLet: 0.5,
     shops: 0.3,
     land: 0.12,
-    campus: { gate: (o.gate ?? o.short).toUpperCase(), z: -34, arabic: o.gateArabic },
+    seedName: o.seedName,
+    campus: {
+      gate: (o.gate ?? o.short).toUpperCase(),
+      z: -34,
+      arabic: o.gateArabic,
+      style: o.style,
+    },
     streets: [
       { id: o.road, z: 0, decor: true },
       { id: o.avenue, z: -75 },
@@ -925,10 +955,12 @@ function universityArea(o: {
         kind: "office",
         name: o.club ? `${o.club} Office` : `MSSN ${o.short} Secretariat`,
         street: o.avenue,
-        x: 122,
+        // the Madinah campuses: at the back by the hostels, leaving the avenue to the colleges
+        x: o.ium ? 128 : 122,
         side: "s",
-        width: 22,
-        depth: 18,
+        width: o.ium ? 15 : 22,
+        depth: o.ium ? 16 : 18,
+        at: o.ium ? { z: -128 } : undefined,
         floors: 1,
         brand: { color: 0x1f6f63, accent: 0xfdf8ec },
         about:
@@ -940,10 +972,11 @@ function universityArea(o: {
         kind: "hangout",
         name: `MSSN ${o.short} Meeting Point`,
         street: o.avenue,
-        x: -122,
+        x: o.ium ? 84 : -122,
         side: "s",
-        width: 22,
-        depth: 18,
+        width: o.ium ? 13 : 22,
+        depth: o.ium ? 16 : 18,
+        at: o.ium ? { z: -128 } : undefined,
         about: o.about,
       },
       ...(o.extra ?? []),
@@ -966,7 +999,7 @@ export const BRANDS: Brand[] = [
   { id: "albaik", name: "AlBaik", kind: "food", bg: 0xc8102e, fg: 0xffffff, about: "Broasted chicken, garlic sauce and shrimp: the taste of the Hijaz. Queue up and order." },
   { id: "kudu", name: "Kudu", kind: "food", bg: 0xd52b1e, fg: 0xffd200, about: "Burgers, sandwiches and breakfast, Saudi style." },
   { id: "tazaj", name: "Al Tazaj", kind: "food", bg: 0x0b7a3e, fg: 0xffffff, about: "Charcoal-grilled chicken, rice and fresh bread." },
-  { id: "halfmillion", name: "Half Million", kind: "coffee", bg: 0x1b1b1b, fg: 0xf4e9d4, about: "Specialty coffee and the famous Spanish latte. Grab a cup and sit with friends." },
+  { id: "halfmillion", name: "½ Million", kind: "coffee", bg: 0x1b1b1b, fg: 0xf4e9d4, about: "Specialty coffee and the famous Spanish latte. Grab a cup and sit with friends." },
   { id: "barns", name: "Barn's", kind: "coffee", bg: 0x5a3a22, fg: 0xf2c230, about: "Coffee, cold drinks and pastries on every corner of the city." },
   { id: "drcafe", name: "Dr.Cafe Coffee", kind: "coffee", bg: 0x8b1a1a, fg: 0xffffff, about: "Hot coffee, iced drinks and cakes." },
   { id: "dunkin", name: "Dunkin'", kind: "coffee", bg: 0xff671f, fg: 0xffffff, about: "Donuts and coffee." },
@@ -3553,16 +3586,18 @@ export const DISTRICTS: District[] = [
   }),
   universityArea({
     id: "iumsisters",
-    gate: "Islamic University of Madinah · Sisters",
-    gateArabic: "الجامعة الإسلامية بالمدينة المنورة",
+    gate: "Taibah University",
+    gateArabic: "جامعة طيبة",
     ium: true,
-    name: "Islamic University (Sisters)",
-    uni: "the Islamic University of Madinah (sisters' campus)",
-    short: "IUM Sisters",
+    style: "taibah",
+    name: "Taibah University (Female)",
+    seedName: "Islamic University (Sisters)",
+    uni: "Taibah University (female campus)",
+    short: "Taibah",
     origin: { x: -4680, z: -4320 },
     highway: "University Road",
     parent: "shuran",
-    busStop: "IUM Sisters Gate",
+    busStop: "Taibah University Gate",
     road: "iumsroad",
     avenue: "iumsavenue",
     homes: "iumslodge",
@@ -3572,11 +3607,11 @@ export const DISTRICTS: District[] = [
     only: "sisters",
     club: "Student Affairs",
     clubAbout:
-      "Student Affairs of the Islamic University of Madinah: registration, free residences for students, scholarships, Qur'an circles and trips to the masjids of Madinah.",
-    faculties: IUM_COLLEGES.slice(0, 4),
-    more: IUM_COLLEGES.slice(4),
+      "Student Affairs of Taibah University (female campus): registration, free student housing, scholarships, Qur'an circles and trips to the masjids of Madinah.",
+    faculties: TAIBAH_COLLEGES.slice(0, 4),
+    more: TAIBAH_COLLEGES.slice(4),
     about:
-      "Where students of the Islamic University meet between lectures: they revise together, share notes and remind one another.",
+      "Where the students of Taibah University meet between lectures: they revise together, share notes and remind one another.",
   }),
   {
     id: "dhulhulayfah",
@@ -4216,8 +4251,8 @@ export const JUNCTION_NAME: Record<string, string> = {
   makkah: "Makkah Junction",
   madinah: "Madinah Junction",
 };
-/** Travel between cities, in game units (₦10 each). */
-/** The Haramain train between Jeddah Airport and Makkah (same city): ₦8,000. */
+/** Travel between cities, in game units (riyals). */
+/** The Haramain train between Jeddah Airport and Makkah (same city): SAR 800. */
 export const TRAIN_LOCAL = 800;
 /** Areas with a Haramain railway station. */
 export const TRAIN_STATIONS = ["jeddahairport", "haram", "nabawi"];
@@ -4727,57 +4762,57 @@ export const MARKET_TRADERS: { name: string; items: [string, string, string][] }
   {
     name: "Mama Aisha Dates",
     items: [
-      ["🌴", "Ajwa dates", "₦4,500"],
-      ["🍯", "Pure honey", "₦3,000"],
+      ["🌴", "Ajwa dates", "SAR 45"],
+      ["🍯", "Pure honey", "SAR 30"],
     ],
   },
   {
     name: "Barakah Books",
     items: [
-      ["📗", "Mushaf (Qur'an)", "₦6,000"],
-      ["📚", "Islamic storybooks", "₦2,500"],
+      ["📗", "Mushaf (Qur'an)", "SAR 60"],
+      ["📚", "Islamic storybooks", "SAR 25"],
     ],
   },
   {
     name: "Al-Noor Perfumes",
     items: [
-      ["🧴", "Oud oil", "₦5,000"],
-      ["🌸", "White musk", "₦2,000"],
+      ["🧴", "Oud oil", "SAR 50"],
+      ["🌸", "White musk", "SAR 20"],
     ],
   },
   {
     name: "Sister Halimah Abayas",
     items: [
-      ["👗", "Abaya", "₦18,000"],
-      ["🧕", "Jersey hijab", "₦3,500"],
+      ["👗", "Abaya", "SAR 180"],
+      ["🧕", "Jersey hijab", "SAR 35"],
     ],
   },
   {
     name: "Iya Basira Foodstuff",
     items: [
-      ["🍚", "Rice (5kg)", "₦9,000"],
-      ["🫘", "Beans (paint)", "₦7,500"],
+      ["🍚", "Rice (5kg)", "SAR 40"],
+      ["🫘", "Beans (paint)", "SAR 30"],
     ],
   },
   {
     name: "Prayer Mat Corner",
     items: [
-      ["🕌", "Prayer mat", "₦6,500"],
-      ["📿", "Tasbih", "₦1,000"],
+      ["🕌", "Prayer mat", "SAR 45"],
+      ["📿", "Tasbih", "SAR 10"],
     ],
   },
   {
     name: "Fresh Fruits",
     items: [
-      ["🍉", "Watermelon", "₦2,500"],
-      ["🍌", "Banana (bunch)", "₦1,500"],
+      ["🍉", "Watermelon", "SAR 25"],
+      ["🍌", "Banana (bunch)", "SAR 12"],
     ],
   },
   {
     name: "Phone Gadgets",
     items: [
-      ["📱", "Phone case", "₦2,000"],
-      ["🔌", "Fast charger", "₦4,000"],
+      ["📱", "Phone case", "SAR 20"],
+      ["🔌", "Fast charger", "SAR 40"],
     ],
   },
 ];
@@ -5006,6 +5041,8 @@ export type Job = {
   tasks: JobQ[];
   /** a job you do with your hands in the city rather than by answering questions */
   play?: "porter" | "caretaker" | "rider";
+  /** places starting with `at` that are not this workplace */
+  atNot?: string;
 };
 const J = (q: string, a: string, ...w: string[]): JobQ => {
   const o = [a, ...w];
@@ -5247,9 +5284,9 @@ export const JOBS: Job[] = [
   {
     id: "albaik",
     name: "AlBaik crew",
-    place: "AlBaik, Madinah Business District",
-    at: "office:food-albaik",
-    area: "bizdistrict",
+    place: "Any AlBaik (or the area's restaurant) in Madinah and Makkah",
+    at: "door:restaurant:food:",
+    area: "",
     pay: 45,
     hours: [11, 23],
     about: "Take orders, pack the broast and keep the queue moving with a smile.",
@@ -5264,9 +5301,10 @@ export const JOBS: Job[] = [
   {
     id: "barista",
     name: "Barista",
-    place: "Half Million, Madinah Business District",
-    at: "office:food-halfmillion",
-    area: "bizdistrict",
+    place: "Any ½ Million (or the area's café) in Madinah and Makkah",
+    at: "door:restaurant:",
+    atNot: "door:restaurant:food:",
+    area: "",
     pay: 45,
     hours: [7, 15],
     about: "Make Spanish lattes, cold brews and Arabic coffee for the morning rush.",
@@ -5956,6 +5994,8 @@ export const MENU: Dish[] = [
   { id: "suya", name: "Spanish latte & date cake", icon: "☕", points: 8, fills: 45 },
 ];
 export const EATERY_MARKUP = 1.5;
-export const eateryPrice = (d: Dish) => Math.ceil(d.points * EATERY_MARKUP);
+/** Price levels the admin sets (1 = normal); see applyPrices in prices.ts. */
+export const PRICE_X = { rent: 1, buy: 1, land: 1, shop: 1, stall: 1, food: 1 };
+export const eateryPrice = (d: Dish) => Math.ceil(d.points * EATERY_MARKUP * PRICE_X.food);
 /** At or below this, you're too hungry to do anything but eat (and pray). */
 export const HUNGRY_AT = 5;

@@ -243,7 +243,8 @@ export async function handleTts(request: Request): Promise<Response> {
   }
   // Only short lesson text, so nobody can use this to read other things on your bill
   if (english) {
-    const ok = ilang === "en" ? /^[A-Za-z0-9\s.,!?'’:;()\-]+$/.test(text) : /^[\p{L}\p{M}\p{N}\s.,!?'’:;()\-–—«»"“”،؟·۔।]+$/u.test(text);
+    // plain lesson text; quotes, dashes and ʿ/ʾ allowed (names like Duʿa, rak‘ah)
+    const ok = ilang === "en" ? /^[A-Za-z0-9\s.,!?'’‘ʿʾ"“”:;()%\-–—]+$/.test(text) : /^[\p{L}\p{M}\p{N}\s.,!?'’‘ʿʾ:;()%\-–—«»"“”،؟·۔।]+$/u.test(text);
     if (!text || text.length > 500 || !ok)
       return json({ error: "Short lesson text only (max 500 characters)." }, 400);
   } else if (!text || text.length > 120 || !/^[\u0600-\u06FF\s،.]+$/.test(text))
