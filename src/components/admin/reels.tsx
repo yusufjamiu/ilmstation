@@ -155,7 +155,8 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   }
 
   const p = list[v.i]!; const q = p.q; const revealed = v.phase === "reveal";
-  // (no "ilmstation.com" footer: the caption covers the bottom; the handle is in the brand line)
+  // ilmstation.com just above the caption zone (lower down, the platform's caption would cover it)
+  ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - BOTTOM - 30);
   // progress dots + countdown
   list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : C.soft; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, TOP + 170, 16, 0, Math.PI * 2); ctx.fill(); });
   const cx = W - SIDE - 70;
@@ -166,7 +167,7 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   let h = heights.get(p);
   const keep = PAD; PAD = SIDE;
   if (h === undefined) { const m = scratch(); h = body(m, p, v, lang, false) - 0; heights.set(p, h); }
-  const area = H - BOTTOM - BODY_TOP, used = h - 410;
+  const area = H - BOTTOM - 80 - BODY_TOP, used = h - 410; // room above the ilmstation.com line
   const dy = BODY_TOP - 410 + Math.max(0, (area - used) / 2);
   ctx.save(); ctx.translate(0, dy); body(ctx, p, v, lang, revealed); ctx.restore();
   PAD = keep;
@@ -234,7 +235,7 @@ function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string,
 }
 
 function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "choice" }>, lang: string, y: number, revealed: boolean) {
-  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - BOTTOM - (BODY_TOP - 410) - y;
+  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - BOTTOM - 80 - (BODY_TOP - 410) - y;
   let size = rtl ? 44 : 38, lines: string[][] = [], lh = 0, bh = 0;
   for (; size >= 28; size -= 2) { // the biggest text where all 4 meanings fit on screen
     ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr";
