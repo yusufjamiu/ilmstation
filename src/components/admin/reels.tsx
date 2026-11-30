@@ -422,6 +422,7 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
+  const [readQ, setReadQ] = useState(true); // read the question aloud
   // "Verses from": some juz, or one surah from verse a to verse b
   const [bySurah, setBySurah] = useState(false);
   const [sura, setSura] = useState(67); const [fromA, setFromA] = useState(1); const [toA, setToA] = useState(10);
@@ -456,8 +457,10 @@ export function ReelsSection() {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
         const prepared = pack.id === "quran" ? await prepQuran(dec, q, k, reciters) : await prepSpoken(dec, q, lang);
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
-        prepared.guide = await loadBuf(dec, guideUrl(reelPrompt(q, lang), lang)).catch(() => undefined);
-        if (!prepared.guide) throw new Error(`Couldn’t load the voice for question ${k + 1}. Try again.`); // never a silent question
+        if (readQ) { // the voice reads the question ("Finish the ayah"…) — can be turned off
+          prepared.guide = await loadBuf(dec, guideUrl(reelPrompt(q, lang), lang)).catch(() => undefined);
+          if (!prepared.guide) throw new Error(`Couldn’t load the voice for question ${k + 1}. Try again.`); // never a silent question
+        }
         list.push(prepared);
       }
 
@@ -542,6 +545,7 @@ export function ReelsSection() {
             return needs && noWords.length ? <p className="mt-2 text-xs text-muted-foreground">ℹ️ {noWords.join(", ")} only {noWords.length > 1 ? "have" : "has"} word times for the surahs done in Quiz reciters. For other surahs in Fill / Finish the ayah / Hifz check, {reciters.some((id) => !WHOLE_VERSE.includes(id)) ? "your other chosen reciters" : "Yasser Al-Dosari, Alafasy or Al-Minshawi"} will read instead.</p> : null;
           })()}</div>
       </div>}
+      <label className="mt-4 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="size-4" checked={readQ} disabled={busy} onChange={(e) => setReadQ(e.target.checked)} /> Read the question aloud (“Finish the ayah”, “Guess the surah”…)</label>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
         {status && <span className="text-sm">{status}</span>}
