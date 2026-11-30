@@ -158,22 +158,37 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   box(ctx, cx - 70, 196, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : C.chip, 18);
   ctx.fillStyle = v.phase === "count" && v.left <= 3 ? "#fff" : C.ink; ctx.font = "800 72px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText(v.phase === "count" ? String(v.left) : v.phase === "reveal" ? "✓" : String(p.secs), cx, 258);
+  // the question block sits in the middle of the free space (not stuck at the top with an empty bottom half)
+  let h = heights.get(p);
+  if (h === undefined) { const m = scratch(); h = body(m, p, v, lang, false) - 0; heights.set(p, h); }
+  const dy = Math.max(0, (H - 190 - h) / 2);
+  ctx.save(); ctx.translate(0, dy); body(ctx, p, v, lang, revealed); ctx.restore();
+}
+const heights = new WeakMap<Prepared, number>();
+let scratchCtx: CanvasRenderingContext2D | null = null;
+const scratch = () => (scratchCtx ??= Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d")!);
+type Center = (text: string, y: number, font: string, color?: string, max?: number, lh?: number) => number;
+/** The question, verse and options, drawn from y = 410; returns where it ends. */
+function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string, revealed: boolean): number {
+  const q = p.q;
+  const center: Center = (t, yy, font, color = C.ink, max = W - PAD * 2, lh = 0) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = "center"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr"; ctx.textBaseline = "middle";
+    const lines = wrap(ctx, t, max); const step = lh || Number(/(\d+)px/.exec(font)?.[1] ?? 40) * 1.15; lines.forEach((l, k) => ctx.fillText(l, W / 2, yy + k * step)); ctx.direction = "ltr"; return yy + lines.length * step; };
   // question
   let y = center(reelPrompt(q, lang), 410, "84px 'Instrument Serif'", C.ink, W - PAD * 2, 96);
   // verse / hadith / letter
-  if (q.kind === "match") { drawMatch(ctx, q, lang, y + 60, revealed); return; }
-  if (q.kind === "arrange") { drawArrange(ctx, q, y + 40, revealed); return; }
+  if (q.kind === "match") return drawMatch(ctx, q, lang, y + 60, revealed);
+  if (q.kind === "arrange") return drawArrange(ctx, q, y + 40, revealed);
   if ("verse" in q && q.verse) y = drawVerse(ctx, q, v, y + 40, revealed) + 30;
   if (p.reciter) { ctx.font = "500 32px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.fillText(p.reciter, W / 2, y + 10); }
   y += 70;
-  if (q.kind === "reveal" && !revealed) center(trIn(lang, "Say it from memory!"), y + 40, "600 56px 'Work Sans'", C.green);
-  if (q.kind !== "choice") return;
+  if (q.kind === "reveal") return revealed ? y : center(trIn(lang, "Say it from memory!"), y + 40, "600 56px 'Work Sans'", C.green);
+  if (q.kind !== "choice") return y;
   // options: Arabic on the right; names, topics and readings in Latin letters on the left
   const two = q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length <= 12));
   const long = q.options.some((o) => (o.arabic ? o.label.split(" ").length > 4 : o.label.length > 26));
   const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = long && !q.options.every((o) => o.arabic) ? 180 : 150;
   // full verse meanings: smaller text, up to 5 lines, boxes as tall as the longest meaning (and all of it fitting on screen)
-  if (q.options.some((o) => !o.arabic && !o.loc && o.label.length > 60)) { drawParagraphs(ctx, q, lang, y, revealed); return; }
+  if (q.options.some((o) => !o.arabic && !o.loc && o.label.length > 60)) return drawParagraphs(ctx, q, lang, y, revealed);
   q.options.forEach((o, k) => {
     const x = PAD + (two ? (k % 2) * (bw + 30) : 0); const yy = y + (two ? Math.floor(k / 2) : k) * (bh + 26);
     const right = k === q.answer;
@@ -207,6 +222,7 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
       if (showSub && o.sub) { ctx.font = "44px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillText(o.sub, x + bw - 36, yy + bh / 2); ctx.direction = "ltr"; }
     }
   });
+  return y + (two ? 2 : q.options.length) * (bh + 26);
 }
 
 function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "choice" }>, lang: string, y: number, revealed: boolean) {
@@ -227,6 +243,7 @@ function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind:
     const ls = lines[k]!; ls.forEach((l, li) => ctx.fillText(l, rtl ? PAD + bw - 36 : PAD + 116, yy + bh / 2 + (li - (ls.length - 1) / 2) * lh));
   });
   ctx.direction = "ltr";
+  return y + 4 * (bh + 22);
 }
 
 /** Arrange the verse: the words mixed up as tiles; at the reveal, the verse in the right order. */
@@ -245,6 +262,7 @@ function drawArrange(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "a
     row.forEach((i, k) => { const w = widths[k]!; box(ctx, x - w, yy, w, th, revealed ? C.ok : C.cream, 22); ctx.fillStyle = C.ink; ctx.font = "68px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillText(q.words[i]!, x - w / 2, yy + th / 2 + 6); x -= w + sp; });
   });
   ctx.direction = "ltr";
+  return y + rows.length * (th + 30);
 }
 /** A matching board: words on the left, partners on the right; at the reveal, pairs take one colour and a line joins them. */
 function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "match" }>, lang: string, y: number, revealed: boolean) {
@@ -267,6 +285,7 @@ function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "mat
   });
   q.left.forEach((o, i) => cell(o, PAD, y + i * step, revealed ? C.pairs[i % 4]! : C.cream));
   q.right.forEach((o, j) => { const i = q.pairs.indexOf(j); cell(o, PAD + bw + gap, y + j * step, revealed ? C.pairs[i % 4]! : C.cream); });
+  return y + 4 * step - 34;
 }
 
 /** The reel's timeline: intro, then for each question listen → countdown → answer, then the outro. */
