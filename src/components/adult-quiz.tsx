@@ -135,7 +135,10 @@ const tagOf = (s: SurahMeta) => (s.n >= 78 ? "Easy" : s.n >= 58 ? "Medium" : "Ha
 /** Bigger surahs come up more often (so the whole Qur'an is fair), but every surah can appear. */
 const pickSurah = (r: Rng, list: SurahMeta[]) => { const total = list.reduce((s, x) => s + Math.sqrt(x.ayahs), 0); let v = r() * total; for (const s of list) { v -= Math.sqrt(s.ayahs); if (v <= 0) return s; } return list[list.length - 1]!; };
 /** "Different reciter each question" deals these out evenly, like cards: everyone plays once before anyone repeats. */
-const MIX = ["dosari", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher", "alijaber", "hudhaify", "jalil"];
+const MIX = ["dosari", "alafasy", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher", "alijaber", "hudhaify", "jalil"];
+/** When a reciter can't be used for a question, these step in first (then any other with word times). */
+const BACKUPS = ["dosari", "alafasy", "minshawi"];
+const backupOrder = () => [...BACKUPS.map((k) => RECITERS.find((r) => r.key === k)!), ...RECITERS.filter((r) => r.words && !BACKUPS.includes(r.key))];
 let bag: string[] = [];
 function nextMixed(words: boolean): Reciter {
   for (let round = 0; round < 2; round++) {
@@ -144,7 +147,7 @@ function nextMixed(words: boolean): Reciter {
     if (i >= 0) { const k = bag.splice(i, 1)[0]; return RECITERS.find((r) => r.key === k)!; }
     bag = []; // only reciters without word times are left: start a new round
   }
-  return RECITERS.find((r) => r.words)!;
+  return backupOrder()[0]!;
 }
 /** `words`: this question hides a word, so it needs a reciter whose recitation can stop just before it. */
 const reciterFor = (c: Ctx, words = false) => {
@@ -996,7 +999,7 @@ function useRecital() {
     void (async () => {
       let tr = await trackFor(rec); let backup: string | null = null; let span = spanOf(tr);
       if (needWords && !span) {
-        for (const R of RECITERS.filter((x) => x.words && x.key !== rec.reciter.key)) {
+        for (const R of backupOrder().filter((x) => x.key !== rec.reciter.key)) {
           const t2 = await trackFor({ ...rec, reciter: R }); const s2 = spanOf(t2);
           if (s2) { tr = t2; span = s2; backup = R.name; break; }
         }

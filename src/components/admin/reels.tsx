@@ -357,7 +357,9 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
   const rec = q.rec!;
   // the chosen reciters take turns (question 1 → first, question 2 → second…); the others are backups if one has no timing
   const mine = RECITERS.filter(([id]) => picked.includes(id)); const list = mine.length ? mine : RECITERS;
-  const order = [...list.slice(k % list.length), ...list.slice(0, k % list.length), ...RECITERS.filter((r) => !list.includes(r))];
+  const firstBackups = ["app:dosari", "ar.alafasy", "ar.minshawi"]; // these step in first when a chosen reciter can't be used
+  const rest = RECITERS.filter((r) => !list.includes(r)).sort((x, y) => (firstBackups.includes(y[0]) ? 1 : 0) - (firstBackups.includes(x[0]) ? 1 : 0));
+  const order = [...list.slice(k % list.length), ...list.slice(0, k % list.length), ...rest];
   // this question needs word times if the reciter must stop before a hidden word or start in the middle of the verse
   const needWords = q.stopBefore !== undefined && q.stopBefore > 0 || !!q.ans?.from || q.ans?.to !== undefined;
   const bufs = new Map<string, Promise<AudioBuffer | null>>();
