@@ -27,6 +27,8 @@ const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.hu
   // Their audio is one file per surah, so only surahs up to about 8 MB (most short surahs) can be used; longer ones fall back to another reciter.
   ["app:dosari", "Yasser Al-Dosari"], ["app:shuraim", "Saud Ash-Shuraim"], ["app:maher", "Maher Al-Muaiqly"], ["app:ayyub", "Muhammad Ayyub"], ["app:raad", "Raad Al-Kurdi"],
   ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:jalil", "Khalid Al-Jalil"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"]];
+/** Reciters with no Quran.com word times (unless made in Admin → Quiz reciters). */
+const WHOLE_VERSE = ["app:maher", "app:ayyub", "app:raad", "app:juhani", "app:alijaber", "app:hudhaify", "app:jalil", "app:ghamdi", "app:baleela"];
 type Src = { url: string; base: number; end?: number; segs: number[][] }; // base/end: where the verse is in the file (ms)
 const appCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; url?: string; words?: number[][] }> } | null>>();
 /** Where one verse is, for any reciter: its file, where the verse starts and ends in it, and the word times (if any). */
@@ -533,7 +535,12 @@ export function ReelsSection() {
             </div>}
         </div>
         <div><p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>
-          <div className="mt-2 flex flex-wrap gap-2">{RECITERS.map(([id, name]) => <button type="button" key={id} disabled={busy} className={chip(reciters.includes(id))} onClick={() => { const next = toggle(reciters, id); setReciters(next.length ? next : reciters); }}>{reciters.includes(id) ? "✓ " : ""}{name}</button>)}</div></div>
+          <div className="mt-2 flex flex-wrap gap-2">{RECITERS.map(([id, name]) => <button type="button" key={id} disabled={busy} className={chip(reciters.includes(id))} onClick={() => { const next = toggle(reciters, id); setReciters(next.length ? next : reciters); }}>{reciters.includes(id) ? "✓ " : ""}{name}</button>)}</div>
+          {(() => { // say up front who will step in for the "hidden word" games
+            const hidden = ["finish", "fill", "huffaz"]; const needs = games.length === 0 || games.some((g) => hidden.includes(g));
+            const noWords = RECITERS.filter(([id]) => reciters.includes(id) && WHOLE_VERSE.includes(id)).map(([, n]) => n);
+            return needs && noWords.length ? <p className="mt-2 text-xs text-muted-foreground">ℹ️ {noWords.join(", ")} {noWords.length > 1 ? "have" : "has"} no word times yet (make them in Quiz reciters). For Fill / Finish the ayah / Hifz check, {reciters.some((id) => !WHOLE_VERSE.includes(id)) ? "your other chosen reciters" : "Yasser Al-Dosari, Alafasy or Al-Minshawi"} will read instead.</p> : null;
+          })()}</div>
       </div>}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
