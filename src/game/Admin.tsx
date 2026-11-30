@@ -58,25 +58,28 @@ const when = (t: number) =>
     minute: "2-digit",
   });
 
-export default function Admin() {
+export type WorldTab =
+  | "overview"
+  | "reports"
+  | "ads"
+  | "award"
+  | "mssn"
+  | "nasheeds"
+  | "sponsored"
+  | "races"
+  | "content"
+  | "fresh"
+  | "players"
+  | "rentals"
+  | "prices"
+  | "notice";
+
+/** `only` shows one tab with no page frame, for the main IlmStation admin sidebar. */
+export default function Admin({ only }: { only?: WorldTab } = {}) {
   const [state, setState] = useState<"loading" | "out" | "no" | "yes">("loading");
   const [user, setUser] = useState<User | null>(null);
-  const [tab, setTab] = useState<
-    | "overview"
-    | "reports"
-    | "ads"
-    | "award"
-    | "mssn"
-    | "nasheeds"
-    | "sponsored"
-    | "races"
-    | "content"
-    | "fresh"
-    | "players"
-    | "rentals"
-    | "prices"
-    | "notice"
-  >("overview");
+  const [picked, setTab] = useState<WorldTab>("overview");
+  const tab = only ?? picked;
   useEffect(() => {
     let off = () => {};
     fb()
@@ -94,6 +97,12 @@ export default function Admin() {
     return () => off();
   }, []);
 
+  if (only && state !== "yes")
+    return (
+      <p className="text-[14px]">
+        {state === "loading" ? "Checking your account…" : "This account is not an IlmWorld admin."}
+      </p>
+    );
   if (state === "loading") return <Shell>Checking your account…</Shell>;
   if (state === "out")
     return (
@@ -135,19 +144,8 @@ export default function Admin() {
     ["content", "📚 Content"],
     ["fresh", "🔄 Fresh start"],
   ];
-  return (
-    <Shell wide>
-      <div className="mb-4 flex flex-wrap gap-2">
-        {tabs.map(([k, label]) => (
-          <button
-            key={k}
-            onClick={() => setTab(k)}
-            className={`rounded-xl px-4 py-2 text-[14px] font-bold ${tab === k ? "bg-[#1f6f63] text-white" : "bg-white"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+  const body = (
+    <>
       {tab === "overview" && <Overview />}
       {tab === "players" && <Players />}
       {tab === "rentals" && <Rentals />}
@@ -162,6 +160,23 @@ export default function Admin() {
       {tab === "races" && <RacesAdmin />}
       {tab === "content" && <ContentAdmin />}
       {tab === "fresh" && <FreshStart />}
+    </>
+  );
+  if (only) return <div className="max-w-3xl text-[#10201e]">{body}</div>;
+  return (
+    <Shell wide>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {tabs.map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => setTab(k)}
+            className={`rounded-xl px-4 py-2 text-[14px] font-bold ${tab === k ? "bg-[#1f6f63] text-white" : "bg-white"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {body}
     </Shell>
   );
 }
