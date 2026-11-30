@@ -1532,8 +1532,8 @@ const AWNINGS = [0x3fa79a, 0xf2c230, 0x6aa84f, 0xe8584a, 0xff8a3d, 0x6b8be8, 0xd
 const PRODUCE = [0xe8443a, 0xf2a03a, 0xf2d33a, 0x6aa84f, 0x8a3a8a, 0xf28aa0];
 /** A row of market stalls: striped canopies with scalloped edges, wooden counters, crates of
     fruit and vegetables, potted plants, and string lights between the stalls. */
-export function stallRow(b: Batch, o: { x0: number; x1: number; z: number; turn: number }) {
-  const { to, colliders, solid } = frame(b, 0, o.z, o.turn);
+export function stallRow(b: Batch, o: { x0: number; x1: number; z: number; turn: number; x?: number }) {
+  const { to, colliders, solid } = frame(b, o.x ?? 0, o.z, o.turn);
   const SW = 5,
     SD = 4;
   const units: { center: Placed; front: Placed; lx: number }[] = [];
@@ -2139,8 +2139,8 @@ export function fillingStation(b: Batch, o: { x: number; z: number; turn: number
   b.box(0.35, 7, 0.35, steel, px, 0, pz);
   b.box(2.8, 3.2, 0.3, green, px, 6.5, pz);
   b.plane(2.4, 0.8, textMat("BARAKAH", { bg: "#1d7a3a", fg: "#fdf8ec" }), px, 9.0, pz + 0.17);
-  b.plane(2.4, 0.7, textMat("PETROL ₦7/L", { bg: "#fdf8ec", fg: "#1a1a1a" }), px, 7.9, pz + 0.17);
-  b.plane(2.4, 0.7, textMat("DIESEL ₦8/L", { bg: "#fdf8ec", fg: "#1a1a1a" }), px, 7.1, pz + 0.17);
+  b.plane(2.4, 0.7, textMat("PETROL SAR 0.70/L", { bg: "#fdf8ec", fg: "#1a1a1a" }), px, 7.9, pz + 0.17);
+  b.plane(2.4, 0.7, textMat("DIESEL SAR 0.80/L", { bg: "#fdf8ec", fg: "#1a1a1a" }), px, 7.1, pz + 0.17);
   solid(px - 0.25, px + 0.25, pz - 0.25, pz + 0.25);
   const spot = to(0, cz + 4.2);
   b.base.identity();
