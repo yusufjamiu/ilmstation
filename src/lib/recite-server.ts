@@ -7,7 +7,7 @@ import { admin } from "./money-server";
 import { surahList } from "../components/quran-data";
 
 const QDC: Record<string, number> = { alafasy: 7, sudais: 3, husary: 6, minshawi: 9, abdulbasit: 2, dosari: 97, shuraim: 10, shatri: 4 };
-const MP3Q: Record<string, number> = { raad: 221, juhani: 62, alijaber: 76, hudhaify: 74, ghamdi: 30, baleela: 217 };
+const MP3Q: Record<string, number> = { raad: 221, juhani: 62, alijaber: 76, hudhaify: 74, jalil: 20, ghamdi: 30, baleela: 217 };
 const CDN: Record<string, [string, number]> = { maher: ["ar.mahermuaiqly", 128], ayyub: ["ar.muhammadayyoub", 128] };
 const LETTER = /[\u0621-\u064A\u0671-\u06D3]/;
 
