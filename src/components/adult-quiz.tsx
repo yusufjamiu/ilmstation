@@ -10,7 +10,8 @@ import { ANGELS, BEFORE, EVENTS, INYEAR, NUMS, PEOPLE, PLACES, SL, TITLES, WHERE
 import { AWORDS, PERSONS, PICTURE, conjugate, type AWord } from "@/components/arabiyyah-data";
 import { hasQuranTranslation, quranEdition, useLanguage } from "@/components/language";
 import { usePlaytime, TimeUp, KidGames, useAdminGames } from "@/components/kids";
-import { auth } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { doc as fDoc, getDoc as fGet, setDoc as fSet } from "firebase/firestore";
 import { awardXp } from "@/lib/xp";
 import { cn } from "@/lib/utils";
 
@@ -1674,7 +1675,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
   };
   const begin = () => {
     setErr(false); setRound(0); setScore(0); setStreak(0); setFinished(false); t0.current = Date.now();
-    start().then((s) => { session.current = s; setTotal(s.total); loadNext(true); }).catch(() => setErr(true));
+    start().then((s) => { session.current = daily ? s : freshSession(s, topic.split(":")[0]!.trim()); setTotal(s.total); loadNext(true); }).catch(() => setErr(true));
   };
   useEffect(begin, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1934,6 +1935,40 @@ export const REEL_PACKS: ReelPack[] = [
 /* The reel maker remembers which questions were already made into reels (on this browser), so each new
    reel uses fresh ones. When a game has none left, it starts over for that game only. */
 const usedKey = (pack: string) => `iq_reel_used_${pack}`;
+
+/* Players get fresh questions: each question they've seen is remembered (a short code per question, on this device and,
+   the most recent ones, on their account), and skipped until that game has none left; then that game quietly starts over. */
+const qCode = (q: Q) => { const t = reelSig(q); let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return `${q.pk}:${(h >>> 0).toString(36)}`; };
+const seenMem = new Map<string, Set<string>>();
+let accountSeen: Promise<Record<string, string[]>> | null = null;
+function seenFor(subject: string): Set<string> {
+  if (!seenMem.has(subject)) {
+    let local: string[] = []; try { local = JSON.parse(localStorage.getItem(`iq_seen_${subject}`) ?? "[]") as string[]; } catch { /* none */ }
+    const set = new Set(local); seenMem.set(subject, set);
+    const u = auth.currentUser;
+    if (u) { accountSeen ??= fGet(fDoc(db, "profiles", u.uid)).then((d) => ((d.data()?.quizSeen ?? {}) as Record<string, string[]>)).catch(() => ({})); void accountSeen.then((m) => { for (const k of m[subject] ?? []) set.add(k); }); }
+  }
+  return seenMem.get(subject)!;
+}
+let saveTimer: number | undefined;
+function saveSeen(subject: string) {
+  const all = [...seenFor(subject)].slice(-4000);
+  try { localStorage.setItem(`iq_seen_${subject}`, JSON.stringify(all)); } catch { /* storage full */ }
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => { const u = auth.currentUser; if (u) void fSet(fDoc(db, "profiles", u.uid), { quizSeen: { [subject]: all.slice(-300) } }, { merge: true }).catch(() => {}); }, 4000);
+}
+/** Wrap a quiz so it skips questions this player has seen; when a game runs out, it starts over (no message). */
+function freshSession(s: Session, subject: string): Session {
+  const seen = seenFor(subject); const thisRound = new Set<string>();
+  return { ...s, next: async () => {
+    let q = await s.next();
+    for (let t = 0; t < 8 && (seen.has(qCode(q)) || thisRound.has(qCode(q))); t++) q = await s.next();
+    const code = qCode(q);
+    if (seen.has(code)) for (const k of [...seen]) if (k.startsWith(`${q.pk}:`)) seen.delete(k); // this game has run out: start over
+    seen.delete(code); seen.add(code); thisRound.add(code); saveSeen(subject);
+    return q;
+  } };
+}
 const reelSig = (q: Q) => [q.pk, q.prompt, "verse" in q && q.verse ? q.verse.join(" ") : "", q.kind === "choice" ? q.options[q.answer]?.label : "", q.kind === "match" ? q.left.map((o) => o.label).sort().join("|") : "", q.kind === "choice" && q.blank !== undefined ? String(q.blank) : ""].join("¦");
 function reelUsed(pack: string): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(usedKey(pack)) ?? "[]") as string[]); } catch { return new Set(); } }
 /** Call once a reel is made: its questions won't be picked again until the game runs out. */
