@@ -437,6 +437,33 @@ export async function handlePremium(request: Request): Promise<Response> {
     return json({ ok: true, until });
   }
 
+  if (action === "redeemCode") {                       // influencer codes: free Premium days, once per person
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pdb: any = typeof (a as any).db === "function" ? (a as any).db() : (a as any).db;
+    const code = String(data.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+    if (code.length < 3) return json({ ok: false, error: "Enter a valid code." });
+    const t0 = Date.now();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const out = await pdb.runTransaction(async (tx: any) => {
+        const cref = pdb.doc(`promoCodes/${code}`), uref = pdb.doc(`promoCodes/${code}/uses/${uid}`), eref = pdb.doc(`entitlements/${uid}`);
+        const [c, used, e] = await Promise.all([tx.get(cref), tx.get(uref), tx.get(eref)]);
+        if (!c.exists || c.get("active") === false) return { ok: false, error: "That code isn't valid." };
+        if (Number(c.get("ends") ?? 0) && Number(c.get("ends")) < t0) return { ok: false, error: "That code has ended." };
+        const max = Number(c.get("max") ?? 0), n = Number(c.get("used") ?? 0);
+        if (max > 0 && n >= max) return { ok: false, error: "That code has been fully used." };
+        if (used.exists) return { ok: false, error: "You've already used this code." };
+        const days = Math.max(1, Number(c.get("days") ?? 30));
+        const cur = Number(e.get("premiumUntil") ?? 0); const keep = cur > t0;
+        const until = Math.max(t0, cur) + days * 86400000;
+        tx.set(eref, { premiumUntil: until, lastCode: code, ...(keep ? {} : { plan: "code", source: "code" }) }, { merge: true });
+        tx.set(cref, { used: n + 1 }, { merge: true });
+        tx.set(uref, { uid, at: t0, days });
+        return { ok: true, until, days };
+      });
+      return json(out);
+    } catch { return json({ ok: false, error: "Couldn't apply the code. Try again." }); }
+  }
   if (action === "grant") {
     if (!(await a.db.doc(`admins/${uid}`).get()).exists) return json({ ok: false, error: "Admins only." }, 403);
     const days = int(data.days, 1, 3650);
