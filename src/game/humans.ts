@@ -49,6 +49,12 @@ type Rig = {
   bat?: { mesh: THREE.Object3D; t: number } | null;
   /** something carried for work: a load on the head, a parcel in both hands or a broom */
   carry?: { mesh: THREE.Object3D; how: Carry; sweep: number } | null;
+  /** the figure's parts, and whether they cast a shadow just now (only people near the
+      camera do: a shadow means drawing every person twice) */
+  skins: THREE.SkinnedMesh[];
+  shadow: boolean;
+  /** drawn at all (people far from the camera are too small to see) */
+  shown: boolean;
 };
 export type Carry = "head" | "hands" | "broom";
 
@@ -778,10 +784,12 @@ export function makeHuman(look: Look) {
   const root = cloneSkinned(t) as THREE.Object3D;
   root.scale.setScalar(HUMAN_SCALE);
   const bones: Record<string, THREE.Bone> = {};
+  const skins: THREE.SkinnedMesh[] = [];
   root.traverse((o) => {
     if ((o as THREE.Bone).isBone) bones[bn(o.name)] = o as THREE.Bone;
     const m = o as THREE.SkinnedMesh;
     if (m.isSkinnedMesh) {
+      skins.push(m);
       m.material = material(m.userData.role ?? "skin", look, !!m.userData.double);
       m.castShadow = true;
       // only drawn when on screen: a sphere round the standing figure, made roomy enough for
@@ -815,6 +823,9 @@ export function makeHuman(look: Look) {
     speed: 0,
     posed: false,
     once: null,
+    skins,
+    shadow: true,
+    shown: true,
   };
   rigs.add(rig);
   root.userData.rig = rig;
@@ -1030,13 +1041,31 @@ export function sitHuman(o: THREE.Object3D) {
 const camPos = new THREE.Vector3(),
   tmp = new THREE.Vector3();
 /** Run every frame: blends idle/walk/run and plays the animation of people near the camera. */
+/** people closer than this to the camera cast a shadow */
+const SHADOW_NEAR = 28;
+/** people further than this from the camera are not drawn */
+let peopleFar = 80;
+export function setPeopleFar(m: number) {
+  peopleFar = m;
+}
 export function tickHumans(dt: number, camera: THREE.Camera, radius = 70) {
   camera.getWorldPosition(camPos);
   for (const r of rigs) {
-    if (r.posed) continue;
     if (!r.root.parent) continue;
     r.root.getWorldPosition(tmp);
-    if (tmp.distanceToSquared(camPos) > radius * radius) continue;
+    const d2 = tmp.distanceToSquared(camPos);
+    const shadow = d2 < SHADOW_NEAR * SHADOW_NEAR;
+    if (shadow !== r.shadow) {
+      r.shadow = shadow;
+      for (const m of r.skins) m.castShadow = shadow;
+    }
+    const shown = d2 < peopleFar * peopleFar;
+    if (shown !== r.shown) {
+      r.shown = shown;
+      for (const m of r.skins) m.visible = shown;
+    }
+    if (r.posed) continue;
+    if (d2 > radius * radius) continue;
     r.gait += (r.target - r.gait) * Math.min(1, dt * 7);
     const g = r.gait;
     const idle = Math.max(0, 1 - g),

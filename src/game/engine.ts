@@ -92,6 +92,7 @@ import {
   setGait,
   sitHuman,
   tickHumans,
+  setPeopleFar,
   type Outfit,
   type Look,
   rigBat,
@@ -15277,6 +15278,36 @@ export class IlmCityEngine {
     return phone ? 1.5 : 2;
   }
   private frameNo = 0;
+  /** Room lights (every interior has one) are far from the city but every lamp that is on
+      costs every pixel on screen, so a light is only on when the camera is near it. */
+  private pointLights: THREE.PointLight[] = [];
+  private lightScan = 0;
+  private lightWhere = "";
+  private cullLights() {
+    // going in or out: decide at once, so a room is never dark for a moment
+    if (this.where !== this.lightWhere) {
+      this.lightWhere = this.where;
+      this.lightScan = 0;
+    }
+    if (this.lightScan-- <= 0) {
+      this.lightScan = 90;
+      const all: THREE.PointLight[] = [];
+      this.scene.traverse((o) => {
+        if ((o as THREE.PointLight).isPointLight) all.push(o as THREE.PointLight);
+      });
+      this.pointLights = all;
+    } else if (this.lightScan % 6) return;
+    const c = this.camera.position,
+      w = new THREE.Vector3();
+    for (const l of this.pointLights) {
+      l.getWorldPosition(w);
+      const reach = (l.distance || 200) + 40;
+      const on = l.intensity > 0 && (w.x - c.x) ** 2 + (w.z - c.z) ** 2 < reach * reach;
+      if (l.visible !== on) l.visible = on;
+    }
+  }
+  /** seconds you have stood still (the background building waits for that) */
+  private stillFor = 0;
   /** Smooth: fewer pixels, no shadows, a shorter view. Beautiful: everything. */
   setQuality(q: "low" | "high", auto = false) {
     this.low = q === "low";
@@ -15291,6 +15322,7 @@ export class IlmCityEngine {
       this.sun.shadow.map = null;
     }
     this.viewDist = this.low ? 220 : 300;
+    setPeopleFar(this.low ? 55 : 80);
     this.camera.far = this.low ? 400 : 600;
     this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
@@ -15310,12 +15342,15 @@ export class IlmCityEngine {
       f.t += dt;
       f.frames++;
       if (f.t > 8) {
-        f.checked = true;
-        // under 28 frames a second feels sluggish: switch to smooth
+        // under 28 frames a second feels sluggish: switch to smooth. Checked again every
+        // 8 seconds, since a phone or tablet that gets hot slows down later on.
         if (f.frames / f.t < 28) {
+          f.checked = true;
           this.setQuality("low", true);
           this.onSlowPhone?.();
         }
+        f.t = 0;
+        f.frames = 0;
       }
     }
     this.raf = requestAnimationFrame(this.loop);
@@ -15328,8 +15363,13 @@ export class IlmCityEngine {
     } catch (err) {
       console.warn("IlmCity: a frame could not be drawn", err);
     }
-    // the next area, built a few milliseconds a frame so the game never freezes
-    if (this.stepping && !this.cine) this.runSteps(this.low ? 4 : 6);
+    // the next area, built a few milliseconds a frame so the game never freezes; never
+    // while you are walking or driving, so moving always feels instant
+    const busy =
+      this.moveVec().lengthSq() > 0 || !!this.tapTarget || !!this.pathWalk || this.driving;
+    if (busy) this.stillFor = 0;
+    else this.stillFor += dt;
+    if (this.stepping && !this.cine && this.stillFor > 0.4) this.runSteps(this.low ? 3 : 5);
   };
 
   private moveVec() {
@@ -15990,16 +16030,18 @@ export class IlmCityEngine {
       }
 
     this.updateUhudSky();
+    this.cullLights();
     // neighbours (passers-by far from the camera are hidden and stand still)
     const camP = this.camera.position;
-    const crowdCap = Math.max(20, 120 - this.remotes.size * 4);
+    const crowdCap = Math.max(20, (this.low ? 70 : 120) - this.remotes.size * 4);
+    const seeTo = this.low ? 70 : 100;
     for (const w of this.walkers) {
       if (w.crowd !== undefined) {
         const par = w.g.parent;
         if (!par?.visible) continue;
         const dx = Math.abs(w.g.position.x + par.position.x - camP.x),
           dz = Math.abs(w.g.position.z + par.position.z - camP.z);
-        w.g.visible = w.crowd < crowdCap && dx < 120 && dz < 120 && this.where === "out";
+        w.g.visible = w.crowd < crowdCap && dx < seeTo && dz < seeTo && this.where === "out";
         if (!w.g.visible) continue;
         // full detail close to you, a simple figure further away
         const close = dx < 40 && dz < 40;
