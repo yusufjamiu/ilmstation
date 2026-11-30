@@ -33,7 +33,10 @@ async function verseSource(id: string, surah: number, ayah: number): Promise<Src
   if (v.url) return { url: v.url, base: 0, segs: v.words ?? [] }; // one file per verse
   return { url: j.url, base: v.from, end: v.to, segs: v.words ?? [] };
 }
-const C = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17" };
+/** Light and dark looks for the reel. */
+const LIGHT = { bg: "#f7f2e7", ink: "#1c1a17", cream: "#fdf8ec", gold: "#e6b84a", green: "#2f7352", muted: "#6b6559", line: "#1c1a17", shadow: "#1c1a17", soft: "#d8d1c2", chip: "#e9e3d6", faded: "#a59f92", ok: "#c9f2dc", pairs: ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"] };
+const DARK: typeof LIGHT = { bg: "#14130f", ink: "#f4eee2", cream: "#24221c", gold: "#e6b84a", green: "#3f9a6c", muted: "#a59f92", line: "#f4eee2", shadow: "#000000", soft: "#3a372f", chip: "#2e2b25", faded: "#6f6a5e", ok: "#2e5a43", pairs: ["#2e5a43", "#26476a", "#6a4128", "#553063"] };
+let C = LIGHT;
 const RTL = new Set(["ar", "ur"]);
 
 type Clip = { buf: AudioBuffer; from: number; to?: number; words?: number[][] }; // seconds; words = light up the verse on screen
@@ -59,7 +62,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number) {
   return out;
 }
 function box(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, r = 28) {
-  ctx.fillStyle = C.ink; ctx.beginPath(); ctx.roundRect(x + 8, y + 10, w, h, r); ctx.fill(); // shadow
+  ctx.fillStyle = C.shadow; ctx.beginPath(); ctx.roundRect(x + 8, y + 10, w, h, r); ctx.fill(); // shadow
   ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
   ctx.lineWidth = 5; ctx.strokeStyle = C.line; ctx.stroke();
 }
@@ -148,9 +151,9 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   const p = list[v.i]!; const q = p.q; const revealed = v.phase === "reveal";
   ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - 110);
   // progress dots + countdown
-  list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : "#d8d1c2"; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, 250, 16, 0, Math.PI * 2); ctx.fill(); });
+  list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : C.soft; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, 250, 16, 0, Math.PI * 2); ctx.fill(); });
   const cx = W - PAD - 70;
-  box(ctx, cx - 70, 196, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : "#e9e3d6", 18);
+  box(ctx, cx - 70, 196, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : C.chip, 18);
   ctx.fillStyle = v.phase === "count" && v.left <= 3 ? "#fff" : C.ink; ctx.font = "800 72px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText(v.phase === "count" ? String(v.left) : v.phase === "reveal" ? "✓" : String(p.secs), cx, 258);
   // question
@@ -173,7 +176,7 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
     const x = PAD + (two ? (k % 2) * (bw + 30) : 0); const yy = y + (two ? Math.floor(k / 2) : k) * (bh + 26);
     const right = k === q.answer;
     box(ctx, x, yy, bw, bh, revealed && right ? C.green : C.cream);
-    const ink = revealed && right ? "#fff" : revealed ? "#a59f92" : C.ink;
+    const ink = revealed && right ? "#fff" : revealed ? C.faded : C.ink;
     ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x + 60, yy + bh / 2, 32, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = ink; ctx.font = "700 34px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ABCD"[k]!, x + 60, yy + bh / 2);
     const inner = bw - 150;
@@ -215,7 +218,7 @@ function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind:
   q.options.forEach((_, k) => {
     const yy = y + k * (bh + 22); const right = k === q.answer;
     box(ctx, PAD, yy, bw, bh, revealed && right ? C.green : C.cream);
-    const ink = revealed && right ? "#fff" : revealed ? "#a59f92" : C.ink;
+    const ink = revealed && right ? "#fff" : revealed ? C.faded : C.ink;
     ctx.direction = "ltr"; ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(PAD + 60, yy + bh / 2, 30, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = ink; ctx.font = "700 32px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ABCD"[k]!, PAD + 60, yy + bh / 2);
     ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr"; ctx.textAlign = rtl ? "right" : "left";
@@ -237,11 +240,10 @@ function drawArrange(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "a
   rows.forEach((row, ri) => {
     const widths = row.map((i) => ctx.measureText(q.words[i]!).width + 60); const total = widths.reduce((a, b) => a + b, 0) + sp * (row.length - 1);
     let x = W / 2 + total / 2; const yy = y + ri * (th + 30);
-    row.forEach((i, k) => { const w = widths[k]!; box(ctx, x - w, yy, w, th, revealed ? "#c9f2dc" : C.cream, 22); ctx.fillStyle = C.ink; ctx.font = "68px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillText(q.words[i]!, x - w / 2, yy + th / 2 + 6); x -= w + sp; });
+    row.forEach((i, k) => { const w = widths[k]!; box(ctx, x - w, yy, w, th, revealed ? C.ok : C.cream, 22); ctx.fillStyle = C.ink; ctx.font = "68px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillText(q.words[i]!, x - w / 2, yy + th / 2 + 6); x -= w + sp; });
   });
   ctx.direction = "ltr";
 }
-const PAIRS = ["#d7ecd9", "#cfe3f7", "#f7d9c4", "#efd9f7"];
 /** A matching board: words on the left, partners on the right; at the reveal, pairs take one colour and a line joins them. */
 function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "match" }>, lang: string, y: number, revealed: boolean) {
   const gap = 90, bw = (W - PAD * 2 - gap) / 2, bh = 190, step = bh + 34;
@@ -261,8 +263,8 @@ function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "mat
     const j = q.pairs[i]!; ctx.strokeStyle = C.ink; ctx.lineWidth = 8; ctx.beginPath();
     ctx.moveTo(PAD + bw, y + i * step + bh / 2); ctx.lineTo(PAD + bw + gap, y + j * step + bh / 2); ctx.stroke();
   });
-  q.left.forEach((o, i) => cell(o, PAD, y + i * step, revealed ? PAIRS[i % 4]! : C.cream));
-  q.right.forEach((o, j) => { const i = q.pairs.indexOf(j); cell(o, PAD + bw + gap, y + j * step, revealed ? PAIRS[i % 4]! : C.cream); });
+  q.left.forEach((o, i) => cell(o, PAD, y + i * step, revealed ? C.pairs[i % 4]! : C.cream));
+  q.right.forEach((o, j) => { const i = q.pairs.indexOf(j); cell(o, PAD + bw + gap, y + j * step, revealed ? C.pairs[i % 4]! : C.cream); });
 }
 
 /** The reel's timeline: intro, then for each question listen → countdown → answer, then the outro. */
@@ -377,6 +379,7 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
+  const [dark, setDark] = useState(false);
   const [level, setLevel] = useState("easy");
   const [lang, setLang] = useState("en");
   const [status, setStatus] = useState("");
@@ -389,6 +392,7 @@ export function ReelsSection() {
   async function make() {
     setBusy(true); setVideo(null);
     try {
+      C = dark ? DARK : LIGHT; // the look for this reel
       if (typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined") throw new Error("This browser can’t make videos. Use Chrome on a computer.");
       const vcfg: VideoEncoderConfig = { codec: "avc1.640032", width: W, height: H, bitrate: 6_000_000, framerate: FPS };
       if (!(await VideoEncoder.isConfigSupported(vcfg)).supported) throw new Error("This browser can’t make MP4 video. Use Chrome on a computer.");
@@ -453,9 +457,10 @@ export function ReelsSection() {
   return <Page eyebrow="Social" title="Reels">
     <Panel title="Make a quiz reel" tag="1080×1920 MP4">
       <p className="text-sm text-muted-foreground">4 questions (Qur’an, Hadith or Qira’ah) with the reciter or reader, countdown and answers, ending with “What’s your score? Comment below”. The video is built frame by frame, so the sound always matches the picture. Use Chrome on a computer.</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid gap-3 sm:grid-cols-4">
         <Field label="Subject"><select className={inputCls} value={packId} onChange={(e) => choosePack(e.target.value)} disabled={busy}>{REEL_PACKS.map((x) => <option key={x.id} value={x.id}>{x.emoji} {x.title.replace(" quiz", "")}</option>)}</select></Field>
         {pack.levels.length > 0 && pack.id !== "quran" && <Field label="Level"><select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>{pack.levels.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}
+        <Field label="Look"><select className={inputCls} value={dark ? "dark" : "light"} onChange={(e) => setDark(e.target.value === "dark")} disabled={busy}><option value="light">☀️ Light</option><option value="dark">🌙 Dark</option></select></Field>
         <Field label="Language"><select className={inputCls} value={lang} onChange={(e) => setLang(e.target.value)} disabled={busy}>{LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
       </div>
       <div className="mt-4">
