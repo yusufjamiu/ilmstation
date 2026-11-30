@@ -539,7 +539,7 @@ export function ReelsSection() {
           {(() => { // say up front who will step in for the "hidden word" games
             const hidden = ["finish", "fill", "huffaz"]; const needs = games.length === 0 || games.some((g) => hidden.includes(g));
             const noWords = RECITERS.filter(([id]) => reciters.includes(id) && WHOLE_VERSE.includes(id)).map(([, n]) => n);
-            return needs && noWords.length ? <p className="mt-2 text-xs text-muted-foreground">ℹ️ {noWords.join(", ")} {noWords.length > 1 ? "have" : "has"} no word times yet (make them in Quiz reciters). For Fill / Finish the ayah / Hifz check, {reciters.some((id) => !WHOLE_VERSE.includes(id)) ? "your other chosen reciters" : "Yasser Al-Dosari, Alafasy or Al-Minshawi"} will read instead.</p> : null;
+            return needs && noWords.length ? <p className="mt-2 text-xs text-muted-foreground">ℹ️ {noWords.join(", ")} only {noWords.length > 1 ? "have" : "has"} word times for the surahs done in Quiz reciters. For other surahs in Fill / Finish the ayah / Hifz check, {reciters.some((id) => !WHOLE_VERSE.includes(id)) ? "your other chosen reciters" : "Yasser Al-Dosari, Alafasy or Al-Minshawi"} will read instead.</p> : null;
           })()}</div>
       </div>}
       <div className="mt-4 flex flex-wrap items-center gap-3">

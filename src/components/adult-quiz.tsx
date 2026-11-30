@@ -142,25 +142,31 @@ const backupOrder = () => [...BACKUPS.map((k) => RECITERS.find((r) => r.key === 
 let bag: string[] = [];
 /** Reciters without Quran.com word times whose word times were made in Admin → Quiz reciters (seen while playing):
     from then on they also read in the "hidden word" games. If one has none for a particular verse, a backup reads it. */
-const aligned = new Set<string>((() => { try { return JSON.parse(localStorage.getItem("iq_aligned") ?? "[]") as string[]; } catch { return []; } })());
-const markAligned = (k: string) => { if (aligned.has(k)) return; aligned.add(k); try { localStorage.setItem("iq_aligned", JSON.stringify([...aligned])); } catch { /* ignore */ } };
-const hasWords = (k: string) => RECITERS.find((r) => r.key === k)!.words || aligned.has(k);
-function nextMixed(words: boolean): Reciter {
+// remembered per reciter and surah ("ayyub:112"): which surahs have word times and which don't (word times can be made for some surahs only)
+const stored = (name: string) => new Set<string>((() => { try { return JSON.parse(localStorage.getItem(name) ?? "[]") as string[]; } catch { return []; } })());
+const aligned = stored("iq_aligned2"), noWords = stored("iq_nowords");
+const remember = (set: Set<string>, name: string, k: string) => { if (set.has(k)) return; set.add(k); try { localStorage.setItem(name, JSON.stringify([...set].slice(-3000))); } catch { /* ignore */ } };
+const markAligned = (k: string, surah: number) => { remember(aligned, "iq_aligned2", `${k}:${surah}`); noWords.delete(`${k}:${surah}`); };
+const markNoWords = (k: string, surah: number) => { if (!aligned.has(`${k}:${surah}`)) remember(noWords, "iq_nowords", `${k}:${surah}`); };
+/** Can this reciter stop before a hidden word in this surah? Yes if Quran.com has word times, or they were made in Quiz reciters;
+    not yet known → try him (if he has none for the verse, a backup reads it, and next time he's skipped for that surah). */
+const hasWords = (k: string, surah: number) => RECITERS.find((r) => r.key === k)!.words || aligned.has(`${k}:${surah}`) || !noWords.has(`${k}:${surah}`);
+function nextMixed(words: boolean, surah: number): Reciter {
   for (let round = 0; round < 2; round++) {
     if (!bag.length) bag = shuffle(Math.random, MIX);
-    const i = bag.findIndex((k) => !words || hasWords(k));
+    const i = bag.findIndex((k) => !words || hasWords(k, surah));
     if (i >= 0) { const k = bag.splice(i, 1)[0]; return RECITERS.find((r) => r.key === k)!; }
     bag = []; // only reciters without word times are left: start a new round
   }
   return backupOrder()[0]!;
 }
 /** `words`: this question hides a word, so it needs a reciter whose recitation can stop just before it. */
-const reciterFor = (c: Ctx, words = false) => {
+const reciterFor = (c: Ctx, surah: number, words = false) => {
   const chosen = RECITERS.find((x) => x.key === c.s.reciter);
-  if (chosen && (!words || chosen.words)) return chosen;
-  return nextMixed(words);
+  if (chosen && (!words || hasWords(chosen.key, surah))) return chosen;
+  return nextMixed(words, surah);
 };
-const recOf = (c: Ctx, v: Verse, words = false): Rec => ({ reciter: reciterFor(c, words), surah: v.surah.n, ayah: v.n, global: v.global });
+const recOf = (c: Ctx, v: Verse, words = false): Rec => ({ reciter: reciterFor(c, v.surah.n, words), surah: v.surah.n, ayah: v.n, global: v.global });
 const refOf = (v: Verse) => `Surah ${v.surah.name} · ${v.surah.n}:${v.n}`;
 const about = (v: Verse) => ({ ref: refOf(v), meaning: v.meaning, fullArabic: v.text, tag: tagOf(v.surah) });
 
@@ -949,7 +955,7 @@ async function trackFor(rec: Rec): Promise<Track | null> {
   }
   try {
     const d = await trackCache.get(key)!; const v = d.verses[rec.ayah];
-    if (v) { if (!R.words && v.words?.length) markAligned(R.key); return { url: v.url ?? d.url, from: v.from, to: v.to || Infinity, words: v.words ?? [] }; }
+    if (v) { if (!R.words) { if (v.words?.length) markAligned(R.key, rec.surah); else markNoWords(R.key, rec.surah); } return { url: v.url ?? d.url, from: v.from, to: v.to || Infinity, words: v.words ?? [] }; }
   } catch { /* use the backup */ }
   return cdnTrack(R, rec.global);
 }
