@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { JuzPicker, REEL_PACKS, answerText, markReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { JuzPicker, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { Field, inputCls, Page, Panel } from "./ui";
 
@@ -387,7 +387,7 @@ async function prepSpoken(dec: BaseAudioContext, q: ReelQ, lang: string): Promis
   // time to read the board: long Fiqh meanings need more than pictures
   if (q.kind === "match") return { q, reciter: "", secs: q.pk === "fmatch" ? 25 : q.pk === "smatch" ? 18 : 12 };
   // nothing to recite after the answer (Seerah, Fiqh…): the guide says the right answer
-  const said = !q.tts?.ans && answerText(q, lang) ? `/api/tts?text=${encodeURIComponent(answerText(q, lang)!)}&lang=${lang}&who=adult` : undefined;
+  const said = !q.tts?.ans && answerText(q, lang) ? guideUrl(answerText(q, lang)!, lang) : undefined;
   return { q, reciter: "", pre: q.preAudio ? await clip(q.tts?.pre) : undefined, ans: await clip(q.tts?.ans ?? said), secs: textOptions ? 7 : SECS };
 }
 
@@ -428,7 +428,8 @@ export function ReelsSection() {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
         const prepared = pack.id === "quran" ? await prepQuran(dec, q, k, reciters) : await prepSpoken(dec, q, lang);
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
-        prepared.guide = await loadBuf(dec, `/api/tts?text=${encodeURIComponent(reelPrompt(q, lang))}&lang=${lang}&who=adult`).catch(() => undefined);
+        prepared.guide = await loadBuf(dec, guideUrl(reelPrompt(q, lang), lang)).catch(() => undefined);
+        if (!prepared.guide) throw new Error(`Couldn’t load the voice for question ${k + 1}. Try again.`); // never a silent question
         list.push(prepared);
       }
 
@@ -499,6 +500,7 @@ export function ReelsSection() {
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
         {status && <span className="text-sm">{status}</span>}
+        {!busy && <button type="button" className="text-sm underline" onClick={() => { resetReelUsed(pack.id); setStatus(`All ${pack.title.replace(" quiz", "")} questions can be used again.`); }}>↺ Reuse all questions</button>}
         {video && <a className="border-2 border-foreground bg-primary px-4 py-2 text-sm font-bold" href={video} download={`ilmstation-${pack.id}-quiz-${Date.now()}.mp4`}>⬇ Download video</a>}
       </div>
       <div className="mt-4 flex flex-wrap gap-4">

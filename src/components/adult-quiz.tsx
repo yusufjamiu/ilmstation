@@ -1327,7 +1327,12 @@ export function answerText(q: Q, lang: string): string | undefined {
   const o = q.options[q.answer]; if (!o || o.arabic) return undefined;
   return o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label);
 }
-const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURIComponent(text)}&lang=${lang}&who=adult`;
+/** Text the voice can read: ﷺ written out, curly quotes and dashes made plain (the voice server refuses symbols it doesn't know). */
+const SALLA: Record<string, string> = { ar: "صلى الله عليه وسلم", ur: "صلی اللہ علیہ وسلم" };
+export function speakable(text: string, lang: string) {
+  return text.replace(/\s*ﷺ/g, ` ${SALLA[lang] ?? "sallallahu alayhi wa sallam"}`).replace(/[‘’ʿʾ]/g, "'").replace(/[“”«»]/g, "\"").replace(/[–—]/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").trim();
+}
+export const guideUrl = (text: string, lang: string) => `/api/tts?text=${encodeURIComponent(speakable(text, lang))}&lang=${lang}&who=adult`;
 
 /* ---------------- screens ---------------- */
 
@@ -2008,6 +2013,8 @@ function freshSession(s: Session, subject: string): Session {
 }
 const reelSig = (q: Q) => [q.pk, q.prompt, "verse" in q && q.verse ? q.verse.join(" ") : "", q.kind === "choice" ? q.options[q.answer]?.label : "", q.kind === "match" ? q.left.map((o) => o.label).sort().join("|") : "", q.kind === "choice" && q.blank !== undefined ? String(q.blank) : ""].join("¦");
 function reelUsed(pack: string): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(usedKey(pack)) ?? "[]") as string[]); } catch { return new Set(); } }
+/** Forget which questions were used in reels for a subject (they can all come back). */
+export function resetReelUsed(pack: string) { try { localStorage.removeItem(usedKey(pack)); } catch { /* ignore */ } }
 /** Call once a reel is made: its questions won't be picked again until the game runs out. */
 export function markReelUsed(pack: string, qs: ReelQ[]) {
   try { const all = [...reelUsed(pack), ...qs.map(reelSig)].slice(-5000); localStorage.setItem(usedKey(pack), JSON.stringify(all)); } catch { /* storage full or blocked: just forget */ }
