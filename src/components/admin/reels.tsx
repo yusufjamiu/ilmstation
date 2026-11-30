@@ -11,7 +11,11 @@ import { Field, inputCls, Page, Panel } from "./ui";
    The video is built frame by frame and the sound is placed at exact times (WebCodecs + mp4-muxer), so
    picture and sound always stay together — recording the screen live let them drift apart. */
 
-const W = 1080, H = 1920, PAD = 72;
+const W = 1080, H = 1920;
+/* Safe area: TikTok, Instagram and Facebook put their search bar on top, the like/comment/share buttons on the right
+   and the caption at the bottom. Everything important stays inside: below TOP, above H - BOTTOM, and away from the sides. */
+const TOP = 250, BOTTOM = 420, SIDE = 150;
+let PAD = 72; // side margin (SIDE while drawing the question)
 const SECS = 5;
 const LANGS: [string, string][] = [["en", "English"], ["ar", "العربية"], ["fr", "Français"], ["ur", "اردو"], ["ha", "Hausa"], ["yo", "Yorùbá"], ["ig", "Igbo"], ["id", "Indonesia"], ["tl", "Filipino"], ["bn", "বাংলা"], ["ms", "Melayu"]];
 // reciters with one-verse files and word times (Quran.com), so the words light up and a hidden word is never heard
@@ -69,12 +73,12 @@ function box(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   ctx.lineWidth = 5; ctx.strokeStyle = C.line; ctx.stroke();
 }
 function brand(ctx: CanvasRenderingContext2D) {
-  ctx.fillStyle = C.ink; ctx.fillRect(PAD, 70, 96, 96);
-  ctx.fillStyle = C.cream; ctx.font = "64px 'Instrument Serif'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("I", PAD + 48, 116);
-  ctx.fillStyle = C.gold; ctx.fillRect(PAD + 30, 146, 36, 6);
-  ctx.textAlign = "left"; ctx.fillStyle = C.ink; ctx.font = "60px 'Instrument Serif'"; ctx.fillText("IlmStation", PAD + 120, 106);
-  ctx.font = "600 26px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.fillText("SEEK · LEARN · GROW", PAD + 122, 148);
-  ctx.textAlign = "right"; ctx.font = "600 34px 'Work Sans'"; ctx.fillStyle = C.ink; ctx.fillText("@ilmstation_hq", W - PAD, 116);
+  ctx.fillStyle = C.ink; ctx.fillRect(PAD, TOP - 10, 96, 96);
+  ctx.fillStyle = C.cream; ctx.font = "64px 'Instrument Serif'"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("I", PAD + 48, TOP + 36);
+  ctx.fillStyle = C.gold; ctx.fillRect(PAD + 30, TOP + 66, 36, 6);
+  ctx.textAlign = "left"; ctx.fillStyle = C.ink; ctx.font = "60px 'Instrument Serif'"; ctx.fillText("IlmStation", PAD + 120, TOP + 26);
+  ctx.font = "600 26px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.fillText("SEEK · LEARN · GROW", PAD + 122, TOP + 68);
+  ctx.textAlign = "right"; ctx.font = "600 34px 'Work Sans'"; ctx.fillStyle = C.ink; ctx.fillText("@ilmstation_hq", W - SIDE, TOP + 36);
 }
 /** The verse, right to left, wrapped, with the hidden words as a gold gap and the word being recited highlighted. */
 function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, revealed: boolean) {
@@ -141,30 +145,34 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
     return;
   }
   if (v.scene === "outro") {
-    center("🏆", 600, "220px serif");
-    let y = center(trIn(lang, "What’s your score?"), 860, "120px 'Instrument Serif'");
-    y = center(`? / ${list.length}`, y + 80, "700 150px 'Work Sans'", C.green);
-    y = center(trIn(lang, "Comment below 👇"), y + 90, "600 64px 'Work Sans'");
-    box(ctx, PAD + 40, y + 120, W - PAD * 2 - 80, 150, C.gold, 75);
-    center(trIn(lang, "Play more at ilmstation.com"), y + 195, "700 46px 'Work Sans'", C.ink, W - PAD * 2 - 140);
+    center("🏆", 480, "180px serif");
+    let y = center(trIn(lang, "What’s your score?"), 690, "104px 'Instrument Serif'", C.ink, W - SIDE * 2);
+    y = center(`? / ${list.length}`, y + 60, "700 140px 'Work Sans'", C.green);
+    y = center(trIn(lang, "Comment below 👇"), y + 70, "600 60px 'Work Sans'", C.ink, W - SIDE * 2);
+    box(ctx, SIDE, y + 80, W - SIDE * 2, 140, C.gold, 70);
+    center(trIn(lang, "Play more at ilmstation.com"), y + 150, "700 42px 'Work Sans'", C.ink, W - SIDE * 2 - 60);
     return;
   }
 
   const p = list[v.i]!; const q = p.q; const revealed = v.phase === "reveal";
-  ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - 110);
+  // (no "ilmstation.com" footer: the caption covers the bottom; the handle is in the brand line)
   // progress dots + countdown
-  list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : C.soft; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, 250, 16, 0, Math.PI * 2); ctx.fill(); });
-  const cx = W - PAD - 70;
-  box(ctx, cx - 70, 196, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : C.chip, 18);
+  list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : C.soft; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, TOP + 170, 16, 0, Math.PI * 2); ctx.fill(); });
+  const cx = W - SIDE - 70;
+  box(ctx, cx - 70, TOP + 110, 140, 120, v.phase === "count" && v.left <= 3 ? "#c94653" : v.phase === "count" ? C.cream : C.chip, 18);
   ctx.fillStyle = v.phase === "count" && v.left <= 3 ? "#fff" : C.ink; ctx.font = "800 72px 'Work Sans'"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(v.phase === "count" ? String(v.left) : v.phase === "reveal" ? "✓" : String(p.secs), cx, 258);
+  ctx.fillText(v.phase === "count" ? String(v.left) : v.phase === "reveal" ? "✓" : String(p.secs), cx, TOP + 172);
   // the question block sits in the middle of the free space (not stuck at the top with an empty bottom half)
   let h = heights.get(p);
+  const keep = PAD; PAD = SIDE;
   if (h === undefined) { const m = scratch(); h = body(m, p, v, lang, false) - 0; heights.set(p, h); }
-  const dy = Math.max(0, (H - 190 - h) / 2);
+  const area = H - BOTTOM - BODY_TOP, used = h - 410;
+  const dy = BODY_TOP - 410 + Math.max(0, (area - used) / 2);
   ctx.save(); ctx.translate(0, dy); body(ctx, p, v, lang, revealed); ctx.restore();
+  PAD = keep;
 }
 const heights = new WeakMap<Prepared, number>();
+const BODY_TOP = TOP + 270; // under the countdown
 let scratchCtx: CanvasRenderingContext2D | null = null;
 const scratch = () => (scratchCtx ??= Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d")!);
 type Center = (text: string, y: number, font: string, color?: string, max?: number, lh?: number) => number;
@@ -226,7 +234,7 @@ function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string,
 }
 
 function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "choice" }>, lang: string, y: number, revealed: boolean) {
-  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - 120 - y;
+  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - BOTTOM - (BODY_TOP - 410) - y;
   let size = rtl ? 44 : 38, lines: string[][] = [], lh = 0, bh = 0;
   for (; size >= 28; size -= 2) { // the biggest text where all 4 meanings fit on screen
     ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr";
@@ -266,16 +274,21 @@ function drawArrange(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "a
 }
 /** A matching board: words on the left, partners on the right; at the reveal, pairs take one colour and a line joins them. */
 function drawMatch(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "match" }>, lang: string, y: number, revealed: boolean) {
-  const gap = 90, bw = (W - PAD * 2 - gap) / 2, bh = 190, step = bh + 34;
+  const gap = 70, bw = (W - PAD * 2 - gap) / 2, bh = 170, step = bh + 26;
   const text = (o: (typeof q.left)[number]) => (o.loc ? (o.loc[lang] ?? o.label) : RTL.has(lang) && o.ar ? o.ar : trIn(lang, o.label));
   const cell = (o: (typeof q.left)[number], x: number, yy: number, fill: string) => {
     box(ctx, x, yy, bw, bh, fill, 28);
     ctx.fillStyle = C.ink; ctx.textBaseline = "middle"; ctx.textAlign = "center";
-    if (o.arabic) { ctx.font = "64px Amiri"; ctx.direction = "rtl"; ctx.fillText(o.label, x + bw / 2, yy + bh / 2 + 6); ctx.direction = "ltr"; return; }
+    if (o.arabic) { // shrink long Arabic (a duʿa) to fit; if still too long, two lines
+      ctx.direction = "rtl"; let size = 64; for (; size > 40; size -= 4) { ctx.font = `${size}px Amiri`; if (ctx.measureText(o.label).width <= bw - 30) break; }
+      if (ctx.measureText(o.label).width <= bw - 30) ctx.fillText(o.label, x + bw / 2, yy + bh / 2 + 6);
+      else { ctx.font = "40px Amiri"; const ls = wrap(ctx, o.label, bw - 30).slice(0, 2); ls.forEach((l, k) => ctx.fillText(l, x + bw / 2, yy + bh / 2 + 6 + (k - (ls.length - 1) / 2) * 58)); }
+      ctx.direction = "ltr"; return;
+    }
     let ty = yy + bh / 2;
     if (o.emoji) { ctx.font = "80px serif"; ctx.fillText(o.emoji, x + bw / 2, yy + 66); ty = yy + 150; }
-    ctx.font = o.emoji ? "600 34px 'Work Sans'" : "600 36px 'Work Sans'"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr";
-    const lines = wrap(ctx, text(o), bw - 40).slice(0, o.emoji ? 1 : 3); const lh = 42;
+    ctx.font = o.emoji ? "600 32px 'Work Sans'" : "600 32px 'Work Sans'"; ctx.direction = RTL.has(lang) ? "rtl" : "ltr";
+    const lines = wrap(ctx, text(o), bw - 34).slice(0, o.emoji ? 1 : 3); const lh = 38;
     lines.forEach((l, k) => ctx.fillText(l, x + bw / 2, ty + (k - (lines.length - 1) / 2) * lh)); ctx.direction = "ltr";
     if (o.sub && !o.emoji && !RTL.has(lang) && lines.length < 3) { ctx.font = "38px Amiri"; ctx.fillText(o.sub, x + bw / 2, yy + bh - 30); }
   };
