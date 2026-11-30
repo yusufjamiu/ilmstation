@@ -22,6 +22,8 @@ if [ -z "$(git status --porcelain)" ]; then echo "   (no changes to save)"; else
 fi
 
 echo "③ Pushing to GitHub…"
+# work pushed from another place (another chat, another computer) is pulled in first, so the push isn't rejected
+git pull -q --no-rebase --no-edit || { echo "❌ Couldn't bring in the newer work from GitHub (a conflict?). Send the lines above to Claude."; exit 1; }
 git push -q || { echo "❌ Push failed (check your internet or GitHub login)."; exit 1; }
 SHA="$(git rev-parse HEAD)"
 echo "   ✓ Pushed ${SHA:0:7}"

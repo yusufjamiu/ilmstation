@@ -217,3 +217,8 @@ if (typeof document !== "undefined" && !document.getElementById("flat-style")) {
 if (typeof window !== "undefined") {
   try { const c = new URLSearchParams(window.location.search).get("halaqah")?.toUpperCase() ?? ""; if (/^IQ-[A-Z0-9]{4}$/.test(c)) localStorage.setItem("iq_halaqah_invite", c); } catch { /* ignore */ }
 }
+
+/* remember a promo code from a link (?code=USTADH30), even across sign-up */
+if (typeof window !== "undefined") {
+  try { const c = (new URLSearchParams(window.location.search).get("code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20); if (c.length >= 3) localStorage.setItem("iq_promo_code", c); } catch { /* ignore */ }
+}

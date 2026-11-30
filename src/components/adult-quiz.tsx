@@ -37,6 +37,7 @@ const RECITERS: Reciter[] = [
   { key: "juhani", name: "Abdullah Al-Juhani", words: false },
   { key: "ghamdi", name: "Saad Al-Ghamdi", words: false },
   { key: "alijaber", name: "Ali Jaber", words: false },
+  { key: "jalil", name: "Khalid Al-Jalil", words: false },
   { key: "hudhaify", name: "Ali Al-Hudhaify", words: false },
   { key: "baleela", name: "Bandar Baleela", words: false },
   { key: "maher", name: "Maher Al-Muaiqly", words: false, cdn: "ar.mahermuaiqly", bitrate: 128 },
@@ -114,9 +115,14 @@ function juzOf(l: string): number[] {
   if (l.startsWith("juz:")) { const j = l.slice(4).split(",").map(Number).filter((n) => n >= 1 && n <= 30); if (j.length) return [...new Set(j)].sort((a, b) => a - b); }
   return l === "hard" ? Array.from({ length: 30 }, (_, i) => i + 1) : l === "medium" ? [28, 29, 30] : [30];
 }
-const inScope = (l: string, global: number) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return global >= a && global <= b; });
-/** Surahs with at least one verse in the chosen juz. */
-const levelSurahs = (l: string) => surahList.filter((s) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return s.start <= b && s.start + s.ayahs - 1 >= a; }));
+/** One surah, from verse a to verse b: "sura:67:1-15" (used by the reel maker). */
+export function rangeOf(l: string): { s: SurahMeta; a: number; b: number } | null {
+  const m = /^sura:(\d+):(\d+)-(\d+)$/.exec(l); const s = m ? surahList[Number(m[1]) - 1] : undefined; if (!m || !s) return null;
+  const a = Math.max(1, Math.min(Number(m[2]), s.ayahs)), b = Math.max(a, Math.min(Number(m[3]), s.ayahs)); return { s, a, b };
+}
+const inScope = (l: string, global: number) => { const r = rangeOf(l); if (r) return global >= r.s.start + r.a - 1 && global <= r.s.start + r.b - 1; return juzOf(l).some((j) => { const [a, b] = juzRange(j); return global >= a && global <= b; }); };
+/** Surahs with at least one verse in the chosen juz (or the one chosen surah). */
+const levelSurahs = (l: string) => { const r = rangeOf(l); if (r) return [r.s]; return surahList.filter((s) => juzOf(l).some((j) => { const [a, b] = juzRange(j); return s.start <= b && s.start + s.ayahs - 1 >= a; })); };
 /** Other surahs for wrong choices: from the chosen juz first, then the nearest ones. */
 const otherSurahs = (r: Rng, l: string, not: number, n = 3) => {
   const own = shuffle(r, levelSurahs(l).filter((x) => x.n !== not));
@@ -129,24 +135,43 @@ const tagOf = (s: SurahMeta) => (s.n >= 78 ? "Easy" : s.n >= 58 ? "Medium" : "Ha
 /** Bigger surahs come up more often (so the whole Qur'an is fair), but every surah can appear. */
 const pickSurah = (r: Rng, list: SurahMeta[]) => { const total = list.reduce((s, x) => s + Math.sqrt(x.ayahs), 0); let v = r() * total; for (const s of list) { v -= Math.sqrt(s.ayahs); if (v <= 0) return s; } return list[list.length - 1]!; };
 /** "Different reciter each question" deals these out evenly, like cards: everyone plays once before anyone repeats. */
-const MIX = ["dosari", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher", "alijaber", "hudhaify"];
+const MIX = ["dosari", "alafasy", "minshawi", "husary", "ayyub", "shuraim", "sudais", "maher", "alijaber", "hudhaify", "jalil"];
+/** When a reciter can't be used for a question, these step in first (then any other with word times). */
+const BACKUPS = ["dosari", "alafasy", "minshawi"];
+const backupOrder = () => [...BACKUPS.map((k) => RECITERS.find((r) => r.key === k)!), ...RECITERS.filter((r) => r.words && !BACKUPS.includes(r.key))];
 let bag: string[] = [];
-function nextMixed(words: boolean): Reciter {
+/** Reciters without Quran.com word times whose word times were made in Admin → Quiz reciters (seen while playing):
+    from then on they also read in the "hidden word" games. If one has none for a particular verse, a backup reads it. */
+// remembered per reciter and surah ("ayyub:112"): which surahs have word times and which don't (word times can be made for some surahs only)
+const stored = (name: string) => new Set<string>((() => { try { return JSON.parse(localStorage.getItem(name) ?? "[]") as string[]; } catch { return []; } })());
+// "no word times" is forgotten after 6 hours, so surahs aligned later in Quiz reciters are picked up by players soon
+const day = Math.floor(Date.now() / 3_600_000); // counted in hours
+const aligned = stored("iq_aligned2"), noWords = new Set([...stored("iq_nowords3")].filter((k) => day - Number(k.split("@")[1] ?? 0) < 6).map((k) => k.split("@")[0]!));
+const remember = (set: Set<string>, name: string, k: string) => { if (set.has(k)) return; set.add(k); try { localStorage.setItem(name, JSON.stringify([...set].slice(-3000))); } catch { /* ignore */ } };
+const markAligned = (k: string, surah: number) => { remember(aligned, "iq_aligned2", `${k}:${surah}`); noWords.delete(`${k}:${surah}`); };
+const markNoWords = (k: string, surah: number) => {
+  const key = `${k}:${surah}`; if (aligned.has(key) || noWords.has(key)) return; noWords.add(key);
+  try { const all = [...stored("iq_nowords3")].filter((x) => !x.startsWith(`${key}@`)); all.push(`${key}@${day}`); localStorage.setItem("iq_nowords3", JSON.stringify(all.slice(-3000))); } catch { /* ignore */ }
+};
+/** Can this reciter stop before a hidden word in this surah? Yes if Quran.com has word times, or they were made in Quiz reciters;
+    not yet known → try him (if he has none for the verse, a backup reads it, and next time he's skipped for that surah). */
+const hasWords = (k: string, surah: number) => RECITERS.find((r) => r.key === k)!.words || aligned.has(`${k}:${surah}`) || !noWords.has(`${k}:${surah}`);
+function nextMixed(words: boolean, surah: number): Reciter {
   for (let round = 0; round < 2; round++) {
     if (!bag.length) bag = shuffle(Math.random, MIX);
-    const i = bag.findIndex((k) => !words || RECITERS.find((r) => r.key === k)!.words);
+    const i = bag.findIndex((k) => !words || hasWords(k, surah));
     if (i >= 0) { const k = bag.splice(i, 1)[0]; return RECITERS.find((r) => r.key === k)!; }
     bag = []; // only reciters without word times are left: start a new round
   }
-  return RECITERS.find((r) => r.words)!;
+  return backupOrder()[0]!;
 }
 /** `words`: this question hides a word, so it needs a reciter whose recitation can stop just before it. */
-const reciterFor = (c: Ctx, words = false) => {
+const reciterFor = (c: Ctx, surah: number, words = false) => {
   const chosen = RECITERS.find((x) => x.key === c.s.reciter);
-  if (chosen && (!words || chosen.words)) return chosen;
-  return nextMixed(words);
+  if (chosen && (!words || hasWords(chosen.key, surah))) return chosen;
+  return nextMixed(words, surah);
 };
-const recOf = (c: Ctx, v: Verse, words = false): Rec => ({ reciter: reciterFor(c, words), surah: v.surah.n, ayah: v.n, global: v.global });
+const recOf = (c: Ctx, v: Verse, words = false): Rec => ({ reciter: reciterFor(c, v.surah.n, words), surah: v.surah.n, ayah: v.n, global: v.global });
 const refOf = (v: Verse) => `Surah ${v.surah.name} · ${v.surah.n}:${v.n}`;
 const about = (v: Verse) => ({ ref: refOf(v), meaning: v.meaning, fullArabic: v.text, tag: tagOf(v.surah) });
 
@@ -933,7 +958,10 @@ async function trackFor(rec: Rec): Promise<Track | null> {
     p.catch(() => trackCache.delete(key));
     trackCache.set(key, p);
   }
-  try { const d = await trackCache.get(key)!; const v = d.verses[rec.ayah]; if (v) return { url: v.url ?? d.url, from: v.from, to: v.to || Infinity, words: v.words ?? [] }; } catch { /* use the backup */ }
+  try {
+    const d = await trackCache.get(key)!; const v = d.verses[rec.ayah];
+    if (v) { if (!R.words) { if (v.words?.length) markAligned(R.key, rec.surah); else markNoWords(R.key, rec.surah); } return { url: v.url ?? d.url, from: v.from, to: v.to || Infinity, words: v.words ?? [] }; }
+  } catch { /* use the backup */ }
   return cdnTrack(R, rec.global);
 }
 
@@ -990,7 +1018,7 @@ function useRecital() {
     void (async () => {
       let tr = await trackFor(rec); let backup: string | null = null; let span = spanOf(tr);
       if (needWords && !span) {
-        for (const R of RECITERS.filter((x) => x.words && x.key !== rec.reciter.key)) {
+        for (const R of backupOrder().filter((x) => x.key !== rec.reciter.key)) {
           const t2 = await trackFor({ ...rec, reciter: R }); const s2 = spanOf(t2);
           if (s2) { tr = t2; span = s2; backup = R.name; break; }
         }

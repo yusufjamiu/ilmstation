@@ -1,3 +1,4 @@
+import { PromoBox } from "@/components/promo-box";
 import { IlmBot } from "@/components/ilmbot";
 import { NotifBell } from "@/components/notif-center";
 import { Lamp as BLamp, KeyRound as BKey, Sprout as BSprout, Star as BStar, Sun as BSun, Eye as BEye, BookOpen as BBook, Crown as BCrown } from "lucide-react";
@@ -185,6 +186,7 @@ export function IlmStationApp() {
   useEffect(() => { if (!account) return; try { localStorage.setItem("ilm:kid", account.zone === "kids" ? "1" : "0"); } catch { /* ignore */ }
     const u = yAuth.currentUser; if (u) void setDocLB(docLB(yDb, "players", u.uid), { zone: account.zone ?? "adult" }, { merge: true }).catch(() => {}); }, [account?.zone]); // eslint-disable-line react-hooks/exhaustive-deps
   const inbox = useInbox();
+  useEffect(() => { try { if (localStorage.getItem("iq_promo_code")) { sessionStorage.setItem("iq_rewards_tab", "Premium"); selectScreen("rewards"); } } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { if (localStorage.getItem("iq_halaqah_invite")) selectScreen("halaqah"); } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // let pop-ups elsewhere (like the unlock pop-up) switch pages without reloading the app
   useEffect(() => { (window as unknown as { __ilmGo?: (s: string) => void }).__ilmGo = (sc: string) => selectScreen(sc as Screen); return () => { delete (window as unknown as { __ilmGo?: unknown }).__ilmGo; }; });
@@ -406,7 +408,7 @@ function RewardsScreen(){
     </div>}
     {tab==="Redeem"&&<p className="mb-4 max-w-2xl text-sm text-muted-foreground">You have <b>{points.toLocaleString()} points</b>. Swap them for Premium days: when you have enough, tap <b>Get it</b>. The points are taken and Premium starts straight away, or is added to the Premium you already have.</p>}
     {tab==="Redeem"&&(opts.length?<div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{opts.map(o=><Panel key={o.i} title={`${o.days} days of Premium`} tag={`${o.points.toLocaleString()} pts`}><div className="grid size-12 place-items-center border-2 border-foreground bg-primary"><Crown/></div><p className="mt-3 text-sm text-muted-foreground">Every Premium book, card, lesson and topic for {o.days} days. Adds to any Premium you already have.</p><Button className="mt-4" disabled={points<o.points||busy!==null} onClick={()=>{setBusy(o.i);void redeem(o.i).then(ok=>{setBusy(null);if(ok)toast.success(`Premium extended by ${o.days} days`);});}}>{busy===o.i?"Redeeming…":points<o.points?`Need ${(o.points-points).toLocaleString()} more`:"Get it"}</Button></Panel>)}</div>:<p className="text-sm text-muted-foreground">No redeem options right now.</p>)}
-    {tab==="Premium"&&<PlansPanel/>}
+    {tab==="Premium"&&<><PromoBox/><PlansPanel/></>}
   </Frame>;
 }
 

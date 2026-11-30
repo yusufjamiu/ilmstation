@@ -253,6 +253,7 @@ let qSlow = false, qSaid = new Set();
 .qdots i.on{background:#3ddc97}
 .qjoin{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;direction:rtl;margin-top:6px;min-height:0}
 .qjoin span{font-size:26px;padding:2px 10px;border-radius:10px;border:2px dashed #bbb;opacity:.5;transition:.2s}
+.qall{gap:10px;margin:14px 0}.qall span{font-size:40px;padding:4px 14px}
 .qjoin span.on{opacity:1;border-color:#111;background:#fff3c4}
 .qtools{display:flex;justify-content:center;gap:8px;margin:6px 0}
 .qtools button{border:1px solid #ccc;border-radius:999px;padding:7px 14px;font:700 14px system-ui,sans-serif;background:#fff;color:#111;cursor:pointer}`; document.head.append(s); })();
@@ -304,6 +305,30 @@ async function echo(root, say, join=[]){
 }
 /** The items joined with this one: from the start of its group (groups of `size`) up to it, like the Hadith groups. */
 const qGroup = (list, i, size) => list.slice(i - i%size, i+1);
+/** The end of Read & repeat: every item of the step read together, 3 times (like the whole hadith at the end of a Hadith class).
+    `onNext` is the Next button. Resolves true when finished, false if the learner left. */
+async function echoAll(root, items, onNext){
+  const run = ++echoRun, alive = () => run===echoRun && root.isConnected;
+  root.innerHTML = `<h2>${TX("All together")}</h2><div class="qecho"><div class="qlab" id="qlab">${TX("Now let's read them all together.")}</div>
+    <div class="qjoin qall" id="qjoin">${items.map(j=>`<span>${j.show||j}</span>`).join("")}</div>
+    <div class="qtools"><button id="qslow">${qSlow?"▶ "+TX("Normal"):"🐢 "+TX("Slower")}</button><button id="qnext">${TX("Next →")}</button></div></div>`;
+  const lab = root.querySelector("#qlab"), parts = [...root.querySelectorAll("#qjoin span")], sl = root.querySelector("#qslow");
+  sl.onclick = () => { qSlow=!qSlow; sl.textContent = qSlow ? "▶ "+TX("Normal") : "🐢 "+TX("Slower"); qRate(); };
+  root.querySelector("#qnext").onclick = () => { stopEcho(); onNext(); };
+  await qSay("Now let's read them all together."); if (!alive()) return false;
+  for (let k=0; k<QCFG.join; k++){
+    lab.textContent = k===0 ? TX("Now let's read them all together.") : `${TX("Again, together.")} (${k}/${QCFG.join-1})`;
+    for (let i=0; i<items.length; i++){
+      if (!alive()) return false;
+      parts.forEach((e,j)=>e.classList.toggle("on", j===i));
+      qRate(); await speak(items[i].say||items[i]); if (!alive()) return false; await qWait(250);
+    }
+    parts.forEach(e=>e.classList.add("on"));
+    await qWait(QCFG.gap);
+  }
+  try{ voiceEl.defaultPlaybackRate = voiceEl.playbackRate = 1; }catch(e){}
+  return alive();
+}
 
 
 
@@ -555,6 +580,7 @@ function Spell(st){
 function Repeat(st){
   const list=pick(6); let i=0, ok=0;
   function draw(){ if(!st.isConnected) return;
+    if(i>=list.length && quiet){ Lesson(stepNow+1); return; }   // listen & repeat: nothing was checked, so no score screen
     if(i>=list.length){ st.innerHTML=doneCard("🎙️", `${ok} / ${list.length} read correctly`); bindNext(); return; }
     const w=list[i]; let tries=0, myUrl=null, busy=false; const qs=quietSwitch(draw);
     if(quiet){
@@ -574,6 +600,7 @@ function Repeat(st){
           if(!await echo(st, parts[k], join)) return;
         }
         st.querySelectorAll("#qw span").forEach(e=>e.style.background="");
+        if(i===list.length-1 && list.length>1 && !await echoAll(st, list, step)) return;   // the end: all of them together, 3 times
         step();
       })();
       return;

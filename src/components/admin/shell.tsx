@@ -1,3 +1,4 @@
+import { PromoCodesAdmin } from "@/components/admin/promo-codes";
 import { VisitorsPanel } from "@/components/admin/visitors";
 import { RamadanCountries } from "@/components/admin/ramadan-countries";
 import { LiveLanguagesAdmin } from "@/components/admin/languages-live";
@@ -178,7 +179,7 @@ function Shell({ session, section, onNavigate, onLogout }: { session: NonNullabl
           {current === "xp" && <XpSection />}
           {current === "adhan" && <AdhanSection />}
           {current === "languages" && <><LiveLanguagesAdmin /><div className="mt-6"><LanguagesSection /></div></>}
-          {current === "premium" && <PremiumSection />}
+          {current === "premium" && <><PremiumSection /><PromoCodesAdmin /></>}
           {current === "kidGames" && <KidGamesSection />}
           {current === "quranAudio" && <QuranAudioSection />}
           {current === "reels" && <ReelsSection />}

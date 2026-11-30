@@ -2,8 +2,9 @@ import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { JuzPicker, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
+import { surahList } from "@/components/quran-data";
 import { Field, inputCls, Page, Panel } from "./ui";
 
 /* Reel maker: 4 quiz questions (Qur'an, Hadith or Qira'ah) as a 1080×1920 MP4 (reciter with words lighting up, countdown with
@@ -25,7 +26,9 @@ const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.hu
   // otherwise they read whole verses (Guess the surah, next verse…) and a reciter with word times steps in for "hidden word" questions.
   // Their audio is one file per surah, so only surahs up to about 8 MB (most short surahs) can be used; longer ones fall back to another reciter.
   ["app:dosari", "Yasser Al-Dosari"], ["app:shuraim", "Saud Ash-Shuraim"], ["app:maher", "Maher Al-Muaiqly"], ["app:ayyub", "Muhammad Ayyub"], ["app:raad", "Raad Al-Kurdi"],
-  ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"]];
+  ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:jalil", "Khalid Al-Jalil"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"]];
+/** Reciters with no Quran.com word times (unless made in Admin → Quiz reciters). */
+const WHOLE_VERSE = ["app:maher", "app:ayyub", "app:raad", "app:juhani", "app:alijaber", "app:hudhaify", "app:jalil", "app:ghamdi", "app:baleela"];
 type Src = { url: string; base: number; end?: number; segs: number[][] }; // base/end: where the verse is in the file (ms)
 const appCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; url?: string; words?: number[][] }> } | null>>();
 /** Where one verse is, for any reciter: its file, where the verse starts and ends in it, and the word times (if any). */
@@ -155,7 +158,8 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   }
 
   const p = list[v.i]!; const q = p.q; const revealed = v.phase === "reveal";
-  // (no "ilmstation.com" footer: the caption covers the bottom; the handle is in the brand line)
+  // ilmstation.com just above the caption zone (lower down, the platform's caption would cover it)
+  ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - BOTTOM - 30);
   // progress dots + countdown
   list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : C.soft; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, TOP + 170, 16, 0, Math.PI * 2); ctx.fill(); });
   const cx = W - SIDE - 70;
@@ -166,7 +170,7 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   let h = heights.get(p);
   const keep = PAD; PAD = SIDE;
   if (h === undefined) { const m = scratch(); h = body(m, p, v, lang, false) - 0; heights.set(p, h); }
-  const area = H - BOTTOM - BODY_TOP, used = h - 410;
+  const area = H - BOTTOM - 80 - BODY_TOP, used = h - 410; // room above the ilmstation.com line
   const dy = BODY_TOP - 410 + Math.max(0, (area - used) / 2);
   ctx.save(); ctx.translate(0, dy); body(ctx, p, v, lang, revealed); ctx.restore();
   PAD = keep;
@@ -192,7 +196,10 @@ function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string,
   if (q.kind === "reveal") return revealed ? y : center(trIn(lang, "Say it from memory!"), y + 40, "600 56px 'Work Sans'", C.green);
   if (q.kind !== "choice") return y;
   // options: Arabic on the right; names, topics and readings in Latin letters on the left
-  const two = q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length <= 12));
+  // two columns only when every answer fits whole in half the width (otherwise one column, so nothing is cut to "فَلَا …")
+  const half = (W - PAD * 2 - 30) / 2 - 150;
+  ctx.font = "60px Amiri"; const fitsArabic = (t: string) => ctx.measureText(t).width <= half;
+  const two = q.options.every((o) => !o.sub && (o.arabic ? fitsArabic(o.label) : o.label.length <= 12));
   const long = q.options.some((o) => (o.arabic ? o.label.split(" ").length > 4 : o.label.length > 26));
   const bw = two ? (W - PAD * 2 - 30) / 2 : W - PAD * 2, bh = long && !q.options.every((o) => o.arabic) ? 180 : 150;
   // full verse meanings: smaller text, up to 5 lines, boxes as tall as the longest meaning (and all of it fitting on screen)
@@ -234,7 +241,7 @@ function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string,
 }
 
 function drawParagraphs(ctx: CanvasRenderingContext2D, q: Extract<ReelQ, { kind: "choice" }>, lang: string, y: number, revealed: boolean) {
-  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - BOTTOM - (BODY_TOP - 410) - y;
+  const rtl = RTL.has(lang); const bw = W - PAD * 2, inner = bw - 150, room = H - BOTTOM - 80 - (BODY_TOP - 410) - y;
   let size = rtl ? 44 : 38, lines: string[][] = [], lh = 0, bh = 0;
   for (; size >= 28; size -= 2) { // the biggest text where all 4 meanings fit on screen
     ctx.font = rtl ? `${size}px Amiri` : `500 ${size}px 'Work Sans'`; ctx.direction = rtl ? "rtl" : "ltr";
@@ -355,7 +362,9 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
   const rec = q.rec!;
   // the chosen reciters take turns (question 1 → first, question 2 → second…); the others are backups if one has no timing
   const mine = RECITERS.filter(([id]) => picked.includes(id)); const list = mine.length ? mine : RECITERS;
-  const order = [...list.slice(k % list.length), ...list.slice(0, k % list.length), ...RECITERS.filter((r) => !list.includes(r))];
+  const firstBackups = ["app:dosari", "ar.alafasy", "ar.minshawi"]; // these step in first when a chosen reciter can't be used
+  const rest = RECITERS.filter((r) => !list.includes(r)).sort((x, y) => (firstBackups.includes(y[0]) ? 1 : 0) - (firstBackups.includes(x[0]) ? 1 : 0));
+  const order = [...list.slice(k % list.length), ...list.slice(0, k % list.length), ...rest];
   // this question needs word times if the reciter must stop before a hidden word or start in the middle of the verse
   const needWords = q.stopBefore !== undefined && q.stopBefore > 0 || !!q.ans?.from || q.ans?.to !== undefined;
   const bufs = new Map<string, Promise<AudioBuffer | null>>();
@@ -413,6 +422,13 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
+  const [readQ, setReadQ] = useState(true); // read the question aloud
+  // "Verses from": some juz, or one surah from verse a to verse b
+  const [bySurah, setBySurah] = useState(false);
+  const [sura, setSura] = useState(67); const [fromA, setFromA] = useState(1); const [toA, setToA] = useState(10);
+  const meta = surahList[sura - 1]!;
+  const pickSurah = (n: number) => { setSura(n); setFromA(1); setToA(surahList[n - 1]!.ayahs); setLevel(`sura:${n}:1-${surahList[n - 1]!.ayahs}`); };
+  const setRange = (a: number, b: number) => { const A = Math.max(1, Math.min(a, meta.ayahs)), B = Math.max(A, Math.min(b, meta.ayahs)); setFromA(A); setToA(B); setLevel(`sura:${sura}:${A}-${B}`); };
   const [look, setLook] = useState<keyof typeof LOOKS>("light");
   const [level, setLevel] = useState("easy");
   const [lang, setLang] = useState("en");
@@ -441,8 +457,10 @@ export function ReelsSection() {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
         const prepared = pack.id === "quran" ? await prepQuran(dec, q, k, reciters) : await prepSpoken(dec, q, lang);
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
-        prepared.guide = await loadBuf(dec, guideUrl(reelPrompt(q, lang), lang)).catch(() => undefined);
-        if (!prepared.guide) throw new Error(`Couldn’t load the voice for question ${k + 1}. Try again.`); // never a silent question
+        if (readQ) { // the voice reads the question ("Finish the ayah"…) — can be turned off
+          prepared.guide = await loadBuf(dec, guideUrl(reelPrompt(q, lang), lang)).catch(() => undefined);
+          if (!prepared.guide) throw new Error(`Couldn’t load the voice for question ${k + 1}. Try again.`); // never a silent question
+        }
         list.push(prepared);
       }
 
@@ -506,10 +524,28 @@ export function ReelsSection() {
         </div>
       </div>
       {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <div><p className="text-xs font-bold uppercase">Verses from</p><JuzPicker value={level} onChange={setLevel} open={juzOpen} setOpen={setJuzOpen} /></div>
+        <div><p className="text-xs font-bold uppercase">Verses from</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" disabled={busy} className={chip(!bySurah)} onClick={() => { setBySurah(false); setLevel("easy"); }}>Juz</button>
+            <button type="button" disabled={busy} className={chip(bySurah)} onClick={() => { setBySurah(true); pickSurah(sura); }}>One surah</button>
+          </div>
+          {!bySurah ? <JuzPicker value={level} onChange={setLevel} open={juzOpen} setOpen={setJuzOpen} />
+            : <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+              <select className={inputCls} value={sura} disabled={busy} onChange={(e) => pickSurah(Number(e.target.value))}>{surahList.map((x) => <option key={x.n} value={x.n}>{x.n}. {x.name} · {x.arabic} ({x.ayahs})</option>)}</select>
+              <label className="flex items-center gap-2 text-sm">From <input type="number" min={1} max={meta.ayahs} value={fromA} disabled={busy} onChange={(e) => setRange(Number(e.target.value), toA)} className={cn(inputCls, "w-20")} /></label>
+              <label className="flex items-center gap-2 text-sm">to <input type="number" min={1} max={meta.ayahs} value={toA} disabled={busy} onChange={(e) => setRange(fromA, Number(e.target.value))} className={cn(inputCls, "w-20")} /></label>
+              {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">Questions from {meta.name}, verses {fromA}–{toA}. Tip: pick at least 6 verses so the questions don’t repeat.</p>}
+            </div>}
+        </div>
         <div><p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>
-          <div className="mt-2 flex flex-wrap gap-2">{RECITERS.map(([id, name]) => <button type="button" key={id} disabled={busy} className={chip(reciters.includes(id))} onClick={() => { const next = toggle(reciters, id); setReciters(next.length ? next : reciters); }}>{reciters.includes(id) ? "✓ " : ""}{name}</button>)}</div></div>
+          <div className="mt-2 flex flex-wrap gap-2">{RECITERS.map(([id, name]) => <button type="button" key={id} disabled={busy} className={chip(reciters.includes(id))} onClick={() => { const next = toggle(reciters, id); setReciters(next.length ? next : reciters); }}>{reciters.includes(id) ? "✓ " : ""}{name}</button>)}</div>
+          {(() => { // say up front who will step in for the "hidden word" games
+            const hidden = ["finish", "fill", "huffaz"]; const needs = games.length === 0 || games.some((g) => hidden.includes(g));
+            const noWords = RECITERS.filter(([id]) => reciters.includes(id) && WHOLE_VERSE.includes(id)).map(([, n]) => n);
+            return needs && noWords.length ? <p className="mt-2 text-xs text-muted-foreground">ℹ️ {noWords.join(", ")} only {noWords.length > 1 ? "have" : "has"} word times for the surahs done in Quiz reciters. For other surahs in Fill / Finish the ayah / Hifz check, {reciters.some((id) => !WHOLE_VERSE.includes(id)) ? "your other chosen reciters" : "Yasser Al-Dosari, Alafasy or Al-Minshawi"} will read instead.</p> : null;
+          })()}</div>
       </div>}
+      <label className="mt-4 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="size-4" checked={readQ} disabled={busy} onChange={(e) => setReadQ(e.target.checked)} /> Read the question aloud (“Finish the ayah”, “Guess the surah”…)</label>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>
         {status && <span className="text-sm">{status}</span>}
