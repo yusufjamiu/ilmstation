@@ -20,7 +20,7 @@ const T = { en:{
   start:"Start lesson", cont:"Continue where you stopped", restart:"Start again", next:"Next", finish:"Finish",
   steps:["Intro","Learn","Read & repeat","Spot the dots","Match","Listen","Write","Order","Exam"],
   wrT:"Write what you hear", wrS:"Listen, then tap the letters in the order you hear them. Use ⌫ to fix a mistake.", check:"Check",
-  learnT:"Meet the letters", learnS:"Tap each letter. Learn its name, its sound and how to recognise it.",
+  learnT:"Meet the letters", learnS:"Listen to each letter: its name, its sound and how to recognise it. Tap a letter to stop and look closer.",
   intro:`Arabic has <b>28 letters</b>, from <span class="ar" style="font-size:20px">ا</span> (alif) to <span class="ar" style="font-size:20px">ي</span> (yaa).`,
   qName:"What is this letter called?", qDots:"What is this letter's name?",
   name:"Name", sound:"Sound", spot:"Recognise", listen:"Listen", me:"My voice",
@@ -436,22 +436,35 @@ function Watch(st){
   play(); done();   // the button is there from the start: people who've seen it before can skip
 }
 
-/* 1 — LEARN */
+/* 1 — LEARN: plays by itself (each letter, its name twice), then goes on to Read & repeat.
+   Tapping a letter or Listen stops the auto play; then a Next button appears. */
 function Learn(st){
-  let cur=0; const seen=new Set();
+  let cur=0, auto=true, run=0; const seen=new Set();
+  const pause = ms => new Promise(r=>setTimeout(r,ms));
   st.innerHTML=`<h2>${L.learnT}</h2><p class="lead">${L.learnS}</p><div class="lcards" id="lc" style="grid-template-columns:repeat(${LETTERS.length},1fr)"></div><div class="card" id="dt"></div><div id="nxw"></div>`;
-  function draw(){ seen.add(cur); const x=LETTERS[cur];
+  const manual=()=>{ if(!auto) return; auto=false; run++; stopVoice(); if(!$("#nx")){ $("#nxw").innerHTML=nextBtn(); bindNext(); } };
+  function draw(say=true){ seen.add(cur); const x=LETTERS[cur];
     $("#lc").innerHTML=LETTERS.map((y,k)=>`<button class="lc ${k===cur?'on':''} ${seen.has(k)?'seen':''}" data-k="${k}">${y.l}</button>`).join("");
-    $("#lc").querySelectorAll(".lc").forEach(b=>b.onclick=()=>{ cur=+b.dataset.k; draw(); });
+    $("#lc").querySelectorAll(".lc").forEach(b=>b.onclick=()=>{ manual(); cur=+b.dataset.k; draw(); });
     $("#dt").innerHTML=`<div class="detail"><div class="big">${x.l}</div><div class="kv">
       <b>${L.name}</b><span><span class="ar">${x.n}</span> &nbsp;<b style="color:var(--em)">${x.tn}</b></span>
       <b>${L.sound}</b><span>${x.snd}</span><b>${L.spot}</b><span>${x.tip}</span></div></div>
-      <div class="row end" style="margin-top:10px"><button class="btn sec" id="ls">🔊 ${L.listen}</button>${cur<LETTERS.length-1?`<button class="btn" id="nl">${L.next} letter →</button>`:""}</div>`;
-    $("#ls").onclick=()=>speak(x.n); const nl=$("#nl"); if(nl) nl.onclick=()=>{ cur++; draw(); };
-    speak(x.n);
-    if(seen.size===LETTERS.length && !$("#nx")){ $("#nxw").innerHTML=nextBtn(); bindNext(); }
+      <div class="row end" style="margin-top:10px"><button class="btn sec" id="ls">🔊 ${L.listen}</button>${!auto&&cur<LETTERS.length-1?`<button class="btn" id="nl">${L.next} letter →</button>`:""}</div>`;
+    $("#ls").onclick=()=>{ manual(); speak(x.n); }; const nl=$("#nl"); if(nl) nl.onclick=()=>{ cur++; draw(); };
+    if(say) speak(x.n);
   }
-  draw();
+  (async()=>{
+    const my=++run, alive=()=>my===run && auto && st.isConnected;
+    await pause(300);
+    for(cur=0; cur<LETTERS.length; cur++){
+      if(!alive()) return;
+      draw(false);
+      await speak(LETTERS[cur].n); if(!alive()) return; await pause(500);
+      await speak(LETTERS[cur].n); if(!alive()) return; await pause(1100);
+    }
+    if(!alive()) return;
+    cur=LETTERS.length-1; addXP(XP[stepNow]); Lesson(stepNow+1);
+  })();
 }
 
 /* 2 — READ & REPEAT (checked by the app's speech service) */
