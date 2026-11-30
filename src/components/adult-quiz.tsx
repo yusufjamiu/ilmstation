@@ -140,10 +140,15 @@ const MIX = ["dosari", "alafasy", "minshawi", "husary", "ayyub", "shuraim", "sud
 const BACKUPS = ["dosari", "alafasy", "minshawi"];
 const backupOrder = () => [...BACKUPS.map((k) => RECITERS.find((r) => r.key === k)!), ...RECITERS.filter((r) => r.words && !BACKUPS.includes(r.key))];
 let bag: string[] = [];
+/** Reciters without Quran.com word times whose word times were made in Admin → Quiz reciters (seen while playing):
+    from then on they also read in the "hidden word" games. If one has none for a particular verse, a backup reads it. */
+const aligned = new Set<string>((() => { try { return JSON.parse(localStorage.getItem("iq_aligned") ?? "[]") as string[]; } catch { return []; } })());
+const markAligned = (k: string) => { if (aligned.has(k)) return; aligned.add(k); try { localStorage.setItem("iq_aligned", JSON.stringify([...aligned])); } catch { /* ignore */ } };
+const hasWords = (k: string) => RECITERS.find((r) => r.key === k)!.words || aligned.has(k);
 function nextMixed(words: boolean): Reciter {
   for (let round = 0; round < 2; round++) {
     if (!bag.length) bag = shuffle(Math.random, MIX);
-    const i = bag.findIndex((k) => !words || RECITERS.find((r) => r.key === k)!.words);
+    const i = bag.findIndex((k) => !words || hasWords(k));
     if (i >= 0) { const k = bag.splice(i, 1)[0]; return RECITERS.find((r) => r.key === k)!; }
     bag = []; // only reciters without word times are left: start a new round
   }
@@ -942,7 +947,10 @@ async function trackFor(rec: Rec): Promise<Track | null> {
     p.catch(() => trackCache.delete(key));
     trackCache.set(key, p);
   }
-  try { const d = await trackCache.get(key)!; const v = d.verses[rec.ayah]; if (v) return { url: v.url ?? d.url, from: v.from, to: v.to || Infinity, words: v.words ?? [] }; } catch { /* use the backup */ }
+  try {
+    const d = await trackCache.get(key)!; const v = d.verses[rec.ayah];
+    if (v) { if (!R.words && v.words?.length) markAligned(R.key); return { url: v.url ?? d.url, from: v.from, to: v.to || Infinity, words: v.words ?? [] }; }
+  } catch { /* use the backup */ }
   return cdnTrack(R, rec.global);
 }
 
