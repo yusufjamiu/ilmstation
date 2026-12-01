@@ -1,3 +1,4 @@
+import { GrantedList } from "@/components/admin/granted-list";
 import { PromoCodesAdmin } from "@/components/admin/promo-codes";
 import { VisitorsPanel } from "@/components/admin/visitors";
 import { RamadanCountries } from "@/components/admin/ramadan-countries";
@@ -179,7 +180,7 @@ function Shell({ session, section, onNavigate, onLogout }: { session: NonNullabl
           {current === "xp" && <XpSection />}
           {current === "adhan" && <AdhanSection />}
           {current === "languages" && <><LiveLanguagesAdmin /><div className="mt-6"><LanguagesSection /></div></>}
-          {current === "premium" && <><PremiumSection /><PromoCodesAdmin /></>}
+          {current === "premium" && <><PremiumSection /><GrantedList /><PromoCodesAdmin /></>}
           {current === "kidGames" && <KidGamesSection />}
           {current === "quranAudio" && <QuranAudioSection />}
           {current === "reels" && <ReelsSection />}

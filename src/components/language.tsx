@@ -222,3 +222,8 @@ if (typeof window !== "undefined") {
 if (typeof window !== "undefined") {
   try { const c = (new URLSearchParams(window.location.search).get("code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20); if (c.length >= 3) localStorage.setItem("iq_promo_code", c); } catch { /* ignore */ }
 }
+
+/* remember who invited this person (?ref=username), first invite wins */
+if (typeof window !== "undefined") {
+  try { const r = (new URLSearchParams(window.location.search).get("ref") ?? "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 30); if (r && !localStorage.getItem("iq_ref")) localStorage.setItem("iq_ref", r); } catch { /* ignore */ }
+}

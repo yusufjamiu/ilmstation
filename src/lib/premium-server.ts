@@ -453,6 +453,7 @@ export async function handlePremium(request: Request): Promise<Response> {
         const max = Number(c.get("max") ?? 0), n = Number(c.get("used") ?? 0);
         if (max > 0 && n >= max) return { ok: false, error: "That code has been fully used." };
         if (used.exists) return { ok: false, error: "You've already used this code." };
+        if (e.get("lastCode")) return { ok: false, error: "You've already used a promo code." };
         const days = Math.max(1, Number(c.get("days") ?? 30));
         const cur = Number(e.get("premiumUntil") ?? 0); const keep = cur > t0;
         const until = Math.max(t0, cur) + days * 86400000;
@@ -464,6 +465,25 @@ export async function handlePremium(request: Request): Promise<Response> {
       return json(out);
     } catch { return json({ ok: false, error: "Couldn't apply the code. Try again." }); }
   }
+  if (action === "refClaim") {                         // referrals: link a brand-new account to whoever invited it
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pdb: any = typeof (a as any).db === "function" ? (a as any).db() : (a as any).db;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const fa: any = typeof (a as any).auth === "function" ? (a as any).auth() : (a as any).auth;
+    const ref = String(data.ref ?? "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 30);
+    if (!ref) return json({ ok: false });
+    try {
+      const me = await fa.getUser(uid);
+      if (Date.now() - Date.parse(me.metadata.creationTime) > 3 * 86400000) return json({ ok: false, error: "Only new accounts can use an invite." });
+      const by = String((await pdb.doc(`usernames/${ref}`).get()).get("uid") ?? "");
+      if (!by || by === uid) return json({ ok: false });
+      const rref = pdb.doc(`referrals/${uid}`);
+      if ((await rref.get()).exists) return json({ ok: false });
+      await rref.set({ by, ref, at: Date.now(), rewarded: false });
+      await pdb.doc(`refStats/${by}`).set({ invited: FieldValue.increment(1) }, { merge: true });
+      return json({ ok: true });
+    } catch { return json({ ok: false }); }
+  }
   if (action === "grant") {
     if (!(await a.db.doc(`admins/${uid}`).get()).exists) return json({ ok: false, error: "Admins only." }, 403);
     const days = int(data.days, 1, 3650);
@@ -473,7 +493,7 @@ export async function handlePremium(request: Request): Promise<Response> {
     const until = await a.db.runTransaction(async (tx) => {
       const e = await tx.get(tref);
       const u = Math.max(now, Number(e.get("premiumUntil") ?? 0)) + days * DAY;
-      tx.set(tref, { premiumUntil: u, plan: "gift", source: "admin", grantedBy: uid }, { merge: true });
+      tx.set(tref, { premiumUntil: u, plan: "gift", source: "admin", grantedBy: uid, grantedAt: now, grantedDays: days }, { merge: true });
       return u;
     });
     return json({ ok: true, until });

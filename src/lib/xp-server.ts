@@ -47,6 +47,24 @@ export async function handleXp(request: Request): Promise<Response> {
     const topic = String(d.topic ?? "Other").replace(/[\/\[\]*`~]/g, "").slice(0, 40) || "Other";
     await a.db.doc(`statsDaily/${lagosDay()}`).set({ quiz: { [topic]: FieldValue.increment(1) } }, { merge: true }).catch(() => {});
   }
+  // referrals: the first lesson or quiz of an invited friend rewards both (inviter capped at 20 a month)
+  if (action === "lesson" || (action === "quiz" && Number(d.correct ?? 0) > 0)) {
+    const rref = a.db.doc(`referrals/${uid}`);
+    await a.db.runTransaction(async (tx) => {
+      const rs = await tx.get(rref);
+      if (!rs.exists || rs.get("rewarded")) return;
+      const by = String(rs.get("by") ?? ""); if (!by || by === uid) return;
+      const month = new Date().toISOString().slice(0, 7);
+      const sref = a.db.doc(`refStats/${by}`);
+      const st = await tx.get(sref);
+      const give = Number(st.get(`m${month}`) ?? 0) < 20;
+      tx.set(rref, { rewarded: true, rewardedAt: Date.now() }, { merge: true });
+      tx.set(a.db.doc(`entitlements/${uid}`), { points: FieldValue.increment(50) }, { merge: true });
+      if (give) tx.set(a.db.doc(`entitlements/${by}`), { points: FieldValue.increment(100) }, { merge: true });
+      tx.set(sref, { joined: FieldValue.increment(1), points: FieldValue.increment(give ? 100 : 0), [`m${month}`]: FieldValue.increment(1) }, { merge: true });
+      if (give) tx.set(a.db.collection(`notifs/${by}/items`).doc(), { key: "referral", title: "A friend joined IlmStation!", body: "You earned 100 points for inviting them. Swap points for Premium days.", url: "/app?s=rewards", at: Date.now(), read: false });
+    }).catch(() => {});
+  }
   const ledgerRef = a.db.doc(`xpLedger/${uid}`);
   const playerRef = a.db.doc(`players/${uid}`);
   const today = lagosDay();
