@@ -289,45 +289,60 @@ async function partQ(c: Ctx, v: Verse, k: number, fill: boolean): Promise<Q> {
     ans: { rec, from: blank, ...(end < w.length ? { to: end } : {}) }, secs: 20, ...about(v) };
 }
 
-/** Reels "Keep reading" (flow): one surah range read straight through in pieces of about 6 words.
-    Each question: the reciter reads a piece, stops, you pick the next piece, then he reads it and carries straight on
-    into the next question's piece — like one continuous recitation with pauses. The next reel carries on from there. */
-type Seg = { v: Verse; a: number; b: number };
+/** Reels "Keep reading" (flow): one surah range recited straight through, stopping for questions — like a hafiz being tested.
+    Each question the reciter reads on a little, then stops and you pick what comes next. The questions mix:
+    - Fill in the missing words: a few words hidden with the words after them shown; the answer is recited with the rest
+    - Finish the ayah: the last word(s) of the verse hidden
+    - Pick the next verse: at a verse start, the beginning of the next verse hidden (the verse before is shown)
+    Nothing is recited twice: each answer flows straight into the next question. The next reel carries on from there. */
 async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
   const rg = rangeOf(level)!; const all = await loadSurah(rg.s.n);
-  const verses = all.filter((v) => v.n >= rg.a && v.n <= rg.b);
-  const segs: Seg[] = verses.flatMap((v) => partsOf(words(v.text).length).map(([a, b]) => ({ v, a, b })));
-  if (segs.length < 2) throw new Error("Pick more verses for Keep reading");
-  const key = `iq_reel_flow_${level.replace(/:seq$/, "")}`;
-  let at = Number(localStorage.getItem(key) ?? 0); if (!(at >= 0 && at + 1 < segs.length)) at = 0;
-  if (segs.length - 1 - at < n) at = Math.max(0, segs.length - 1 - n); // only a few pieces left: step back so this reel ends at the end of the range (never a tiny reel, never a piece skipped)
-  // one piece forward each question: the answer just recited is what the next question shows (heard once, never again);
-  // at the end of the range the reel stops (fewer questions), and the next reel starts again from the top
+  const verses = all.filter((v) => v.n >= rg.a && v.n <= rg.b); const W = verses.map((v) => words(v.text));
+  const total = W.reduce((t, x) => t + x.length, 0); if (total < 3) throw new Error("Pick more verses for Keep reading");
+  const key = `iq_reel_flow2_${rg.s.n}:${rg.a}-${rg.b}`;
+  let [vi, wi] = (localStorage.getItem(key) ?? "0:0").split(":").map(Number) as [number, number];
+  if (!(vi >= 0 && vi < verses.length) || !(wi >= 0 && wi < W[vi]!.length)) { vi = 0; wi = 0; }
+  const k0 = reelAns === "long" ? 6 : reelAns === "short" ? 3 : 1;
   const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" } };
-  const out: ReelQ[] = [];
+  const out: ReelQ[] = []; const usedV = new Set<number>(); let fresh = true; // fresh: nothing heard yet (the reel's start, or after going round to the top)
   for (let i = 0; i < n; i++) {
-    if (at + 1 >= segs.length) break;
-    const A = segs[at]!, B = segs[at + 1]!; at += 1; const first = i === 0;
-    const w = words(B.v.text); const full = B.b - B.a;
-    const len = reelAns === "one" ? 1 : reelAns === "short" ? Math.min(3, full) : full;
-    const right = w.slice(B.a, B.a + len).join(" ");
-    // wrong choices: other pieces of the same length (this surah first)
+    if (vi >= verses.length) { vi = 0; wi = 0; fresh = true; } // the end of the range: round to the top
+    if (wi === 0 && usedV.has(vi)) break; // a small range used up: a shorter reel, never a verse twice
+    const v = verses[vi]!, w = W[vi]!, rem = w.length - wi; usedV.add(vi);
+    // which question fits here
+    const kinds: ("fill" | "finish" | "next")[] = [];
+    const k = Math.max(1, Math.min(k0, rem - 1));
+    if (rem >= k + 2) kinds.push("fill", "fill");
+    if (rem >= k + 1) kinds.push("finish", "finish");
+    if (wi === 0 && !fresh && vi > 0) kinds.push("next"); // the verse before was just heard
+    if (!kinds.length) kinds.push(wi === 0 && vi > 0 && !fresh ? "next" : "finish");
+    const kind = pick(Math.random, kinds);
+    let r: number, t: number; // r words read first, k hidden, t shown after (fill)
+    if (kind === "next") { r = 0; t = 0; }
+    else if (kind === "finish") { r = rem - k > 7 ? 1 + Math.floor(Math.random() * 6) : rem - k; t = 0; } // a long verse: read up to 6 words, hide the next
+    else { r = Math.min(rem - k - 1, 1 + Math.floor(Math.random() * Math.min(5, rem - k - 1))); t = Math.min(rem - r - k, 2 + Math.floor(Math.random() * 4)); }
+    // never leave a single word for the next question (it would have nothing to read first)
+    if (kind === "finish" && rem - r - k === 1) r += 1;
+    if (kind === "fill" && rem - r - k - t === 1) t += 1;
+    if (rem === 1) r = 0; // only the last word is left: it is the answer (nothing new to read first)
+    const kk = Math.max(1, Math.min(kind === "next" ? Math.min(k0, w.length) : k, w.length - wi - r));
+    const blank = wi + r, end = blank + kk + t;
+    const right = w.slice(blank, blank + kk).join(" ");
     const skip = new Set([plain(right)]);
-    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); return partsOf(ww.length).map(([a]) => ww.slice(a, a + len)).filter((y) => y.length === len).map((y) => y.join(" ")); }), plain, skip);
+    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); const outW: string[] = []; for (let a = 0; a + kk <= ww.length; a += Math.max(1, kk)) outW.push(ww.slice(a, a + kk).join(" ")); return outW; }), plain, skip);
     if (others.length < 3) throw new Error("not enough choices");
     const opts = shuffle(Math.random, [right, ...others]);
-    const rec = recOf(ctx, B.v, true);
-    const same = A.v.global === B.v.global;
-    const q: Q = { kind: "choice", prompt: same ? "Finish the ayah" : "Pick the next verse", pk: "finish", flow: true, // the answer starts a new verse: not "finish the ayah" verse: w, blank: B.a, blankLen: len, blankWord: right,
-      vFrom: same ? A.a : 0, vTo: B.a + len, vToAfter: B.b,
-      context: same ? undefined : words(A.v.text).slice(A.a), // the end of the verse before, read first
+    const rec = recOf(ctx, v, true); const prev = vi > 0 ? verses[vi - 1]! : undefined;
+    const q: Q = { kind: "choice", prompt: kind === "fill" ? "Fill in the missing words" : kind === "next" ? "Pick the next verse" : "Finish the ayah", pk: kind === "fill" ? "fill" : "finish", flow: true,
+      verse: w, blank, blankLen: kk, blankWord: right, vFrom: wi, vTo: end, vToAfter: end,
+      context: kind === "next" && prev ? W[vi - 1]!.slice(-6) : undefined, preRecFrom: kind === "next" && prev ? Math.max(0, W[vi - 1]!.length - 6) : undefined,
       options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
-      rec, preAudio: first, stopBefore: B.a, preFrom: same ? A.a : undefined, // after the first, the piece shown was just recited as the last answer
-      preRec: same ? undefined : { ...rec, ayah: A.v.n, global: A.v.global }, preRecFrom: same ? undefined : A.a,
-      ans: { rec, from: B.a, ...(B.b < w.length ? { to: B.b } : {}) }, secs: 5, ...about(B.v) };
-    out.push(q as ReelQ);
+      rec, preAudio: kind !== "next" && r > 0, stopBefore: blank, preFrom: wi > 0 ? wi : undefined,
+      ans: { rec, from: blank, ...(end < w.length ? { to: end } : {}) }, secs: 5, ...about(v) };
+    out.push(q as ReelQ); fresh = false;
+    wi = end; if (wi >= w.length) { vi += 1; wi = 0; }
   }
-  try { localStorage.setItem(key, String(at + 1 >= segs.length ? 0 : at)); } catch { /* ignore */ }
+  try { localStorage.setItem(key, vi >= verses.length ? "0:0" : `${vi}:${wi}`); } catch { /* ignore */ }
   return out;
 }
 

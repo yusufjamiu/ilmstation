@@ -610,7 +610,7 @@ export function ReelsSection() {
           <select className="rounded-md border px-2 py-1 text-sm" value={gameOrder ? "ticked" : "random"} disabled={busy} onChange={(e) => setGameOrder(e.target.value === "ticked")}>
             <option value="random">Mixed up</option><option value="ticked">In the order I ticked (1, 2, 3…)</option>
           </select></label>}
-        {flow && <p className="mt-2 text-xs text-muted-foreground">🔁 Keep reading: one reciter reads your verses straight through and stops before each next piece for you to pick it — no other games mixed in. Works with One surah (below).</p>}
+        {flow && <p className="mt-2 text-xs text-muted-foreground">🔁 Keep reading: one reciter recites your verses straight through, stopping for questions — Fill in the missing words, Finish the ayah and Pick the next verse, mixed. Nothing is read twice. Works with One surah (below).</p>}
       </div>
       {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div><p className="text-xs font-bold uppercase">Verses from</p>
@@ -629,7 +629,7 @@ export function ReelsSection() {
                 <button type="button" disabled={busy || flow} className={chip(!inOrder)} onClick={() => { setInOrder(false); setLevel(lv(sura, fromA, toA, false)); }}>🎲 Mixed</button>
               </div>
               {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">{flow
-                ? `One reciter reads ${meta.name} ${fromA}–${toA} straight through: he reads a piece, pauses for you to pick the next piece, then reads it and carries straight on into the next question. The next reel carries on from where this one stopped. (Games are not used here.)`
+                ? `One reciter reads ${meta.name} ${fromA}–${toA} straight through: he reads on, stops for a question (missing words, end of the ayah, or the next verse), recites the answer and carries straight on. The next reel carries on from where this one stopped.`
                 : inOrder
                 ? `Questions go in order through ${meta.name} ${fromA}–${toA}: verse ${fromA}, then ${fromA + 1}, and so on. The next reel carries on where this one stopped, and starts again at ${fromA} after ${toA}. (“Guess the surah” and “Makkah or Madinah” are left out here.)`
                 : `Questions from ${meta.name}, verses ${fromA}–${toA}, in any order. Tip: pick at least 6 verses so the questions don’t repeat.`}</p>}
