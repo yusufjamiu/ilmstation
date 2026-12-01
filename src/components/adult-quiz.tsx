@@ -61,7 +61,7 @@ type Session = { total: number; next: () => Promise<Q> };
 /** maxWords: skip verses longer than this (reels keep to short verses so the reciter can read them whole). */
 type Settings = { level: string; reciter: string; surah?: number; maxWords?: number };
 /** pin: ask about verses in order (reels, "One surah · in order"): the next verse to use, and the one that was used. */
-type Ctx = { r: Rng; s: Settings; pin?: { next: number; used?: number } };
+type Ctx = { r: Rng; s: Settings; pin?: { next: number; used?: number }; relax?: boolean };
 type Mode = { id: string; title: string; emoji: string; blurb: string };
 
 const ROUNDS = 10;
@@ -189,8 +189,10 @@ async function verseFrom(c: Ctx, ok: (v: Verse, all: Verse[]) => boolean, surahs
   const r = rangeOf(c.s.level);
   if (c.pin && r) { // in order: the first suitable verse from the pinned one on (wrapping round to the start of the range)
     const all = await loadSurah(r.s.n);
+    // relax: take the pinned verse even if it is short (verse by verse must not skip it)
+    const at = c.relax ? all.find((x) => x.global === c.pin!.next && words(x.text).length >= 2) : undefined;
     const good = all.filter((v) => ok(v, all) && inScope(c.s.level, v.global));
-    const v = good.find((x) => x.global >= c.pin!.next) ?? good[0];
+    const v = at ?? good.find((x) => x.global >= c.pin!.next) ?? good[0];
     if (v) { c.pin.used = v.global; return { v, all }; }
   }
   for (let t = 0; t < 10; t++) {
@@ -236,7 +238,7 @@ async function finishAyah(c: Ctx): Promise<Q> {
 /** Reels: the last few words (short: 2–3, long: 4–6) are hidden; the choices are endings of other verses of the same length. */
 async function finishLonger(c: Ctx, size: AnsLen): Promise<Q> {
   const { v } = await verseFrom(c, wc(size === "long" ? 9 : 5));
-  const w = words(v.text); const len = size === "long" ? Math.min(6, Math.max(4, Math.floor(w.length / 2))) : w.length >= 8 ? 3 : 2;
+  const w = words(v.text); const len = Math.min(w.length - 1, size === "long" ? Math.min(6, Math.max(4, Math.floor(w.length / 2))) : w.length >= 8 ? 3 : 2);
   const blank = w.length - len; const right = w.slice(blank).join(" ");
   const others = await gather(c, v.surah, 3, (list) => list.filter((x) => x.global !== v.global).map((x) => words(x.text)).filter((x) => x.length >= len + 2).map((x) => x.slice(-len).join(" ")), plain, new Set([plain(right)]));
   if (others.length < 3) throw new Error("not enough choices");
@@ -298,11 +300,14 @@ async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
   if (segs.length < 2) throw new Error("Pick more verses for Keep reading");
   const key = `iq_reel_flow_${level.replace(/:seq$/, "")}`;
   let at = Number(localStorage.getItem(key) ?? 0); if (!(at >= 0 && at + 1 < segs.length)) at = 0;
+  if (segs.length - 1 - at < n) at = Math.max(0, segs.length - 1 - n); // only a few pieces left: step back so this reel ends at the end of the range (never a tiny reel, never a piece skipped)
+  // one piece forward each question: the answer just recited is what the next question shows (heard once, never again);
+  // at the end of the range the reel stops (fewer questions), and the next reel starts again from the top
   const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" } };
   const out: ReelQ[] = [];
   for (let i = 0; i < n; i++) {
-    if (at + 1 >= segs.length) at = 0; // the end of the range: start again from the top
-    const A = segs[at]!, B = segs[at + 1]!; at += 2;
+    if (at + 1 >= segs.length) break;
+    const A = segs[at]!, B = segs[at + 1]!; at += 1; const first = i === 0;
     const w = words(B.v.text); const full = B.b - B.a;
     const len = reelAns === "one" ? 1 : reelAns === "short" ? Math.min(3, full) : full;
     const right = w.slice(B.a, B.a + len).join(" ");
@@ -317,12 +322,12 @@ async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
       vFrom: same ? A.a : 0, vTo: B.a + len, vToAfter: B.b,
       context: same ? undefined : words(A.v.text).slice(A.a), // the end of the verse before, read first
       options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
-      rec, preAudio: true, stopBefore: B.a, preFrom: same ? A.a : undefined,
+      rec, preAudio: first, stopBefore: B.a, preFrom: same ? A.a : undefined, // after the first, the piece shown was just recited as the last answer
       preRec: same ? undefined : { ...rec, ayah: A.v.n, global: A.v.global }, preRecFrom: same ? undefined : A.a,
       ans: { rec, from: B.a, ...(B.b < w.length ? { to: B.b } : {}) }, secs: 5, ...about(B.v) };
     out.push(q as ReelQ);
   }
-  try { localStorage.setItem(key, String(at)); } catch { /* ignore */ }
+  try { localStorage.setItem(key, String(at + 1 >= segs.length ? 0 : at)); } catch { /* ignore */ }
   return out;
 }
 
@@ -2145,12 +2150,14 @@ export async function reelQuestions(pack: string, mode: string, level: string, n
   reelLang = lang; reelAns = ansLen; reelInOrder = inOrder;
   try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; reelInOrder = false; }
 }
+/** The verses a question shows or plays (its own, the answer verse, the verse read before). */
+const versesOf = (x: Q | ReelQ) => [x.rec, x.ans?.rec, x.preRec].filter(Boolean).map((r) => `${r!.surah}:${r!.ayah}`);
 async function reelQuestionsIn(pack: string, mode: string, level: string, n: number, lang?: string): Promise<ReelQ[]> {
   const used = reelUsed(pack);
   // try up to 30 times for a question not used before (and not already in this reel); if the game has run out, forget its old ones
   const fresh = async (make: () => Q | Promise<Q>, inReel: ReelQ[]): Promise<Q> => {
     // the verses a question shows or plays: no verse twice in the same reel
-    const vs = (x: Q | ReelQ) => [x.rec, x.ans?.rec, x.preRec].filter(Boolean).map((r) => `${r!.surah}:${r!.ayah}`);
+    const vs = versesOf;
     const taken = new Set(inReel.flatMap(vs));
     const clash = (x: Q) => inReel.some((y) => reelSig(y) === reelSig(x)) || vs(x).some((k) => taken.has(k));
     let q = await make();
@@ -2175,9 +2182,10 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
     const saved = (localStorage.getItem(key) ?? "").split(":"); let cursor = Number(saved[0] || first), part = Number(saved[1] || 0);
     if (!(cursor >= first && cursor <= last)) { cursor = first; part = 0; }
     const all = await loadSurah(ordered.s.n);
-    const pool = chosen.length ? chosen : games.filter((g) => g !== "surah" && g !== "place" && !g.endsWith("match")); // "Guess the surah"/"Makkah or Madinah" make no sense inside one surah
+    const pool = chosen.length ? chosen : games.includes(mode) ? [mode] : games.filter((g) => g !== "surah" && g !== "place" && !g.endsWith("match")); // "Guess the surah"/"Makkah or Madinah" make no sense inside one surah
     const order = chosen.length && reelInOrder ? pool : shuffle(Math.random, pool);
     const parts = pool.filter((g) => g === "finish" || g === "fill");
+    // at the end of the range it goes round to the top (13, then 9, 10…), but no verse twice in one reel
     for (let i = 0; i < n; i++) {
       const v = all.find((x) => x.global === cursor);
       const ch = v ? partsOf(words(v.text).length) : [];
@@ -2185,12 +2193,16 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
       if (v && parts.length && ch.length > 1 && part + 1 < ch.length) {
         const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" } };
         const q = await partQ(ctx, v, part, parts.includes("fill") && (!parts.includes("finish") || i % 2 === 1)).catch(() => null);
-        if (q) { out.push(q as ReelQ); part += 1; if (part + 1 >= ch.length) { part = 0; cursor = cursor + 1 > last ? first : cursor + 1; } continue; }
+        if (q) { out.push(q as ReelQ); part += 1; if (part + 1 >= ch.length) { part = 0; cursor += 1; if (cursor > last) cursor = first; } continue; }
       }
       const pin: { next: number; used?: number } = { next: cursor }; const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" }, pin };
-      const q = await (MAKERS[order[i % order.length]!] ?? nextVerse)(ctx).catch(() => (MAKERS.number ?? guessSurah)(ctx));
+      let q = await (MAKERS[order[i % order.length]!] ?? nextVerse)(ctx).catch(() => null);
+      // the game skipped this verse (too short for it, e.g. a 3-word verse): ask "Finish the ayah" on it instead, so no verse is jumped
+      const clash = (x: Q) => versesOf(x).some((k) => out.some((y) => versesOf(y).includes(k)));
+      if (!q || pin.used !== cursor || clash(q)) { pin.next = cursor; pin.used = undefined; q = await finishAyah({ ...ctx, relax: true }).catch(() => null) ?? await (MAKERS.number ?? guessSurah)(ctx); }
       // carry on after every verse this question showed or played (e.g. "next verse" plays the one after): none comes twice
       const seen = [pin.used ?? cursor, q.rec?.global, q.ans?.rec.global].filter((x): x is number => typeof x === "number");
+      if (clash(q)) break; // the range is used up (a very short range): a shorter reel, never a repeat
       out.push(q as ReelQ); part = 0; cursor = Math.max(...seen) + 1; if (cursor > last) cursor = first;
     }
     try { localStorage.setItem(key, `${cursor}:${part}`); } catch { /* ignore */ }
@@ -2209,11 +2221,18 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
     for (let tries = 0; out.length < n && tries < 60; tries++) { const q = await fresh(() => (SMAKERS[p2[out.length]!] ?? sWho)(sc), out); if (q.kind === "match" || (q.prompt.length <= 85 && !out.some((x) => x.prompt === q.prompt))) out.push(q as ReelQ); }
     return out;
   }
-  for (const m of plan) {
-    const q = await fresh(async () => pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc) : pack === "dua" ? (DMAKERS[m] ?? dSay)(sc)
+  for (const m0 of plan) {
+    // a game that can only repeat a verse already in this reel (a small range): another game takes its turn
+    const tryGames = pack === "quran" ? [m0, ...shuffle(Math.random, (chosen.length ? chosen : games.filter((g) => !g.endsWith("match") && !g.endsWith("mixed"))).filter((g) => g !== m0))] : [m0];
+    let q: Q | null = null;
+    for (const m of tryGames) {
+      const x = await fresh(async () => pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc) : pack === "dua" ? (DMAKERS[m] ?? dSay)(sc)
       : pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
       : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy", maxWords: rangeOf(level) ? undefined : REEL_MAX_WORDS } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy", maxWords: rangeOf(level) ? undefined : REEL_MAX_WORDS } })), out);
-    out.push(q as ReelQ);
+      q ??= x;
+      if (!versesOf(x).some((k) => out.some((y) => versesOf(y).includes(k)))) { q = x; break; }
+    }
+    if (q && !(pack === "quran" && rangeOf(level) && versesOf(q).some((k) => out.some((y) => versesOf(y).includes(k))))) out.push(q as ReelQ); // a small range used up: a shorter reel, never a repeat
   }
   return out;
 }
