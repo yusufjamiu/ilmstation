@@ -384,7 +384,12 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
     let pre: Clip | undefined, ans: Clip | undefined;
     if (q.preAudio) {
       if (q.stopBefore === 0) { if (q.preRec) { const c = await other(q.preRec.ayah); if (c) pre = c; } }
-      else if (q.stopBefore !== undefined) { const c = cutBefore(q.stopBefore); if (c === undefined) continue; pre = { buf, from: base, to: (c - 50) / 1000, words: segs }; }
+      else if (q.stopBefore !== undefined) {
+        const c = cutBefore(q.stopBefore); if (c === undefined) continue;
+        // a part of a long verse: start where the part shown starts (just after the word before it ends)
+        const st = q.preFrom ? start(q.preFrom) ?? segs.find((x) => x[0] === q.preFrom)?.[2] : undefined; const fromMs = q.preFrom ? (st !== undefined ? Math.max(src.base, st - 80) : undefined) : src.base; if (fromMs === undefined) continue;
+        pre = { buf, from: fromMs / 1000, to: (c - 50) / 1000, words: segs };
+      }
       else {
         // only the part of the verse that is on screen, and at most 8 seconds (it fades out)
         const vv = "verse" in q ? q.verse : undefined; const shownEnd = q.vTo !== undefined && vv && q.vTo < vv.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;

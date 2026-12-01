@@ -46,7 +46,7 @@ const RECITERS: Reciter[] = [
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
 type Opt = { label: string; sub?: string; arabic?: boolean; ar?: string; loc?: Partial<Record<string, string>>; emoji?: string };
 type Span = { from?: number; to?: number; hide?: boolean };
-type Base = { pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
+type Base = { preFrom?: number; pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
 type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
 type RevealQ = Base & { kind: "reveal"; verse: string[]; blank: number; blankWord: string };
@@ -243,6 +243,26 @@ async function fillMissing(c: Ctx): Promise<Q> {
     options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
     rec, preAudio: true, stopBefore: blank, preRec: blank === 0 && prev ? { ...rec, ayah: prev.n, global: prev.global } : undefined,
     ans: { rec, from: blank }, secs: 20, ...about(v) }; // after answering: from the missing words to the end of the verse
+}
+
+/** A long verse in parts of about 6 words (for reels, verse by verse). */
+export function partsOf(n: number): [number, number][] { const k = Math.ceil(n / 6), size = Math.ceil(n / k); const out: [number, number][] = []; for (let a = 0; a < n; a += size) out.push([a, Math.min(n, a + size)]); return out; }
+/** One part of a long verse: shows part k and hides the next part ("Finish the ayah"), or hides part k+1 between k and k+2 ("Fill").
+    The reciter reads only the part shown, stops before the hidden part, and after the answer reads on to the end of what's shown. */
+async function partQ(c: Ctx, v: Verse, k: number, fill: boolean): Promise<Q> {
+  const w = words(v.text); const ch = partsOf(w.length);
+  const useFill = fill && k + 2 < ch.length;
+  const shown = ch[k]!, hidden = ch[k + 1]!, end = useFill ? ch[k + 2]![1] : hidden[1];
+  const blank = hidden[0], len = hidden[1] - hidden[0], right = w.slice(blank, blank + len).join(" ");
+  const fromVerse = ch.filter((_, j) => j !== k && j !== k + 1).map(([a]) => w.slice(a, a + len)).filter((x) => x.length === len).map((x) => x.join(" "));
+  const skip = new Set([plain(right)]); const others: string[] = [];
+  for (const t of shuffle(c.r, fromVerse)) if (others.length < 2 && !skip.has(plain(t))) { skip.add(plain(t)); others.push(t); }
+  others.push(...(await gather(c, v.surah, 3 - others.length, (list) => list.filter((x) => x.global !== v.global).flatMap((x) => { const ww = words(x.text); return partsOf(ww.length).map(([a]) => ww.slice(a, a + len)).filter((y) => y.length === len).map((y) => y.join(" ")); }), plain, skip)));
+  if (others.length < 3) throw new Error("not enough choices");
+  const opts = shuffle(c.r, [right, ...others]); const rec = recOf(c, v, true);
+  return { kind: "choice", prompt: useFill ? "Fill in the missing words" : "Finish the ayah", pk: useFill ? "fill" : "finish", verse: w, vFrom: shown[0], vTo: end, blank, blankLen: len, blankWord: right,
+    options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right), rec, preAudio: true, stopBefore: blank, preFrom: shown[0],
+    ans: { rec, from: blank, ...(end < w.length ? { to: end } : {}) }, secs: 20, ...about(v) };
 }
 
 async function onlyHuffaz(c: Ctx): Promise<Q> {
@@ -2085,15 +2105,26 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   if (ordered) {
     const out: ReelQ[] = [];
     const key = `iq_reel_seq_${level}`; const first = ordered.s.start + ordered.a - 1, last = ordered.s.start + ordered.b - 1;
-    let cursor = Number(localStorage.getItem(key) ?? first); if (!(cursor >= first && cursor <= last)) cursor = first;
+    const saved = (localStorage.getItem(key) ?? "").split(":"); let cursor = Number(saved[0] || first), part = Number(saved[1] || 0);
+    if (!(cursor >= first && cursor <= last)) { cursor = first; part = 0; }
+    const all = await loadSurah(ordered.s.n);
     const pool = chosen.length ? chosen : games.filter((g) => g !== "surah" && g !== "place" && !g.endsWith("match")); // "Guess the surah"/"Makkah or Madinah" make no sense inside one surah
     const order = shuffle(Math.random, pool);
+    const parts = pool.filter((g) => g === "finish" || g === "fill");
     for (let i = 0; i < n; i++) {
+      const v = all.find((x) => x.global === cursor);
+      const ch = v ? partsOf(words(v.text).length) : [];
+      // a long verse (more than one part) with Finish/Fill ticked: go through it part by part, one question per part
+      if (v && parts.length && ch.length > 1 && part + 1 < ch.length) {
+        const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" } };
+        const q = await partQ(ctx, v, part, parts.includes("fill") && (!parts.includes("finish") || i % 2 === 1)).catch(() => null);
+        if (q) { out.push(q as ReelQ); part += 1; if (part + 1 >= ch.length) { part = 0; cursor = cursor + 1 > last ? first : cursor + 1; } continue; }
+      }
       const pin: { next: number; used?: number } = { next: cursor }; const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" }, pin };
       const q = await (MAKERS[order[i % order.length]!] ?? nextVerse)(ctx).catch(() => (MAKERS.number ?? guessSurah)(ctx));
-      out.push(q as ReelQ); cursor = (pin.used ?? cursor) + 1; if (cursor > last) cursor = first;
+      out.push(q as ReelQ); part = 0; cursor = (pin.used ?? cursor) + 1; if (cursor > last) cursor = first;
     }
-    try { localStorage.setItem(key, String(cursor)); } catch { /* ignore */ }
+    try { localStorage.setItem(key, `${cursor}:${part}`); } catch { /* ignore */ }
     return out;
   }
   const plan = chosen.length ? (() => { const sh = shuffle(Math.random, chosen); return Array.from({ length: n }, (_, i) => sh[i % sh.length]!); })() : mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
