@@ -1,3 +1,4 @@
+import { callPremium as refCall } from "@/components/premium";
 import { PromoBox } from "@/components/promo-box";
 import { IlmBot } from "@/components/ilmbot";
 import { NotifBell } from "@/components/notif-center";
@@ -186,6 +187,7 @@ export function IlmStationApp() {
   useEffect(() => { if (!account) return; try { localStorage.setItem("ilm:kid", account.zone === "kids" ? "1" : "0"); } catch { /* ignore */ }
     const u = yAuth.currentUser; if (u) void setDocLB(docLB(yDb, "players", u.uid), { zone: account.zone ?? "adult" }, { merge: true }).catch(() => {}); }, [account?.zone]); // eslint-disable-line react-hooks/exhaustive-deps
   const inbox = useInbox();
+  useEffect(() => { let r = ""; try { r = localStorage.getItem("iq_ref") ?? ""; } catch { /* */ } if (r) void refCall("refClaim", { ref: r }).finally(() => { try { localStorage.removeItem("iq_ref"); } catch { /* */ } }); }, []);
   useEffect(() => { try { if (localStorage.getItem("iq_promo_code")) { sessionStorage.setItem("iq_rewards_tab", "Premium"); selectScreen("rewards"); } } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { if (localStorage.getItem("iq_halaqah_invite")) selectScreen("halaqah"); } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // let pop-ups elsewhere (like the unlock pop-up) switch pages without reloading the app
@@ -467,6 +469,8 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
   const { logOut, account: yAcct } = useAuth(); const navigate = useNavigate();
   const pr = usePremium() as unknown as { premium: boolean; trial?: boolean; premiumUntil?: number | string | null; points?: number };
   const [me, setMe] = useState<{ name?: string; username?: string; zone?: string; xp?: number; level?: number; streak?: number }>({});
+  const [refS, setRefS] = useState<{ joined?: number; points?: number }>({});
+  useEffect(() => { const u = yAuth.currentUser; if (u) void yGet(yDoc(yDb, "refStats", u.uid)).then((x) => setRefS((x.data() ?? {}) as { joined?: number; points?: number })).catch(() => {}); }, []);
   useEffect(() => {
     const u = yAuth.currentUser; if (!u) return;
     void Promise.all([yGet(yDoc(yDb, "profiles", u.uid)), yGet(yDoc(yDb, "players", u.uid))]).then(([a, b]) => {
@@ -484,7 +488,7 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
     <span className={`grid size-11 shrink-0 place-items-center border-2 border-foreground bg-primary max-sm:rounded-xl max-sm:border-0 max-sm:text-[#1c1a17] ${YTINTS[yti++ % 4]}`}><Icon className="size-5" /></span>
     <span className="min-w-0"><b className="block">{title}</b><span className="text-xs text-muted-foreground">{sub}</span></span><span className="ml-auto pl-2 text-2xl leading-none text-muted-foreground sm:hidden">›</span></button>;
   const invite = async () => {
-    const data = { title: "IlmStation", text: "Learn, play and grow with me on IlmStation", url: "https://www.ilmstation.com" };
+    const data = { title: "IlmStation", text: "Learn the Qur’an, Islamic studies and more with me on IlmStation. Join with my link:", url: `https://www.ilmstation.com/app${me.username ? `?ref=${me.username}` : ""}` };
     try { if (navigator.share) { await navigator.share(data); return; } await navigator.clipboard.writeText(data.url); toast.success("Link copied"); } catch { /* cancelled */ }
   };
   const initial = (me.name || me.username || "?").trim().charAt(0).toUpperCase();
@@ -519,7 +523,7 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
         {tile(YCrown, "Premium & points", `${pr.premium ? (pr.trial ? "Free trial" : "Premium") : "Free plan"} · ${pr.points ?? 0} points`, () => go("rewards"))}
         {tile(YUsers, "Friends & challenges", "Your circle", () => go("community"))}
         {tile(YFamily, "Family hub", "Children’s accounts and family plan", () => go("family"))}
-        {tile(YShare, "Invite friends", "Share IlmStation", () => void invite())}
+        {tile(YShare, "Invite friends", refS.joined ? `${refS.joined} joined · ${(refS.points ?? 0).toLocaleString()} points earned` : "Earn 100 points for each friend", () => void invite())}
       </>}
     </div>
     <div className="mt-6 border-t-2 border-foreground max-sm:mt-5 max-sm:px-4 max-sm:overflow-hidden max-sm:rounded-2xl max-sm:border-[1.5px] max-sm:border-foreground max-sm:bg-card max-sm:shadow-[0_4px_0_var(--foreground)]">

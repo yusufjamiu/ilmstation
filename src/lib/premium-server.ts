@@ -465,6 +465,25 @@ export async function handlePremium(request: Request): Promise<Response> {
       return json(out);
     } catch { return json({ ok: false, error: "Couldn't apply the code. Try again." }); }
   }
+  if (action === "refClaim") {                         // referrals: link a brand-new account to whoever invited it
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pdb: any = typeof (a as any).db === "function" ? (a as any).db() : (a as any).db;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const fa: any = typeof (a as any).auth === "function" ? (a as any).auth() : (a as any).auth;
+    const ref = String(data.ref ?? "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 30);
+    if (!ref) return json({ ok: false });
+    try {
+      const me = await fa.getUser(uid);
+      if (Date.now() - Date.parse(me.metadata.creationTime) > 3 * 86400000) return json({ ok: false, error: "Only new accounts can use an invite." });
+      const by = String((await pdb.doc(`usernames/${ref}`).get()).get("uid") ?? "");
+      if (!by || by === uid) return json({ ok: false });
+      const rref = pdb.doc(`referrals/${uid}`);
+      if ((await rref.get()).exists) return json({ ok: false });
+      await rref.set({ by, ref, at: Date.now(), rewarded: false });
+      await pdb.doc(`refStats/${by}`).set({ invited: FieldValue.increment(1) }, { merge: true });
+      return json({ ok: true });
+    } catch { return json({ ok: false }); }
+  }
   if (action === "grant") {
     if (!(await a.db.doc(`admins/${uid}`).get()).exists) return json({ ok: false, error: "Admins only." }, 403);
     const days = int(data.days, 1, 3650);
