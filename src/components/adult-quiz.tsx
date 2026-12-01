@@ -41,6 +41,7 @@ const RECITERS: Reciter[] = [
   { key: "hudhaify", name: "Ali Al-Hudhaify", words: false },
   { key: "baleela", name: "Bandar Baleela", words: false },
   { key: "qarafi", name: "Abdullah Al-Qarafi", words: false },
+  { key: "dibirov", name: "Muhammad Dibirov", words: false },
   { key: "maher", name: "Maher Al-Muaiqly", words: false, cdn: "ar.mahermuaiqly", bitrate: 128 },
   { key: "ayyub", name: "Muhammad Ayyub", words: false, cdn: "ar.muhammadayyoub", bitrate: 128 },
 ];

@@ -10,7 +10,9 @@ const QDC: Record<string, number> = { alafasy: 7, sudais: 3, husary: 6, minshawi
 const MP3Q: Record<string, number> = { raad: 221, juhani: 62, alijaber: 76, hudhaify: 74, jalil: 20, ghamdi: 30, baleela: 217 };
 const CDN: Record<string, [string, number]> = { maher: ["ar.mahermuaiqly", 128], ayyub: ["ar.muhammadayyoub", 128] };
 /** Whole-surah files with no verse times at all: the verse times come from the word times we make (Admin → Quiz reciters). */
-const FULL: Record<string, string> = { qarafi: "https://cdn.mp3quran.net/audio/abdullah-qarafi/r1/" };
+const FULL: Record<string, string> = { qarafi: "https://cdn.mp3quran.net/audio/abdullah-qarafi/r1/", dibirov: "https://cdn.mp3quran.net/audio/muhammad-dibirov/r1/" };
+/** Reciters who recorded only some surahs (others: a backup reads). */
+const ONLY: Record<string, number[]> = { dibirov: [2, 12, 13, 17, 18, 19, 20, 24, 26, 27, 31, 32, 36, 37, 41, 44, 53, 55, 56, 67, 70, 72, 76, 79] };
 const LETTER = /[\u0621-\u064A\u0671-\u06D3]/;
 
 type Verses = Record<number, { from: number; to: number; words?: number[][]; url?: string }>;
@@ -67,6 +69,7 @@ async function source(r: string, s: number): Promise<{ url: string; verses: Vers
     for (let n = 1; n <= m.ayahs; n++) verses[n] = { from: 0, to: 0, url: `https://cdn.islamic.network/quran/audio/${kb}/${id}/${m.start + n - 1}.mp3` };
     return { url: "", verses };
   }
+  if (ONLY[r] && !ONLY[r].includes(s)) throw new Error("not recorded");
   if (FULL[r]) return { url: `${FULL[r]}${String(s).padStart(3, "0")}.mp3`, verses };
   if (QDC[r]) {
     const j = (await fetch(`https://api.qurancdn.com/api/qdc/audio/reciters/${QDC[r]}/audio_files?chapter=${s}&segments=true`).then((x) => x.json())) as {
