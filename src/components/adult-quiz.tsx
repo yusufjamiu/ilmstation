@@ -55,7 +55,8 @@ type TapQ = Base & { kind: "tap"; verse: string[]; answer: number; correctWord: 
 type MatchQ = Base & { kind: "match"; left: Opt[]; right: Opt[]; pairs: number[] };
 type Q = ChoiceQ | ArrangeQ | RevealQ | TapQ | MatchQ;
 type Session = { total: number; next: () => Promise<Q> };
-type Settings = { level: string; reciter: string; surah?: number };
+/** maxWords: skip verses longer than this (reels keep to short verses so the reciter can read them whole). */
+type Settings = { level: string; reciter: string; surah?: number; maxWords?: number };
 /** pin: ask about verses in order (reels, "One surah · in order"): the next verse to use, and the one that was used. */
 type Ctx = { r: Rng; s: Settings; pin?: { next: number; used?: number } };
 type Mode = { id: string; title: string; emoji: string; blurb: string };
@@ -187,7 +188,7 @@ async function verseFrom(c: Ctx, ok: (v: Verse, all: Verse[]) => boolean, surahs
   for (let t = 0; t < 10; t++) {
     const s = pickSurah(c.r, surahs);
     const all = await loadSurah(s.n);
-    const good = all.filter((v) => ok(v, all) && inScope(c.s.level, v.global));
+    const good = all.filter((v) => ok(v, all) && inScope(c.s.level, v.global) && (!c.s.maxWords || words(v.text).length <= c.s.maxWords));
     if (good.length) return { v: pick(c.r, good), all };
   }
   throw new Error("No verse found");
@@ -2049,6 +2050,8 @@ function freshSession(s: Session, subject: string): Session {
 }
 const reelSig = (q: Q) => [q.pk, q.prompt, "verse" in q && q.verse ? q.verse.join(" ") : "", q.kind === "choice" ? q.options[q.answer]?.label : "", q.kind === "match" ? q.left.map((o) => o.label).sort().join("|") : "", q.kind === "choice" && q.blank !== undefined ? String(q.blank) : ""].join("¦");
 function reelUsed(pack: string): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(usedKey(pack)) ?? "[]") as string[]); } catch { return new Set(); } }
+/** Reels (Juz or Mixed) leave out long verses: about 20 words is ~15 seconds of recitation. A surah chosen by hand keeps all its verses. */
+const REEL_MAX_WORDS = 20;
 /** Forget which questions were used in reels for a subject (they can all come back). */
 export function resetReelUsed(pack: string) { try { localStorage.removeItem(usedKey(pack)); } catch { /* ignore */ } }
 /** Call once a reel is made: its questions won't be picked again until the game runs out. */
@@ -2108,7 +2111,7 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   for (const m of plan) {
     const q = await fresh(async () => pack === "arabiyyah" ? (AMAKERS[m] ?? aMeaning)(ac) : pack === "seerah" ? (SMAKERS[m] ?? sWho)(sc) : pack === "fiqh" ? (FMAKERS[m] ?? fTerm)(sc) : pack === "dua" ? (DMAKERS[m] ?? dSay)(sc)
       : pack === "hadith" ? (HMAKERS[m] ?? hFinish)(hc) : pack === "qiraah" ? await (QMAKERS[m] ?? qHearWord)(qc)
-      : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy" } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy" } })), out);
+      : await (MAKERS[m] ?? guessSurah)({ r: Math.random, s: { level, reciter: "alafasy", maxWords: rangeOf(level) ? undefined : REEL_MAX_WORDS } }).catch(() => guessSurah({ r: Math.random, s: { level, reciter: "alafasy", maxWords: rangeOf(level) ? undefined : REEL_MAX_WORDS } })), out);
     out.push(q as ReelQ);
   }
   return out;
