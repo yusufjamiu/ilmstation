@@ -429,6 +429,7 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
+  const [gameOrder, setGameOrder] = useState(false); // several games ticked: ask them in the order ticked
   const [ansLen, setAnsLen] = useState<AnsLen>("one"); // Finish/Fill: how long the hidden answer is
   const [readQ, setReadQ] = useState(true); // read the question aloud
   // "Verses from": some juz, or one surah from verse a to verse b
@@ -461,7 +462,7 @@ export function ReelsSection() {
       setStatus("Making questions…");
       await Promise.all(["130px 'Instrument Serif'", "72px Amiri", "600 40px 'Work Sans'", "800 40px 'Work Sans'"].map((f) => document.fonts.load(f)));
       const dec = new OfflineAudioContext(2, RATE, RATE); // only for reading the audio files
-      const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen);
+      const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen, gameOrder);
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
@@ -530,8 +531,12 @@ export function ReelsSection() {
         <p className="text-xs font-bold uppercase">Games <span className="font-normal normal-case text-muted-foreground">(tick one or more; none = Mixed)</span></p>
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" disabled={busy} className={chip(games.length === 0)} onClick={() => setGames([])}>🎲 Mixed</button>
-          {pack.games.filter(([id]) => id !== mixedId).map(([id, label]) => <button type="button" key={id} disabled={busy} className={chip(games.includes(id))} onClick={() => setGames(toggle(games, id))}>{games.includes(id) ? "✓ " : ""}{label}</button>)}
+          {pack.games.filter(([id]) => id !== mixedId).map(([id, label]) => <button type="button" key={id} disabled={busy} className={chip(games.includes(id))} onClick={() => setGames(toggle(games, id))}>{games.includes(id) ? (gameOrder && games.length > 1 ? `${games.indexOf(id) + 1}. ` : "✓ ") : ""}{label}</button>)}
         </div>
+        {games.length > 1 && <label className="mt-3 flex items-center gap-2 text-sm font-semibold">Question order
+          <select className="rounded-md border px-2 py-1 text-sm" value={gameOrder ? "ticked" : "random"} disabled={busy} onChange={(e) => setGameOrder(e.target.value === "ticked")}>
+            <option value="random">Mixed up</option><option value="ticked">In the order I ticked (1, 2, 3…)</option>
+          </select></label>}
       </div>
       {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div><p className="text-xs font-bold uppercase">Verses from</p>

@@ -88,6 +88,8 @@ let reelLang: string | undefined;
 /** Reels only: how long the hidden answer is in Finish/Fill (one word, a few words, or a long part). */
 export type AnsLen = "one" | "short" | "long";
 let reelAns: AnsLen | undefined;
+/** Reels only: several games ticked — ask them in the order they were ticked (1st, 2nd, 3rd, then again) instead of mixed up. */
+let reelInOrder = false;
 function loadSurah(n: number): Promise<Verse[]> {
   const ed = quranEdition(reelLang);
   const key = `${n}:${ed}`;
@@ -2097,9 +2099,9 @@ export function markReelUsed(pack: string, qs: ReelQ[]) {
 }
 /** How many questions of a subject have already been used in reels. */
 export const reelUsedCount = (pack: string) => reelUsed(pack).size;
-export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string, ansLen?: AnsLen): Promise<ReelQ[]> {
-  reelLang = lang; reelAns = ansLen;
-  try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; }
+export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string, ansLen?: AnsLen, inOrder = false): Promise<ReelQ[]> {
+  reelLang = lang; reelAns = ansLen; reelInOrder = inOrder;
+  try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; reelInOrder = false; }
 }
 async function reelQuestionsIn(pack: string, mode: string, level: string, n: number, lang?: string): Promise<ReelQ[]> {
   const used = reelUsed(pack);
@@ -2126,7 +2128,7 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
     if (!(cursor >= first && cursor <= last)) { cursor = first; part = 0; }
     const all = await loadSurah(ordered.s.n);
     const pool = chosen.length ? chosen : games.filter((g) => g !== "surah" && g !== "place" && !g.endsWith("match")); // "Guess the surah"/"Makkah or Madinah" make no sense inside one surah
-    const order = shuffle(Math.random, pool);
+    const order = chosen.length && reelInOrder ? pool : shuffle(Math.random, pool);
     const parts = pool.filter((g) => g === "finish" || g === "fill");
     for (let i = 0; i < n; i++) {
       const v = all.find((x) => x.global === cursor);
@@ -2144,7 +2146,7 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
     try { localStorage.setItem(key, `${cursor}:${part}`); } catch { /* ignore */ }
     return out;
   }
-  const plan = chosen.length ? (() => { const sh = shuffle(Math.random, chosen); return Array.from({ length: n }, (_, i) => sh[i % sh.length]!); })() : mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
+  const plan = chosen.length ? (() => { const sh = reelInOrder ? chosen : shuffle(Math.random, chosen); return Array.from({ length: n }, (_, i) => sh[i % sh.length]!); })() : mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
   const hc: HCtx = { r: Math.random, used: new Set() };
   const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
