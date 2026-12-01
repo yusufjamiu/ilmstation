@@ -453,6 +453,7 @@ export async function handlePremium(request: Request): Promise<Response> {
         const max = Number(c.get("max") ?? 0), n = Number(c.get("used") ?? 0);
         if (max > 0 && n >= max) return { ok: false, error: "That code has been fully used." };
         if (used.exists) return { ok: false, error: "You've already used this code." };
+        if (e.get("lastCode")) return { ok: false, error: "You've already used a promo code." };
         const days = Math.max(1, Number(c.get("days") ?? 30));
         const cur = Number(e.get("premiumUntil") ?? 0); const keep = cur > t0;
         const until = Math.max(t0, cur) + days * 86400000;
@@ -473,7 +474,7 @@ export async function handlePremium(request: Request): Promise<Response> {
     const until = await a.db.runTransaction(async (tx) => {
       const e = await tx.get(tref);
       const u = Math.max(now, Number(e.get("premiumUntil") ?? 0)) + days * DAY;
-      tx.set(tref, { premiumUntil: u, plan: "gift", source: "admin", grantedBy: uid }, { merge: true });
+      tx.set(tref, { premiumUntil: u, plan: "gift", source: "admin", grantedBy: uid, grantedAt: now, grantedDays: days }, { merge: true });
       return u;
     });
     return json({ ok: true, until });
