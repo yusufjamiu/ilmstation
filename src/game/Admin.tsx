@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { User } from "firebase/auth";
 import type { AdRequest, Award, Enquiry, Nasheed, SponsoredEntry, SponsoredQuiz } from "./live";
-import { DISTRICTS } from "./content";
+import { DISTRICTS, LIVE_DISTRICTS } from "./content";
 import ContentAdmin from "./ContentAdmin";
 import { connectHomes, weekKey, type ShownHome } from "./homes";
 import { AD_PRICES } from "./live";
@@ -19,7 +19,7 @@ import {
 } from "./races";
 
 /* IlmWorld admin: reports and fines, billboard adverts, the Saturday best-home award,
-   questions sent to the MSSN, and nasheeds. Only accounts listed in the Firestore
+   student questions, and nasheeds. Only accounts listed in the Firestore
    `admins` collection can use it. */
 
 type Report = {
@@ -385,7 +385,7 @@ function AwardTab() {
               {k === "winner"
                 ? "Player's name"
                 : k === "home"
-                  ? "Their home (e.g. No. 12, Sabr Avenue, Lekki)"
+                  ? "Their home (e.g. House 12, Sultanah, Madinah)"
                   : "Message"}
             </span>
             <input
@@ -627,7 +627,7 @@ function Nasheeds() {
 /* ---------------- sponsored quizzes ---------------- */
 
 /** Masjids and schools where a sponsored quiz can be set. */
-const QUIZ_PLACES = DISTRICTS.flatMap((d) =>
+const QUIZ_PLACES = LIVE_DISTRICTS.flatMap((d) =>
   d.landmarks
     .filter((l) => l.kind === "masjid" || l.kind === "school" || l.kind === "campus")
     .map((l) => ({ id: l.id, name: `${l.name} · ${d.name}`, classes: l.classes ?? [] })),

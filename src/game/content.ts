@@ -5999,3 +5999,8 @@ export const PRICE_X = { rent: 1, buy: 1, land: 1, shop: 1, stall: 1, food: 1 };
 export const eateryPrice = (d: Dish) => Math.ceil(d.points * EATERY_MARKUP * PRICE_X.food);
 /** At or below this, you're too hungry to do anything but eat (and pray). */
 export const HUNGRY_AT = 5;
+
+/** Areas in the cities players can go to now (Madinah and Makkah). The admin lists only these. */
+export const LIVE_DISTRICTS: District[] = DISTRICTS.filter(
+  (d) => WORLD_CITIES.find((c) => c.id === (d.city ?? "lagos"))?.live,
+);

@@ -2,7 +2,7 @@
    mosque's lectures and quiz, school subject quizzes, and MSSN centre quizzes. Everything is
    saved to city_content; the game uses it straight away (built-in content until then). */
 import { useEffect, useState } from "react";
-import { DISTRICTS, facultiesOf } from "./content";
+import { LIVE_DISTRICTS as DISTRICTS, facultiesOf } from "./content";
 import {
   MAX_TOPICS,
   formatQs,
@@ -50,7 +50,6 @@ export default function ContentAdmin() {
           [
             ["uni", "🎓 University courses"],
             ["mosque", "🕌 Mosque lectures & quizzes"],
-            ["school", "🏫 School quizzes"],
             ["mssn", "🤝 MSSN quizzes"],
           ] as const
         ).map(([k, label]) => (
@@ -61,7 +60,6 @@ export default function ContentAdmin() {
       </div>
       {tab === "uni" && <Universities />}
       {tab === "mosque" && <Mosques />}
-      {tab === "school" && <Schools />}
       {tab === "mssn" && <Mssn />}
     </div>
   );
