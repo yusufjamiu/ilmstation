@@ -2149,8 +2149,13 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   const used = reelUsed(pack);
   // try up to 30 times for a question not used before (and not already in this reel); if the game has run out, forget its old ones
   const fresh = async (make: () => Q | Promise<Q>, inReel: ReelQ[]): Promise<Q> => {
+    // the verses a question shows or plays: no verse twice in the same reel
+    const vs = (x: Q | ReelQ) => [x.rec, x.ans?.rec, x.preRec].filter(Boolean).map((r) => `${r!.surah}:${r!.ayah}`);
+    const taken = new Set(inReel.flatMap(vs));
+    const clash = (x: Q) => inReel.some((y) => reelSig(y) === reelSig(x)) || vs(x).some((k) => taken.has(k));
     let q = await make();
-    for (let t = 0; t < 30 && (used.has(reelSig(q)) || inReel.some((x) => reelSig(x) === reelSig(q))); t++) q = await make();
+    for (let t = 0; t < 30 && (used.has(reelSig(q)) || clash(q)); t++) q = await make();
+    for (let t = 0; t < 30 && clash(q); t++) q = await make(); // an old question is fine, a repeated verse is not
     if (used.has(reelSig(q))) { for (const k of [...used]) if (k.startsWith(`${q.pk}¦`)) used.delete(k); try { localStorage.setItem(usedKey(pack), JSON.stringify([...used])); } catch { /* ignore */ } }
     return q;
   };
@@ -2184,7 +2189,9 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
       }
       const pin: { next: number; used?: number } = { next: cursor }; const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" }, pin };
       const q = await (MAKERS[order[i % order.length]!] ?? nextVerse)(ctx).catch(() => (MAKERS.number ?? guessSurah)(ctx));
-      out.push(q as ReelQ); part = 0; cursor = (pin.used ?? cursor) + 1; if (cursor > last) cursor = first;
+      // carry on after every verse this question showed or played (e.g. "next verse" plays the one after): none comes twice
+      const seen = [pin.used ?? cursor, q.rec?.global, q.ans?.rec.global].filter((x): x is number => typeof x === "number");
+      out.push(q as ReelQ); part = 0; cursor = Math.max(...seen) + 1; if (cursor > last) cursor = first;
     }
     try { localStorage.setItem(key, `${cursor}:${part}`); } catch { /* ignore */ }
     return out;
