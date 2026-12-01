@@ -483,17 +483,16 @@ export function ReelsSection() {
       setStatus("Recording ready. Reels from this surah and these verses will use it.");
     } catch (e) { setStatus(e instanceof Error ? e.message : "Upload failed."); } finally { setBusy(false); }
   }
-  const [flow, setFlow] = useState(false); // One surah → Keep reading (one continuous recitation with pauses)
-  const [bySurah0, setBySurah0] = useState(false); // (mirror of bySurah for the line below)
-  const game = packId === "quran" && flow && bySurah0 ? "flow" : games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
+  // "Keep reading" is a game of its own (one continuous recitation with pauses, One surah only): ticking it unticks the others
+  const flow = packId === "quran" && games.includes("flow");
+  const game = flow ? "flow" : games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
   const [gameOrder, setGameOrder] = useState(false); // several games ticked: ask them in the order ticked
   const [ansLen, setAnsLen] = useState<AnsLen>("one"); // Finish/Fill: how long the hidden answer is
   const [readQ, setReadQ] = useState(true); // read the question aloud
   // "Verses from": some juz, or one surah from verse a to verse b
-  const [bySurah, setBySurahRaw] = useState(false);
-  const setBySurah = (b: boolean) => { setBySurahRaw(b); setBySurah0(b); };
+  const [bySurah, setBySurah] = useState(false);
   const [sura, setSura] = useState(67); const [fromA, setFromA] = useState(1); const [toA, setToA] = useState(10);
   const meta = surahList[sura - 1]!;
   const [inOrder, setInOrder] = useState(true); // verse by verse, or mixed
@@ -601,22 +600,22 @@ export function ReelsSection() {
           {sel.length > 0 && sel.length < 4 && <p className="mt-1 text-xs text-muted-foreground">With {sel.length === 1 ? "one hadith" : "few hadith"}, the 4 questions ask about {sel.length === 1 ? "it" : "them"} in different ways (finish it, fill the gap, narrator, book…).</p>}
         </div>; })()}
       <div className="mt-4">
-        {game === "flow" ? <p className="text-xs text-muted-foreground">🔁 Keep reading is on (One surah): every question is “Finish the ayah”.</p> : <>
         <p className="text-xs font-bold uppercase">Games <span className="font-normal normal-case text-muted-foreground">(tick one or more; none = Mixed)</span></p>
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" disabled={busy} className={chip(games.length === 0)} onClick={() => setGames([])}>🎲 Mixed</button>
-          {pack.games.filter(([id]) => id !== mixedId).map(([id, label]) => <button type="button" key={id} disabled={busy} className={chip(games.includes(id))} onClick={() => setGames(toggle(games, id))}>{games.includes(id) ? (gameOrder && games.length > 1 ? `${games.indexOf(id) + 1}. ` : "✓ ") : ""}{label}</button>)}
+          {pack.id === "quran" && <button type="button" disabled={busy} className={chip(flow)} onClick={() => { if (flow) { setGames([]); return; } setGames(["flow"]); setInOrder(true); if (!bySurah) { setBySurah(true); pickSurah(sura); } else setLevel(lv(sura, fromA, toA, true)); }}>{flow ? "✓ " : ""}🔁 Keep reading</button>}
+          {pack.games.filter(([id]) => id !== mixedId).map(([id, label]) => <button type="button" key={id} disabled={busy} className={chip(games.includes(id))} onClick={() => setGames(toggle(games.filter((g) => g !== "flow"), id))}>{games.includes(id) ? (gameOrder && games.length > 1 ? `${games.indexOf(id) + 1}. ` : "✓ ") : ""}{label}</button>)}
         </div>
         {games.length > 1 && <label className="mt-3 flex items-center gap-2 text-sm font-semibold">Question order
           <select className="rounded-md border px-2 py-1 text-sm" value={gameOrder ? "ticked" : "random"} disabled={busy} onChange={(e) => setGameOrder(e.target.value === "ticked")}>
             <option value="random">Mixed up</option><option value="ticked">In the order I ticked (1, 2, 3…)</option>
           </select></label>}
-        </>}
+        {flow && <p className="mt-2 text-xs text-muted-foreground">🔁 Keep reading: one reciter reads your verses straight through and stops before each next piece for you to pick it — no other games mixed in. Works with One surah (below).</p>}
       </div>
       {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div><p className="text-xs font-bold uppercase">Verses from</p>
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={busy} className={chip(!bySurah)} onClick={() => { setBySurah(false); setLevel("easy"); }}>Juz</button>
+            <button type="button" disabled={busy} className={chip(!bySurah)} onClick={() => { setBySurah(false); setLevel("easy"); if (flow) setGames([]); }}>Juz</button>
             <button type="button" disabled={busy} className={chip(bySurah)} onClick={() => { setBySurah(true); pickSurah(sura); }}>One surah</button>
           </div>
           {!bySurah ? <JuzPicker value={level} onChange={setLevel} open={juzOpen} setOpen={setJuzOpen} />
@@ -626,9 +625,8 @@ export function ReelsSection() {
               <label className="flex items-center gap-2 text-sm">to <input type="number" min={1} max={meta.ayahs} value={toA} disabled={busy} onChange={(e) => setRange(fromA, Number(e.target.value))} className={cn(inputCls, "w-20")} /></label>
               <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
                 <span className="text-xs font-bold uppercase">Order</span>
-                <button type="button" disabled={busy} className={chip(flow)} onClick={() => { setFlow(true); setInOrder(true); setLevel(lv(sura, fromA, toA, true)); }}>🔁 Keep reading</button>
-                <button type="button" disabled={busy} className={chip(inOrder && !flow)} onClick={() => { setFlow(false); setInOrder(true); setLevel(lv(sura, fromA, toA, true)); }}>↓ Verse by verse</button>
-                <button type="button" disabled={busy} className={chip(!inOrder && !flow)} onClick={() => { setFlow(false); setInOrder(false); setLevel(lv(sura, fromA, toA, false)); }}>🎲 Mixed</button>
+                <button type="button" disabled={busy} className={chip(inOrder)} onClick={() => { setInOrder(true); setLevel(lv(sura, fromA, toA, true)); }}>↓ Verse by verse</button>
+                <button type="button" disabled={busy || flow} className={chip(!inOrder)} onClick={() => { setInOrder(false); setLevel(lv(sura, fromA, toA, false)); }}>🎲 Mixed</button>
               </div>
               {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">{flow
                 ? `One reciter reads ${meta.name} ${fromA}–${toA} straight through: he reads a piece, pauses for you to pick the next piece, then reads it and carries straight on into the next question. The next reel carries on from where this one stopped. (Games are not used here.)`

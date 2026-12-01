@@ -318,7 +318,7 @@ async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
     const opts = shuffle(Math.random, [right, ...others]);
     const rec = recOf(ctx, B.v, true);
     const same = A.v.global === B.v.global;
-    const q: Q = { kind: "choice", prompt: "Finish the ayah", pk: "finish", flow: true, verse: w, blank: B.a, blankLen: len, blankWord: right,
+    const q: Q = { kind: "choice", prompt: same ? "Finish the ayah" : "Pick the next verse", pk: "finish", flow: true, // the answer starts a new verse: not "finish the ayah" verse: w, blank: B.a, blankLen: len, blankWord: right,
       vFrom: same ? A.a : 0, vTo: B.a + len, vToAfter: B.b,
       context: same ? undefined : words(A.v.text).slice(A.a), // the end of the verse before, read first
       options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
