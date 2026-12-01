@@ -9,6 +9,8 @@ import { surahList } from "../components/quran-data";
 const QDC: Record<string, number> = { alafasy: 7, sudais: 3, husary: 6, minshawi: 9, abdulbasit: 2, dosari: 97, shuraim: 10, shatri: 4 };
 const MP3Q: Record<string, number> = { raad: 221, juhani: 62, alijaber: 76, hudhaify: 74, jalil: 20, ghamdi: 30, baleela: 217 };
 const CDN: Record<string, [string, number]> = { maher: ["ar.mahermuaiqly", 128], ayyub: ["ar.muhammadayyoub", 128] };
+/** Whole-surah files with no verse times at all: the verse times come from the word times we make (Admin → Quiz reciters). */
+const FULL: Record<string, string> = { qarafi: "https://cdn.mp3quran.net/audio/abdullah-qarafi/r1/" };
 const LETTER = /[\u0621-\u064A\u0671-\u06D3]/;
 
 type Verses = Record<number, { from: number; to: number; words?: number[][]; url?: string }>;
@@ -47,7 +49,14 @@ function mp3qFolders() {
 
 async function build(r: string, s: number): Promise<{ url: string; verses: Verses }> {
   const base = await source(r, s);
-  if (!QDC[r]) { const w = await storedWords(r, s).catch(() => ({} as Record<number, number[][]>)); for (const [n, list] of Object.entries(w)) if (base.verses[+n]) base.verses[+n]!.words = list; }
+  if (!QDC[r]) {
+    const w = await storedWords(r, s).catch(() => ({} as Record<number, number[][]>));
+    if (FULL[r]) { // verse = from just before its first word to just after its last word (never into the next verse)
+      const ns = Object.keys(w).map(Number).sort((a, b) => a - b);
+      ns.forEach((n, i) => { const list = w[n]!; if (!list.length) return; const next = w[ns[i + 1]!]?.[0]?.[1];
+        base.verses[n] = { from: Math.max(0, list[0]![1]! - 150), to: next !== undefined ? Math.min(list.at(-1)![2]! + 400, next - 50) : list.at(-1)![2]! + 600, words: list }; });
+    } else for (const [n, list] of Object.entries(w)) if (base.verses[+n]) base.verses[+n]!.words = list;
+  }
   return base;
 }
 
@@ -58,6 +67,7 @@ async function source(r: string, s: number): Promise<{ url: string; verses: Vers
     for (let n = 1; n <= m.ayahs; n++) verses[n] = { from: 0, to: 0, url: `https://cdn.islamic.network/quran/audio/${kb}/${id}/${m.start + n - 1}.mp3` };
     return { url: "", verses };
   }
+  if (FULL[r]) return { url: `${FULL[r]}${String(s).padStart(3, "0")}.mp3`, verses };
   if (QDC[r]) {
     const j = (await fetch(`https://api.qurancdn.com/api/qdc/audio/reciters/${QDC[r]}/audio_files?chapter=${s}&segments=true`).then((x) => x.json())) as {
       audio_files?: { audio_url: string; verse_timings?: { verse_key: string; timestamp_from: number; timestamp_to: number; segments?: number[][] }[] }[];
@@ -84,7 +94,7 @@ export async function handleRecite(request: Request): Promise<Response> {
   const u = new URL(request.url);
   const r = u.searchParams.get("r") ?? "";
   const s = Number(u.searchParams.get("s"));
-  if ((!QDC[r] && !MP3Q[r] && !CDN[r]) || !Number.isInteger(s) || s < 1 || s > 114) return json(400, { error: "bad-request" });
+  if ((!QDC[r] && !MP3Q[r] && !CDN[r] && !FULL[r]) || !Number.isInteger(s) || s < 1 || s > 114) return json(400, { error: "bad-request" });
   const key = `${r}:${s}`;
   if (!mem.has(key)) { const p = build(r, s); p.catch(() => mem.delete(key)); mem.set(key, p); }
   try { return json(200, await mem.get(key)!, true); } catch { return json(502, { error: "source-failed" }); }
@@ -122,7 +132,7 @@ export async function handleReciteAlign(request: Request): Promise<Response> {
   const key = process.env.ELEVENLABS_API_KEY; if (!key) return json(503, { error: "ElevenLabs key not set" });
   const body = (await request.json().catch(() => ({}))) as { r?: string; s?: number; from?: number; to?: number };
   const r = String(body.r ?? ""), s = Number(body.s);
-  if ((!MP3Q[r] && !CDN[r]) || !Number.isInteger(s) || s < 1 || s > 114) return json(400, { error: "bad-request" });
+  if ((!MP3Q[r] && !CDN[r] && !FULL[r]) || !Number.isInteger(s) || s < 1 || s > 114) return json(400, { error: "bad-request" });
 
   try {
     const words = await surahWords(s);
@@ -156,7 +166,7 @@ export async function handleReciteAlign(request: Request): Promise<Response> {
       const seg = list.map((_, j) => { const w = got[k++]!; if (v && w.start * 1000 >= v.from - 700 && w.start * 1000 <= v.to + 700) inWindow++; total++; return [j + 1, ms(w.start), ms(w.end)]; });
       out[`a${n}`] = JSON.stringify(seg);
     });
-    const match = Math.round((inWindow / Math.max(1, total)) * 100);
+    const match = FULL[r] ? 100 : Math.round((inWindow / Math.max(1, total)) * 100); // no verse times to check against: the word count must match exactly (checked above)
     // mp3quran's verse times are a check: if most words land outside their verse, the alignment went wrong
     if (match < 85) return json(422, { error: `Only ${match}% of words matched their verse. Not saved.`, match });
     await a.db.doc(`reciteWords/${r}_${s}`).set({ ...out, at: Date.now() }, { merge: true });

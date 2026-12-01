@@ -26,9 +26,9 @@ const RECITERS: [string, string][] = [["ar.alafasy", "Mishary Alafasy"], ["ar.hu
   // otherwise they read whole verses (Guess the surah, next verse…) and a reciter with word times steps in for "hidden word" questions.
   // Their audio is one file per surah, so only surahs up to about 8 MB (most short surahs) can be used; longer ones fall back to another reciter.
   ["app:dosari", "Yasser Al-Dosari"], ["app:shuraim", "Saud Ash-Shuraim"], ["app:maher", "Maher Al-Muaiqly"], ["app:ayyub", "Muhammad Ayyub"], ["app:raad", "Raad Al-Kurdi"],
-  ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:jalil", "Khalid Al-Jalil"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"]];
+  ["app:juhani", "Abdullah Al-Juhani"], ["app:alijaber", "Ali Jaber"], ["app:hudhaify", "Ali Al-Hudhaify"], ["app:jalil", "Khalid Al-Jalil"], ["app:ghamdi", "Saad Al-Ghamdi"], ["app:baleela", "Bandar Baleela"], ["app:qarafi", "Abdullah Al-Qarafi"]];
 /** Reciters with no Quran.com word times (unless made in Admin → Quiz reciters). */
-const WHOLE_VERSE = ["app:maher", "app:ayyub", "app:raad", "app:juhani", "app:alijaber", "app:hudhaify", "app:jalil", "app:ghamdi", "app:baleela"];
+const WHOLE_VERSE = ["app:maher", "app:ayyub", "app:raad", "app:juhani", "app:alijaber", "app:hudhaify", "app:jalil", "app:ghamdi", "app:baleela", "app:qarafi"];
 type Src = { url: string; base: number; end?: number; segs: number[][] }; // base/end: where the verse is in the file (ms)
 const appCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; url?: string; words?: number[][] }> } | null>>();
 /** Where one verse is, for any reciter: its file, where the verse starts and ends in it, and the word times (if any). */
