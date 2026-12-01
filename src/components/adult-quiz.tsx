@@ -520,6 +520,33 @@ function hArrange(c: HCtx): Q {
   const h = hpick(c, (x) => hw(x).length >= 4); const w = hw(h); const part = w.length > 10 ? w.slice(0, 8) : w;
   return { kind: "arrange", prompt: "Arrange the hadith", pk: "harrange", words: part, tts: { hint: hadithUrl(part.join(" ")), ans: hadithUrl(part.join(" ")) }, ...hbase(h), secs: 25 };
 }
+/** Reels "Keep reading" for a hadith: one hadith read through, stopping 2–3 times for a missing gap (each answer flows
+    straight into the next part, nothing read twice), then who narrated it and/or which book reported it. */
+function hFlowSet(c: HCtx, n: number): Q[] {
+  const h = hpick(c, (x) => hw(x).length >= 7); const w = hw(h); const base = hbase(h);
+  const fills = n <= 2 ? n : n === 3 ? 2 : c.r() < 0.5 ? 2 : 3; // then narrator/book fill the rest
+  const len = w.length >= 10 ? 2 : 1;
+  // gaps spread along the hadith, in order, with words between them (the first after at least one word read)
+  const gaps: number[] = []; const room = w.length - 1;
+  for (let i = 0; i < fills; i++) {
+    const lo = i === 0 ? 1 : gaps[i - 1]! + len + 1; const hi = Math.floor(1 + ((i + 1) * room) / fills) - len;
+    if (lo > Math.min(hi, w.length - len)) break;
+    gaps.push(lo + Math.floor(c.r() * (Math.min(hi, w.length - len) - lo + 1)));
+  }
+  const windows = NAWAWI.filter((x) => x.n !== h.n).flatMap((x) => { const ww = hw(x); const o: string[] = []; for (let a = 0; a + len <= ww.length; a += len) o.push(ww.slice(a, a + len).join(" ")); return o; });
+  const out: Q[] = gaps.map((b, i) => {
+    const right = w.slice(b, b + len).join(" "); const skip = new Set([plain(right)]);
+    const wrong = shuffle(c.r, windows).filter((x) => { const k = plain(x); if (skip.has(k)) return false; skip.add(k); return true; }).slice(0, 3);
+    const opts = shuffle(c.r, [right, ...wrong]); const next = gaps[i + 1] ?? w.length;
+    return { kind: "choice", prompt: "Fill in the missing words", pk: "fill", flow: true, verse: w, blank: b, blankLen: len, blankWord: right, vFrom: 0, vTo: b + len, vToAfter: next,
+      options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
+      preAudio: i === 0, tts: { pre: i === 0 ? hadithUrl(w.slice(0, b).join(" ")) : undefined, ans: hadithUrl(w.slice(b, next).join(" ")) }, ...base, secs: 5 } as Q;
+  });
+  // then who narrated it / which book (the hadith was just heard: not read again)
+  const asks = shuffle(c.r, [hNarrator, hSource]);
+  for (let i = 0; out.length < n && i < 2; i++) { c.only = [h.n]; const q = asks[i]!(c); out.push({ ...q, preAudio: false }); }
+  return out;
+}
 const HMAKERS: Record<string, (c: HCtx) => Q> = { hfinish: hFinish, hfill: hFill, hnarr: hNarrator, hsource: hSource, hteach: hTeach, harrange: hArrange };
 function hadithSession(mode: string, only?: number[]): Promise<Session> {
   const c: HCtx = { r: Math.random, used: new Set(), only };
@@ -2103,7 +2130,7 @@ export const REEL_PACKS: ReelPack[] = [
     games: [["surah", "Guess the surah"], ["finish", "Finish the ayah"], ["fill", "Fill in the missing words"], ["next", "Pick the next verse"], ["first", "How does it begin?"], ["last", "How does it end?"], ["mistake", "Find the mistake"], ["place", "Makkah or Madinah?"],
       ["prev", "What comes before?"], ["number", "Which ayah number?"], ["meaning", "What does it mean?"], ["arrange", "Arrange the verse"], ["huffaz", "Hifz check"], ["mixed", "Mixed"]] },
   { id: "hadith", title: "Hadith quiz", emoji: "📜", levels: [],
-    games: [["hfinish", "Finish the hadith"], ["hfill", "Fill in the missing words"], ["hnarr", "Who narrated this hadith?"], ["hsource", "Which book reported this hadith?"], ["hteach", "What does this hadith teach?"], ["hmixed", "Mixed"]] },
+    games: [["hflow", "🔁 Keep reading"], ["hfinish", "Finish the hadith"], ["hfill", "Fill in the missing words"], ["hnarr", "Who narrated this hadith?"], ["hsource", "Which book reported this hadith?"], ["hteach", "What does this hadith teach?"], ["hmixed", "Mixed"]] },
   { id: "qiraah", title: "Qira’ah quiz", emoji: "🔤", levels: QLEVELS,
     games: [["qhear", "Which letter do you hear?"], ["qsound", "Which one do you hear?"], ["qread", "How do you read it?"], ["qmark", "Name the mark"], ["qsun", "Sun or moon letter?"], ["qmixed", "Mixed"]] },
   { id: "arabiyyah", title: "Arabiyyah quiz", emoji: "✍️", levels: [], games: ARABIYYAH_MODES.map((m) => [m.id, m.title]) },
@@ -2191,6 +2218,15 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   // One surah, in order: verse a, a+1, a+2… across reels (the next reel carries on where this one stopped)
   const ordered = pack === "quran" && /:seq$/.test(level) && rangeOf(level);
   if (pack === "quran" && mode === "flow" && rangeOf(level)) return flowQuestions(level, n);
+  if (pack === "hadith" && mode === "hflow") { // one hadith, read through
+    const only = level.startsWith("h:") ? level.slice(2).split(",").map(Number).filter(Boolean) : undefined;
+    const key = "iq_reel_hflow"; const usedH = (localStorage.getItem(key) ?? "").split(",").map(Number).filter(Boolean);
+    const pool = (only?.length ? only : NAWAWI.map((x) => x.n)).filter((x) => !usedH.includes(x));
+    const hc: HCtx = { r: Math.random, used: new Set(), only: pool.length ? pool : only };
+    const qs = hFlowSet(hc, n); const done = qs[0]?.ref ? Number(qs[0].ref.replace(/\D/g, "")) : 0;
+    try { localStorage.setItem(key, (pool.length ? [...usedH, done] : [done]).join(",")); } catch { /* ignore */ } // a new hadith each reel until all are used
+    return qs as ReelQ[];
+  }
   if (ordered) {
     const out: ReelQ[] = [];
     const key = `iq_reel_seq_${level}`; const first = ordered.s.start + ordered.a - 1, last = ordered.s.start + ordered.b - 1;

@@ -485,7 +485,7 @@ export function ReelsSection() {
   }
   // "Keep reading" is a game of its own (one continuous recitation with pauses, One surah only): ticking it unticks the others
   const flow = packId === "quran" && games.includes("flow");
-  const game = flow ? "flow" : games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
+  const game = flow ? "flow" : packId === "hadith" && games.includes("hflow") ? "hflow" : games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
   const [gameOrder, setGameOrder] = useState(false); // several games ticked: ask them in the order ticked
@@ -604,12 +604,13 @@ export function ReelsSection() {
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" disabled={busy} className={chip(games.length === 0)} onClick={() => setGames([])}>🎲 Mixed</button>
           {pack.id === "quran" && <button type="button" disabled={busy} className={chip(flow)} onClick={() => { if (flow) { setGames([]); return; } setGames(["flow"]); setInOrder(true); if (!bySurah) { setBySurah(true); pickSurah(sura); } else setLevel(lv(sura, fromA, toA, true)); }}>{flow ? "✓ " : ""}🔁 Keep reading</button>}
-          {pack.games.filter(([id]) => id !== mixedId).map(([id, label]) => <button type="button" key={id} disabled={busy} className={chip(games.includes(id))} onClick={() => setGames(toggle(games.filter((g) => g !== "flow"), id))}>{games.includes(id) ? (gameOrder && games.length > 1 ? `${games.indexOf(id) + 1}. ` : "✓ ") : ""}{label}</button>)}
+          {pack.games.filter(([id]) => id !== mixedId).map(([id, label]) => <button type="button" key={id} disabled={busy} className={chip(games.includes(id))} onClick={() => setGames(id === "hflow" ? (games.includes("hflow") ? [] : ["hflow"]) : toggle(games.filter((g) => g !== "flow" && g !== "hflow"), id))}>{games.includes(id) ? (gameOrder && games.length > 1 ? `${games.indexOf(id) + 1}. ` : "✓ ") : ""}{label}</button>)}
         </div>
         {games.length > 1 && <label className="mt-3 flex items-center gap-2 text-sm font-semibold">Question order
           <select className="rounded-md border px-2 py-1 text-sm" value={gameOrder ? "ticked" : "random"} disabled={busy} onChange={(e) => setGameOrder(e.target.value === "ticked")}>
             <option value="random">Mixed up</option><option value="ticked">In the order I ticked (1, 2, 3…)</option>
           </select></label>}
+        {game === "hflow" && <p className="mt-2 text-xs text-muted-foreground">🔁 Keep reading: one hadith read through — it stops 2–3 times for a missing gap (each answer flows on, nothing read twice), then asks who narrated it and/or which book reported it. A new hadith each reel (from the ones ticked above, or all).</p>}
         {flow && <p className="mt-2 text-xs text-muted-foreground">🔁 Keep reading: one reciter recites your verses straight through, stopping for questions — Fill in the missing words, Finish the ayah and Pick the next verse, mixed. Nothing is read twice. Works with One surah (below).</p>}
       </div>
       {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
