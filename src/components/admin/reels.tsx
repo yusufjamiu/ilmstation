@@ -54,7 +54,7 @@ type View = { scene: "intro" | "q" | "outro"; i: number; phase: "listen" | "coun
 /** One stretch of the reel: what is on screen, and the sound that plays (all times in seconds). */
 type Ev = { start: number; end: number; view: Omit<View, "active">; audio?: { buf: AudioBuffer; from: number }; words?: number[][]; tick?: boolean };
 const FPS = 30, RATE = 48000;
-const MAX_READ = 8, MAX_ANSWER = 6; // seconds: reels keep moving, long verses fade out
+const MAX_READ = 30, MAX_ANSWER = 30; // seconds: the whole verse on screen is read (only very long verses are cut, with a fade)
 
 const proxied = (u: string) => `/api/audio?u=${encodeURIComponent(u)}`;
 async function loadBuf(ac: BaseAudioContext, url: string) {
