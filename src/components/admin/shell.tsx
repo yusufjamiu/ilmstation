@@ -8,7 +8,7 @@ import { AboutSection } from "@/components/about";
 import { Info as AboutIcon } from "lucide-react";
 import { LegalSection } from "@/components/legal";
 import { Scale as LegalIcon } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   BookOpenCheck, CalendarDays, CreditCard, ExternalLink, HandHeart, LayoutDashboard, LogOut, MapPin, Megaphone,
@@ -43,11 +43,10 @@ import { CommunitySection } from "./community";
 import { SponsorsSection } from "./sponsors";
 import { BillingSection } from "./billing";
 import { AnnouncementsSection, SettingsSection } from "./settings";
-import { WorldAdvertsSection, WorldAwardSection, WorldQuizzesSection, WorldRacesSection } from "./world";
-import { WorldContentSection } from "./world-content";
-import { seedAdverts, type Advert } from "./world-data";
+import type { WorldTab } from "@/game/Admin";
+const WorldAdmin = lazy(() => import("@/game/Admin"));
 
-export const sections = ["dashboard", "users", "study", "library", "ramadan", "cards", "wisdom", "xp", "adhan", "languages", "premium", "kidGames", "quranAudio", "reels", "content", "events", "centres", "community", "sponsors", "billing", "world-adverts", "world-award", "world-quizzes", "world-races", "world-content", "announcements", "flyers", "about", "legal", "waitlist", "settings"] as const;
+export const sections = ["dashboard", "users", "study", "library", "ramadan", "cards", "wisdom", "xp", "adhan", "languages", "premium", "kidGames", "quranAudio", "reels", "content", "events", "centres", "community", "sponsors", "billing", "world-overview", "world-players", "world-rentals", "world-prices", "world-notice", "world-reports", "world-ads", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "world-fresh", "announcements", "flyers", "about", "legal", "waitlist", "settings"] as const;
 export type Section = (typeof sections)[number];
 
 const nav: { id: Section; label: string; icon: typeof Users; group: string }[] = [
@@ -74,11 +73,20 @@ const nav: { id: Section; label: string; icon: typeof Users; group: string }[] =
   { id: "events", label: "Events & pricing", icon: CalendarDays, group: "Web" },
   { id: "centres", label: "Centres", icon: MapPin, group: "Web" },
   { id: "sponsors", label: "Sponsorships", icon: HandHeart, group: "Web" },
-  { id: "world-adverts", label: "Adverts", icon: Tv, group: "IlmWorld" },
+  { id: "world-overview", label: "Overview", icon: LayoutDashboard, group: "IlmWorld" },
+  { id: "world-players", label: "Players", icon: Users, group: "IlmWorld" },
+  { id: "world-rentals", label: "Who rents what", icon: Landmark, group: "IlmWorld" },
+  { id: "world-prices", label: "Prices", icon: CreditCard, group: "IlmWorld" },
+  { id: "world-notice", label: "In-game message", icon: Megaphone, group: "IlmWorld" },
+  { id: "world-reports", label: "Reports", icon: Flag, group: "IlmWorld" },
+  { id: "world-ads", label: "Adverts", icon: Tv, group: "IlmWorld" },
   { id: "world-award", label: "Weekly award", icon: Trophy, group: "IlmWorld" },
-  { id: "world-quizzes", label: "Sponsored quizzes", icon: Gift, group: "IlmWorld" },
+  { id: "world-mssn", label: "Student questions", icon: MessagesSquare, group: "IlmWorld" },
+  { id: "world-nasheeds", label: "Nasheeds", icon: Volume2, group: "IlmWorld" },
+  { id: "world-sponsored", label: "Sponsored quizzes", icon: Gift, group: "IlmWorld" },
   { id: "world-races", label: "Races", icon: Flag, group: "IlmWorld" },
-  { id: "world-content", label: "World content", icon: Landmark, group: "IlmWorld" },
+  { id: "world-content", label: "World content", icon: BookOpenCheck, group: "IlmWorld" },
+  { id: "world-fresh", label: "Fresh start", icon: Settings, group: "IlmWorld" },
   { id: "community", label: "Community", icon: MessagesSquare, group: "App + Web" },
   { id: "announcements", label: "Announcements", icon: Megaphone, group: "App + Web" },
   { id: "settings", label: "Settings", icon: Settings, group: "Platform" },
@@ -87,10 +95,17 @@ const nav: { id: Section; label: string; icon: typeof Users; group: string }[] =
 /** Which sections each admin role can open. Frontend-only: a real build enforces this on the server. */
 const access: Record<AdminRole, Section[]> = {
   owner: [...sections],
-  admin: [...sections],
-  editor: ["dashboard", "study", "library", "ramadan", "cards", "wisdom", "content", "events", "centres", "sponsors", "world-award", "world-quizzes", "world-races", "world-content", "announcements"],
-  moderator: ["dashboard", "users", "community", "world-adverts", "announcements"],
+  admin: sections.filter((s) => s !== "world-fresh"),
+  editor: ["dashboard", "study", "library", "ramadan", "cards", "wisdom", "content", "events", "centres", "sponsors", "world-overview", "world-notice", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "announcements"],
+  moderator: ["dashboard", "users", "community", "world-overview", "world-players", "world-reports", "world-ads", "announcements"],
   support: ["dashboard", "users", "billing"],
+};
+
+const worldTab: Partial<Record<Section, WorldTab>> = {
+  "world-overview": "overview", "world-players": "players", "world-rentals": "rentals", "world-prices": "prices",
+  "world-notice": "notice", "world-reports": "reports", "world-ads": "ads", "world-award": "award",
+  "world-mssn": "mssn", "world-nasheeds": "nasheeds", "world-sponsored": "sponsored", "world-races": "races",
+  "world-content": "content", "world-fresh": "fresh",
 };
 
 export type AdminSession = { id: string; name: string; role: AdminRole };
@@ -109,14 +124,12 @@ function Shell({ session, section, onNavigate, onLogout }: { session: NonNullabl
   const [reports] = useAdminStore<Report[]>("reports", seedReports);
   const [sponsors] = useAdminStore<Sponsor[]>("sponsors", seedSponsors);
   const [admins] = useAdminStore<Admin[]>("admins", seedAdmins);
-  const [adverts] = useAdminStore<Advert[]>("world_adverts", seedAdverts);
   const name = admins.find((a) => a.id === session.id)?.name ?? session.name;
   const allowed = access[session.role];
   const current = allowed.includes(section) ? section : "dashboard";
   const badges: Partial<Record<Section, number>> = {
     community: reports.filter((r) => r.status === "open").length,
     sponsors: sponsors.filter((s) => s.status === "new").length,
-    "world-adverts": adverts.filter((a) => a.status === "pending").length,
   };
   const go = (s: Section) => { onNavigate(s); setMenu(false); window.scrollTo({ top: 0 }); };
   const items = nav.filter((n) => allowed.includes(n.id));
@@ -180,11 +193,7 @@ function Shell({ session, section, onNavigate, onLogout }: { session: NonNullabl
           {current === "community" && <CommunitySection />}
           {current === "sponsors" && <SponsorsSection />}
           {current === "billing" && <BillingSection />}
-          {current === "world-adverts" && <WorldAdvertsSection />}
-          {current === "world-award" && <WorldAwardSection />}
-          {current === "world-quizzes" && <WorldQuizzesSection />}
-          {current === "world-races" && <WorldRacesSection />}
-          {current === "world-content" && <WorldContentSection />}
+          {current.startsWith("world-") && <Suspense fallback={<p>Loading…</p>}><WorldAdmin key={current} only={worldTab[current]} /></Suspense>}
           {current === "announcements" && <AnnouncementsSection />}
           {current === "settings" && <SettingsSection role={session.role} />}
         </main>
