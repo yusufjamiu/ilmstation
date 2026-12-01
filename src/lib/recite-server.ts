@@ -179,3 +179,36 @@ export async function handleReciteAlign(request: Request): Promise<Response> {
     return json(502, { error: e instanceof Error ? e.message : "failed" });
   }
 }
+
+/* ---------------- Admin's own recording, for reels ---------------- */
+/** POST /api/recite-align-upload { url, s, from, to, bismillah? } — word times for a recording the admin uploaded
+    (Firebase Storage), covering surah s verses from–to. Returns { verses: { [ayah]: [[word, start, end], …] } } (ms). */
+export async function handleUploadAlign(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json(405, { error: "method" });
+  const a = await admin(); if (!a) return json(500, { error: "server-not-set-up" });
+  try {
+    const uid = (await a.auth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""))).uid;
+    if (!(await a.db.doc(`admins/${uid}`).get()).exists) return json(403, { error: "admins-only" });
+  } catch { return json(401, { error: "signed-out" }); }
+  const key = process.env.ELEVENLABS_API_KEY; if (!key) return json(503, { error: "ElevenLabs key not set" });
+  const body = (await request.json().catch(() => ({}))) as { url?: string; s?: number; from?: number; to?: number; bismillah?: boolean };
+  const s = Number(body.s), from = Number(body.from), to = Number(body.to);
+  let u: URL; try { u = new URL(String(body.url)); } catch { return json(400, { error: "bad-url" }); }
+  if (u.protocol !== "https:" || !(u.hostname === "firebasestorage.googleapis.com" || u.hostname.endsWith(".firebasestorage.app"))) return json(400, { error: "bad-url" });
+  if (!Number.isInteger(s) || s < 1 || s > 114 || !(from >= 1) || !(to >= from)) return json(400, { error: "bad-request" });
+  try {
+    const all = await surahWords(s);
+    if (to > all.length) return json(400, { error: "bad-range" });
+    const audio = await fetch(u).then((x) => { if (!x.ok) throw new Error("Couldn't read the recording"); return x.arrayBuffer(); });
+    if (audio.byteLength > 150 * 1024 * 1024) return json(413, { error: "Recording too big (150 MB max)" });
+    const lead = body.bismillah ? BASMALAH : [];
+    const list = all.slice(from - 1, to);
+    const got = await align(audio, [...lead, ...list.flat()].join(" "), key);
+    if (got.length !== lead.length + list.flat().length) throw new Error(`${got.length} words heard, ${lead.length + list.flat().length} expected`);
+    let k = lead.length; const verses: Record<number, number[][]> = {};
+    list.forEach((ws, i) => { verses[from + i] = ws.map((_, j) => { const w = got[k++]!; return [j + 1, ms(w.start), ms(w.end)]; }); });
+    return json(200, { verses });
+  } catch (e) {
+    return json(502, { error: e instanceof Error ? e.message : "failed" });
+  }
+}

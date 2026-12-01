@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
 import { NAWAWI, type Hadith } from "@/components/hadith-data";
+export { NAWAWI };
 import { BREAKS, FNUMS, HUKM, TERMS } from "@/components/fiqh-data";
 import { DUAS } from "@/components/dua-data";
 import { ANGELS, BEFORE, EVENTS, INYEAR, NUMS, PEOPLE, PLACES, SL, TITLES, WHERE, WHO, WOMEN, loc, type SQ } from "@/components/seerah-data";
@@ -48,7 +49,7 @@ const RECITERS: Reciter[] = [
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
 type Opt = { label: string; sub?: string; arabic?: boolean; ar?: string; loc?: Partial<Record<string, string>>; emoji?: string };
 type Span = { from?: number; to?: number; hide?: boolean };
-type Base = { preFrom?: number; pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
+type Base = { flow?: boolean; preRecFrom?: number; vToAfter?: number; preFrom?: number; pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
 type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
 type RevealQ = Base & { kind: "reveal"; verse: string[]; blank: number; blankWord: string };
@@ -284,6 +285,45 @@ async function partQ(c: Ctx, v: Verse, k: number, fill: boolean): Promise<Q> {
     ...(!useFill && len < full ? { vTo: blank + len } : {}), // Finish with a short answer: show nothing after it
     options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right), rec, preAudio: true, stopBefore: blank, preFrom: shown[0],
     ans: { rec, from: blank, ...(end < w.length ? { to: end } : {}) }, secs: 20, ...about(v) };
+}
+
+/** Reels "Keep reading" (flow): one surah range read straight through in pieces of about 6 words.
+    Each question: the reciter reads a piece, stops, you pick the next piece, then he reads it and carries straight on
+    into the next question's piece — like one continuous recitation with pauses. The next reel carries on from there. */
+type Seg = { v: Verse; a: number; b: number };
+async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
+  const rg = rangeOf(level)!; const all = await loadSurah(rg.s.n);
+  const verses = all.filter((v) => v.n >= rg.a && v.n <= rg.b);
+  const segs: Seg[] = verses.flatMap((v) => partsOf(words(v.text).length).map(([a, b]) => ({ v, a, b })));
+  if (segs.length < 2) throw new Error("Pick more verses for Keep reading");
+  const key = `iq_reel_flow_${level.replace(/:seq$/, "")}`;
+  let at = Number(localStorage.getItem(key) ?? 0); if (!(at >= 0 && at + 1 < segs.length)) at = 0;
+  const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" } };
+  const out: ReelQ[] = [];
+  for (let i = 0; i < n; i++) {
+    if (at + 1 >= segs.length) at = 0; // the end of the range: start again from the top
+    const A = segs[at]!, B = segs[at + 1]!; at += 2;
+    const w = words(B.v.text); const full = B.b - B.a;
+    const len = reelAns === "one" ? 1 : reelAns === "short" ? Math.min(3, full) : full;
+    const right = w.slice(B.a, B.a + len).join(" ");
+    // wrong choices: other pieces of the same length (this surah first)
+    const skip = new Set([plain(right)]);
+    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); return partsOf(ww.length).map(([a]) => ww.slice(a, a + len)).filter((y) => y.length === len).map((y) => y.join(" ")); }), plain, skip);
+    if (others.length < 3) throw new Error("not enough choices");
+    const opts = shuffle(Math.random, [right, ...others]);
+    const rec = recOf(ctx, B.v, true);
+    const same = A.v.global === B.v.global;
+    const q: Q = { kind: "choice", prompt: "Finish the ayah", pk: "finish", flow: true, verse: w, blank: B.a, blankLen: len, blankWord: right,
+      vFrom: same ? A.a : 0, vTo: B.a + len, vToAfter: B.b,
+      context: same ? undefined : words(A.v.text).slice(A.a), // the end of the verse before, read first
+      options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
+      rec, preAudio: true, stopBefore: B.a, preFrom: same ? A.a : undefined,
+      preRec: same ? undefined : { ...rec, ayah: A.v.n, global: A.v.global }, preRecFrom: same ? undefined : A.a,
+      ans: { rec, from: B.a, ...(B.b < w.length ? { to: B.b } : {}) }, secs: 5, ...about(B.v) };
+    out.push(q as ReelQ);
+  }
+  try { localStorage.setItem(key, String(at)); } catch { /* ignore */ }
+  return out;
 }
 
 async function onlyHuffaz(c: Ctx): Promise<Q> {
@@ -2123,6 +2163,7 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   // Mixed: one matching board at most, the rest normal questions
   // One surah, in order: verse a, a+1, a+2… across reels (the next reel carries on where this one stopped)
   const ordered = pack === "quran" && /:seq$/.test(level) && rangeOf(level);
+  if (pack === "quran" && mode === "flow" && rangeOf(level)) return flowQuestions(level, n);
   if (ordered) {
     const out: ReelQ[] = [];
     const key = `iq_reel_seq_${level}`; const first = ordered.s.start + ordered.a - 1, last = ordered.s.start + ordered.b - 1;
@@ -2150,7 +2191,8 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   }
   const plan = chosen.length ? (() => { const sh = reelInOrder ? chosen : shuffle(Math.random, chosen); return Array.from({ length: n }, (_, i) => sh[i % sh.length]!); })() : mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
-  const hc: HCtx = { r: Math.random, used: new Set() };
+  // Hadith reels: level "h:1,5,12" = only those hadith
+  const hc: HCtx = { r: Math.random, used: new Set(), only: pack === "hadith" && level.startsWith("h:") ? level.slice(2).split(",").map(Number).filter(Boolean) : undefined };
   const qc: QCtx = { r: Math.random, lv: Math.max(0, QLEVELS.findIndex(([id]) => id === level)), bank: [], loaded: new Set() };
   const ac: ACtx = { r: Math.random, used: new Set() }; const sc: SCtx = { r: Math.random, used: new Set() };
   // Seerah reels: short, punchy questions only (who / where / how many), never long statements

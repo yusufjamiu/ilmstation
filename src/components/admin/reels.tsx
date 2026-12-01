@@ -2,10 +2,12 @@ import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type AnsLen, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { NAWAWI, JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type AnsLen, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { surahList } from "@/components/quran-data";
 import { Field, inputCls, Page, Panel } from "./ui";
+import { auth } from "@/lib/firebase";
+import { getDownloadURL, getStorage, ref as sref, uploadBytesResumable } from "firebase/storage";
 
 /* Reel maker: 4 quiz questions (Qur'an, Hadith or Qira'ah) as a 1080×1920 MP4 (reciter with words lighting up, countdown with
    ticks, answer reveal, score call-out) to post on @ilmstation_hq.
@@ -32,7 +34,20 @@ const WHOLE_VERSE = ["app:maher", "app:ayyub", "app:raad", "app:juhani", "app:al
 type Src = { url: string; base: number; end?: number; segs: number[][] }; // base/end: where the verse is in the file (ms)
 const appCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; url?: string; words?: number[][] }> } | null>>();
 /** Where one verse is, for any reciter: its file, where the verse starts and ends in it, and the word times (if any). */
+/** The admin's own recording (uploaded in the reel maker): one file for a surah from verse a to b, with word times we made. */
+type Upload = { url: string; name: string; s: number; a: number; b: number; verses: Record<number, number[][]> };
+let UPLOAD: Upload | null = null;
+const bigBufs = new Map<string, Promise<AudioBuffer | null>>();
+const UPLOADS_KEY = "iq_reel_uploads";
+const savedUploads = (): Upload[] => { try { return JSON.parse(localStorage.getItem(UPLOADS_KEY) ?? "[]") as Upload[]; } catch { return []; } };
+function uploadVerse(surah: number, ayah: number): Src | null {
+  const u = UPLOAD; if (!u || u.s !== surah) return null;
+  const segs = u.verses[ayah]; if (!segs?.length) return null;
+  const next = u.verses[ayah + 1]?.[0]?.[1];
+  return { url: u.url, base: Math.max(0, segs[0]![1]! - 150), end: next !== undefined ? Math.min(segs.at(-1)![2]! + 400, next - 50) : segs.at(-1)![2]! + 700, segs };
+}
 async function verseSource(id: string, surah: number, ayah: number): Promise<Src | null> {
+  if (id === "upload") return uploadVerse(surah, ayah);
   if (!id.startsWith("app:")) { const t = await wordTimings(id, surah, ayah).catch(() => null); return t?.segs.length ? { url: t.url, base: 0, segs: t.segs.map((x) => [x.word, x.start, x.end]) } : null; }
   const key = `${id}:${surah}`;
   if (!appCache.has(key)) appCache.set(key, fetch(`/api/recite?r=${id.slice(4)}&s=${surah}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
@@ -48,16 +63,23 @@ const LOOKS = { light: LIGHT, dark: DARK, green: GREEN };
 let C = LIGHT;
 const RTL = new Set(["ar", "ur"]);
 
-type Clip = { buf: AudioBuffer; from: number; to?: number; words?: number[][] }; // seconds; words = light up the verse on screen
+type Clip = { buf: AudioBuffer; from: number; to?: number; words?: number[][]; ctx?: boolean }; // ctx: the words are the verse before (Keep reading) // seconds; words = light up the verse on screen
 type Prepared = { q: ReelQ; reciter: string; guide?: AudioBuffer; pre?: Clip; ans?: Clip; secs: number };
 type View = { scene: "intro" | "q" | "outro"; i: number; phase: "listen" | "count" | "reveal"; left: number; active: number };
 /** One stretch of the reel: what is on screen, and the sound that plays (all times in seconds). */
-type Ev = { start: number; end: number; view: Omit<View, "active">; audio?: { buf: AudioBuffer; from: number }; words?: number[][]; tick?: boolean };
+type Ev = { start: number; end: number; view: Omit<View, "active">; audio?: { buf: AudioBuffer; from: number }; words?: number[][]; ctx?: boolean; tick?: boolean };
 const FPS = 30, RATE = 48000;
 const MAX_READ = Infinity, MAX_ANSWER = Infinity; // no time limit: the reciter always finishes the verse
 
 const proxied = (u: string) => `/api/audio?u=${encodeURIComponent(u)}`;
+/** Recordings uploaded in this visit: read from the file itself (no download needed). */
+const localFiles = new Map<string, Blob>();
 async function loadBuf(ac: BaseAudioContext, url: string) {
+  const own = url.startsWith("/api/audio?u=") ? decodeURIComponent(url.slice(13)) : "";
+  if (own && localFiles.has(own)) return ac.decodeAudioData(await localFiles.get(own)!.arrayBuffer());
+  if (own.startsWith("https://firebasestorage.googleapis.com/")) { // our own recording: straight from Storage if it allows, else through the proxy
+    const d = await fetch(own).catch(() => null); if (d?.ok) return ac.decodeAudioData(await d.arrayBuffer());
+  }
   const r = await fetch(url);
   if (!r.ok) throw new Error(`audio ${r.status}`);
   return ac.decodeAudioData(await r.arrayBuffer());
@@ -86,14 +108,17 @@ function brand(ctx: CanvasRenderingContext2D) {
 /** The verse, right to left, wrapped, with the hidden words as a gold gap and the word being recited highlighted. */
 function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, revealed: boolean) {
   const all = ("verse" in q ? q.verse : undefined) ?? [];
-  const from = q.vFrom ?? 0, to = q.vTo ?? all.length;
+  const from = q.vFrom ?? 0, to = revealed && q.vToAfter !== undefined ? q.vToAfter : q.vTo ?? all.length;
   const blank = q.kind === "choice" || q.kind === "reveal" ? q.blank : undefined, len = q.kind === "choice" ? q.blankLen ?? 1 : 1;
   const big = !!q.big;
   const tap = q.kind === "tap" ? q : null;
   ctx.font = big ? "170px Amiri" : "72px Amiri"; ctx.direction = "rtl"; ctx.textBaseline = "middle";
   type Tok = { i: number; text: string; w: number; gap: boolean };
   const toks: Tok[] = [];
-  if (from > 0) toks.push({ i: -1, text: "…", w: ctx.measureText("…").width, gap: false });
+  // Keep reading: the end of the verse before comes first (its words light up as -100-index), then the verse mark
+  const cx = q.context && q.flow ? q.context : undefined; const cxFrom = q.preRecFrom ?? 0;
+  if (cx) { cx.forEach((t, j) => toks.push({ i: -100 - (cxFrom + j), text: t, w: ctx.measureText(t).width, gap: false })); toks.push({ i: -1, text: "۝", w: ctx.measureText("۝").width, gap: false }); }
+  else if (from > 0) toks.push({ i: -1, text: "…", w: ctx.measureText("…").width, gap: false });
   for (let i = from; i < to; i++) {
     if (blank !== undefined && i > blank && i < blank + len) continue;
     if (i === blank && !revealed) { toks.push({ i, text: "", w: 240, gap: true }); continue; }
@@ -110,7 +135,7 @@ function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, 
     const total = line.reduce((s, t) => s + t.w, 0) + sp * (line.length - 1);
     let x = W / 2 + total / 2; const cy = y + 35 + lh * li + lh / 2;
     for (const t of line) {
-      const lit = v.scene === "q" && v.active === t.i && t.i >= 0;
+      const lit = v.scene === "q" && v.active === t.i && (t.i >= 0 || t.i <= -100);
       if (t.gap) { ctx.fillStyle = C.gold; ctx.fillRect(x - t.w, cy + 34, t.w, 10); }
       else {
         if (lit) { ctx.fillStyle = C.gold; ctx.beginPath(); ctx.roundRect(x - t.w - 8, cy - 52, t.w + 16, 104, 12); ctx.fill(); }
@@ -317,10 +342,17 @@ function timeline(list: Prepared[]): Ev[] {
   // no intro: the reel starts on question 1
   list.forEach((p, i) => {
     const v = (phase: View["phase"], left = p.secs) => ({ scene: "q" as const, i, phase, left });
+    const clip = (c: Clip) => ({ dur: Math.max(0.3, (c.to ?? c.buf.duration) - c.from), audio: { buf: c.buf, from: c.from }, words: c.words, ctx: c.ctx });
+    if (p.q.flow) { // Keep reading: no gaps — read, short pause, the answer, and straight on into the next question
+      if (p.guide && i === 0) add(p.guide.duration, v("listen"), { audio: { buf: p.guide, from: 0 } });
+      if (p.pre) { const c = clip(p.pre); add(c.dur, v("listen"), { audio: c.audio, words: c.words, ctx: c.ctx }); }
+      for (let s = p.secs; s >= 1; s--) add(1, v("count", s), { tick: true });
+      if (p.ans) { const c = clip(p.ans); add(c.dur, v("reveal"), { audio: c.audio, words: c.words }); } else add(1.5, v("reveal"));
+      return;
+    }
     add(0.4, v("listen"));
-    const clip = (c: Clip) => ({ dur: Math.max(0.3, (c.to ?? c.buf.duration) - c.from), audio: { buf: c.buf, from: c.from }, words: c.words });
     if (p.guide) add(p.guide.duration, v("listen"), { audio: { buf: p.guide, from: 0 } });
-    if (p.pre) { const c = clip(p.pre); add(c.dur, v("listen"), { audio: c.audio, words: c.words }); }
+    if (p.pre) { const c = clip(p.pre); add(c.dur, v("listen"), { audio: c.audio, words: c.words, ctx: c.ctx }); }
     for (let s = p.secs; s >= 1; s--) add(1, v("count", s), { tick: true });
     if (p.ans) { const c = clip(p.ans); add(c.dur, v("reveal"), { audio: c.audio, words: c.words }); }
     else add(p.q.kind === "match" ? 3.5 : 1.5, v("reveal")); // a matching board needs time to read the pairs
@@ -333,7 +365,7 @@ function timeline(list: Prepared[]): Ev[] {
 function viewAt(ev: Ev[], t: number): View {
   const e = ev.find((x) => t >= x.start && t < x.end) ?? ev[ev.length - 1]!;
   let active = -1;
-  if (e.words && e.audio) { const ms = (t - e.start + e.audio.from) * 1000; for (const w of e.words) if (ms >= w[1]!) active = w[0]! - 1; } // word times are in ms
+  if (e.words && e.audio) { const ms = (t - e.start + e.audio.from) * 1000; for (const w of e.words) if (ms >= w[1]!) active = e.ctx ? -100 - (w[0]! - 1) : w[0]! - 1; } // word times are in ms
   return { ...e.view, active };
 }
 /** All the sound, placed at exact times, mixed into one track. */
@@ -366,10 +398,10 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
   const mine = RECITERS.filter(([id]) => picked.includes(id)); const list = mine.length ? mine : RECITERS;
   const firstBackups = ["app:dosari", "ar.alafasy", "ar.minshawi"]; // these step in first when a chosen reciter can't be used
   const rest = RECITERS.filter((r) => !list.includes(r)).sort((x, y) => (firstBackups.includes(y[0]) ? 1 : 0) - (firstBackups.includes(x[0]) ? 1 : 0));
-  const order = [...list.slice(k % list.length), ...list.slice(0, k % list.length), ...rest];
+  const order: [string, string][] = [...(UPLOAD && UPLOAD.s === rec.surah ? [["upload", UPLOAD.name] as [string, string]] : []), ...list.slice(k % list.length), ...list.slice(0, k % list.length), ...rest];
   // this question needs word times if the reciter must stop before a hidden word or start in the middle of the verse
   const needWords = q.stopBefore !== undefined && q.stopBefore > 0 || !!q.ans?.from || q.ans?.to !== undefined;
-  const bufs = new Map<string, Promise<AudioBuffer | null>>();
+  const bufs = UPLOAD && UPLOAD.s === rec.surah ? bigBufs : new Map<string, Promise<AudioBuffer | null>>(); // the admin's recording is read once per reel
   const load = (url: string) => { if (!bufs.has(url)) bufs.set(url, loadBuf(dec, proxied(url)).catch(() => null)); return bufs.get(url)!; };
   for (const [id, name] of order) {
     const src = await verseSource(id, rec.surah, rec.ayah);
@@ -382,14 +414,16 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
     // stop where the hidden word begins (the word before often keeps sounding after its mark ends)
     const cutBefore = (w: number) => start(w) ?? ((e) => (e !== undefined ? e + 150 : undefined))(segs.find((x) => x[0] === w)?.[2]);
     /** Another whole verse by the same reciter (the verse before, or the answer verse). */
-    const other = async (ayah: number): Promise<Clip | null> => { const o = await verseSource(id, rec.surah, ayah); const b = o ? await load(o.url) : null; return o && b ? { buf: b, from: o.base / 1000, to: (o.end ?? b.duration * 1000) / 1000 } : null; };
+    const other = async (ayah: number, fromWord = 0): Promise<Clip | null> => { const o = await verseSource(id, rec.surah, ayah); const b = o ? await load(o.url) : null; if (!o || !b) return null;
+      let from = o.base; if (fromWord > 0) { const st = o.segs.find((x) => x[0] === fromWord + 1)?.[1]; if (st === undefined) return null; from = Math.max(o.base, st - (q.flow ? 0 : 80)); }
+      return { buf: b, from: from / 1000, to: (o.end ?? b.duration * 1000) / 1000, words: o.segs, ctx: true }; };
     let pre: Clip | undefined, ans: Clip | undefined;
     if (q.preAudio) {
-      if (q.stopBefore === 0) { if (q.preRec) { const c = await other(q.preRec.ayah); if (c) pre = c; } }
+      if (q.stopBefore === 0) { if (q.preRec) { const c = await other(q.preRec.ayah, q.preRecFrom ?? 0); if (c) pre = c; else if (q.flow) continue; } }
       else if (q.stopBefore !== undefined) {
         const c = cutBefore(q.stopBefore); if (c === undefined) continue;
         // a part of a long verse: start where the part shown starts (just after the word before it ends)
-        const st = q.preFrom ? start(q.preFrom) ?? segs.find((x) => x[0] === q.preFrom)?.[2] : undefined; const fromMs = q.preFrom ? (st !== undefined ? Math.max(src.base, st - 80) : undefined) : src.base; if (fromMs === undefined) continue;
+        const st = q.preFrom ? start(q.preFrom) ?? segs.find((x) => x[0] === q.preFrom)?.[2] : undefined; const fromMs = q.preFrom ? (st !== undefined ? Math.max(src.base, st - (q.flow ? 0 : 80)) : undefined) : src.base; if (fromMs === undefined) continue;
         pre = { buf, from: fromMs / 1000, to: (c - 50) / 1000, words: segs };
       }
       else {
@@ -403,7 +437,7 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
         const fromMs = q.ans.from ? start(q.ans.from) : src.base; if (fromMs === undefined) continue;
         const to = q.ans.to !== undefined ? cutBefore(q.ans.to) : undefined;
         ans = { buf, from: fromMs / 1000, to: Math.min(to !== undefined ? to / 1000 : vEnd, fromMs / 1000 + MAX_ANSWER), words: segs };
-      } else { const c = await other(q.ans.rec.ayah); if (c) ans = { ...c, to: Math.min(c.to ?? c.buf.duration, c.from + MAX_ANSWER) }; }
+      } else { const c = await other(q.ans.rec.ayah); if (c) ans = { buf: c.buf, from: c.from, to: Math.min(c.to ?? c.buf.duration, c.from + MAX_ANSWER) }; } // another verse: its words aren't on screen
     }
     return { q, reciter: name, pre, ans, secs: SECS };
   }
@@ -426,14 +460,40 @@ export function ReelsSection() {
   const pack = REEL_PACKS.find((x) => x.id === packId) ?? REEL_PACKS[0]!;
   const [games, setGames] = useState<string[]>([]); // none ticked = Mixed
   const mixedId = pack.games.at(-1)![0];
-  const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
+  const [uploads, setUploads] = useState<Upload[]>(() => (typeof window === "undefined" ? [] : savedUploads()));
+  const [useUpload, setUseUpload] = useState(""); // url of the recording to use ("" = the reciters)
+  const [bism, setBism] = useState(true);
+  async function uploadRecording(file: File) {
+    const u = auth.currentUser; if (!u) { setStatus("Sign in first."); return; }
+    if (file.size > 60 * 1024 * 1024) { setStatus("That file is too big (60 MB max). Use an MP3."); return; }
+    setBusy(true);
+    try {
+      const path = `library/reel-audio/${Date.now()}-${sura}-${fromA}-${toA}.${file.name.split(".").pop() || "mp3"}`;
+      const task = uploadBytesResumable(sref(getStorage(), path), file, { contentType: file.type || "audio/mpeg" });
+      task.on("state_changed", (x) => setStatus(`Uploading… ${Math.round((x.bytesTransferred / x.totalBytes) * 100)}%`));
+      await task; const url = await getDownloadURL(task.snapshot.ref); localFiles.set(url, file);
+      setStatus("Matching every word to the recording (about a minute)…");
+      const r = await fetch("/api/recite-align-upload", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` },
+        body: JSON.stringify({ url, s: sura, from: fromA, to: toA, bismillah: bism && fromA === 1 && sura !== 1 && sura !== 9 }) });
+      const j = (await r.json().catch(() => ({}))) as { verses?: Record<number, number[][]>; error?: string };
+      if (!r.ok || !j.verses) throw new Error(j.error ?? "Couldn’t match the recording.");
+      const up: Upload = { url, name: `${file.name.replace(/\.[^.]+$/, "").slice(0, 40)} (${meta.name} ${fromA}–${toA})`, s: sura, a: fromA, b: toA, verses: j.verses };
+      const next = [up, ...uploads].slice(0, 20); setUploads(next); setUseUpload(url);
+      try { localStorage.setItem(UPLOADS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      setStatus("Recording ready. Reels from this surah and these verses will use it.");
+    } catch (e) { setStatus(e instanceof Error ? e.message : "Upload failed."); } finally { setBusy(false); }
+  }
+  const [flow, setFlow] = useState(false); // One surah → Keep reading (one continuous recitation with pauses)
+  const [bySurah0, setBySurah0] = useState(false); // (mirror of bySurah for the line below)
+  const game = packId === "quran" && flow && bySurah0 ? "flow" : games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
   const [gameOrder, setGameOrder] = useState(false); // several games ticked: ask them in the order ticked
   const [ansLen, setAnsLen] = useState<AnsLen>("one"); // Finish/Fill: how long the hidden answer is
   const [readQ, setReadQ] = useState(true); // read the question aloud
   // "Verses from": some juz, or one surah from verse a to verse b
-  const [bySurah, setBySurah] = useState(false);
+  const [bySurah, setBySurahRaw] = useState(false);
+  const setBySurah = (b: boolean) => { setBySurahRaw(b); setBySurah0(b); };
   const [sura, setSura] = useState(67); const [fromA, setFromA] = useState(1); const [toA, setToA] = useState(10);
   const meta = surahList[sura - 1]!;
   const [inOrder, setInOrder] = useState(true); // verse by verse, or mixed
@@ -454,6 +514,9 @@ export function ReelsSection() {
     setBusy(true); setVideo(null);
     try {
       C = LOOKS[look]; // the look for this reel
+      UPLOAD = pack.id === "quran" ? uploads.find((x) => x.url === useUpload) ?? null : null;
+      if (UPLOAD && bySurah && (sura !== UPLOAD.s || fromA < UPLOAD.a || toA > UPLOAD.b)) throw new Error(`Your recording covers ${surahList[UPLOAD.s - 1]!.name} ${UPLOAD.a}–${UPLOAD.b}. Pick verses inside that, or choose “Reciters” instead.`);
+      if (UPLOAD && !bySurah) throw new Error("Your own recording works with “One surah”. Pick One surah, or choose “Reciters”.");
       if (typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined") throw new Error("This browser can’t make videos. Use Chrome on a computer.");
       const vcfg: VideoEncoderConfig = { codec: "avc1.640032", width: W, height: H, bitrate: 6_000_000, framerate: FPS };
       if (!(await VideoEncoder.isConfigSupported(vcfg)).supported) throw new Error("This browser can’t make MP4 video. Use Chrome on a computer.");
@@ -466,9 +529,9 @@ export function ReelsSection() {
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
-        const prepared = pack.id === "quran" ? await prepQuran(dec, q, k, reciters) : await prepSpoken(dec, q, lang);
+        const prepared = pack.id === "quran" ? await prepQuran(dec, q, game === "flow" ? 0 : k, reciters) : await prepSpoken(dec, q, lang); // Keep reading: one reciter all the way
         if (!prepared) throw new Error("Couldn’t load a recitation. Try again.");
-        if (readQ) { // the voice reads the question ("Finish the ayah"…) — can be turned off
+        if (readQ && !(q.flow && k > 0)) { // the voice reads the question (Keep reading: only the first) ("Finish the ayah"…) — can be turned off
           prepared.guide = await loadBuf(dec, guideUrl(reelPrompt(q, lang), lang)).catch(() => undefined);
           if (!prepared.guide) throw new Error(`Couldn’t load the voice for question ${k + 1}. Try again.`); // never a silent question
         }
@@ -527,7 +590,18 @@ export function ReelsSection() {
         <Field label="Look"><select className={inputCls} value={look} onChange={(e) => setLook(e.target.value as keyof typeof LOOKS)} disabled={busy}><option value="light">☀️ Light</option><option value="dark">🌙 Dark</option><option value="green">🕌 Green & gold</option></select></Field>
         <Field label="Language"><select className={inputCls} value={lang} onChange={(e) => setLang(e.target.value)} disabled={busy}>{LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
       </div>
+      {pack.id === "hadith" && (() => { const sel = level.startsWith("h:") ? level.slice(2).split(",").map(Number).filter(Boolean) : [];
+        const set = (list: number[]) => setLevel(list.length ? `h:${[...list].sort((a, b) => a - b).join(",")}` : "");
+        return <div className="mt-4">
+          <p className="text-xs font-bold uppercase">Hadith <span className="font-normal normal-case text-muted-foreground">(tick one or more; none = all of the Forty Hadith)</span></p>
+          <div className="mt-2 flex max-h-56 flex-wrap gap-2 overflow-y-auto">
+            <button type="button" disabled={busy} className={chip(!sel.length)} onClick={() => set([])}>📜 All</button>
+            {NAWAWI.map((h) => <button type="button" key={h.n} disabled={busy} title={h.text} className={chip(sel.includes(h.n))} onClick={() => set(toggle(sel.map(String), String(h.n)).map(Number))}>{sel.includes(h.n) ? "✓ " : ""}{h.n}. {h.topic[0]}</button>)}
+          </div>
+          {sel.length > 0 && sel.length < 4 && <p className="mt-1 text-xs text-muted-foreground">With {sel.length === 1 ? "one hadith" : "few hadith"}, the 4 questions ask about {sel.length === 1 ? "it" : "them"} in different ways (finish it, fill the gap, narrator, book…).</p>}
+        </div>; })()}
       <div className="mt-4">
+        {game === "flow" ? <p className="text-xs text-muted-foreground">🔁 Keep reading is on (One surah): every question is “Finish the ayah”.</p> : <>
         <p className="text-xs font-bold uppercase">Games <span className="font-normal normal-case text-muted-foreground">(tick one or more; none = Mixed)</span></p>
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" disabled={busy} className={chip(games.length === 0)} onClick={() => setGames([])}>🎲 Mixed</button>
@@ -537,6 +611,7 @@ export function ReelsSection() {
           <select className="rounded-md border px-2 py-1 text-sm" value={gameOrder ? "ticked" : "random"} disabled={busy} onChange={(e) => setGameOrder(e.target.value === "ticked")}>
             <option value="random">Mixed up</option><option value="ticked">In the order I ticked (1, 2, 3…)</option>
           </select></label>}
+        </>}
       </div>
       {pack.id === "quran" && <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div><p className="text-xs font-bold uppercase">Verses from</p>
@@ -551,12 +626,26 @@ export function ReelsSection() {
               <label className="flex items-center gap-2 text-sm">to <input type="number" min={1} max={meta.ayahs} value={toA} disabled={busy} onChange={(e) => setRange(fromA, Number(e.target.value))} className={cn(inputCls, "w-20")} /></label>
               <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
                 <span className="text-xs font-bold uppercase">Order</span>
-                <button type="button" disabled={busy} className={chip(inOrder)} onClick={() => { setInOrder(true); setLevel(lv(sura, fromA, toA, true)); }}>↓ Verse by verse</button>
-                <button type="button" disabled={busy} className={chip(!inOrder)} onClick={() => { setInOrder(false); setLevel(lv(sura, fromA, toA, false)); }}>🎲 Mixed</button>
+                <button type="button" disabled={busy} className={chip(flow)} onClick={() => { setFlow(true); setInOrder(true); setLevel(lv(sura, fromA, toA, true)); }}>🔁 Keep reading</button>
+                <button type="button" disabled={busy} className={chip(inOrder && !flow)} onClick={() => { setFlow(false); setInOrder(true); setLevel(lv(sura, fromA, toA, true)); }}>↓ Verse by verse</button>
+                <button type="button" disabled={busy} className={chip(!inOrder && !flow)} onClick={() => { setFlow(false); setInOrder(false); setLevel(lv(sura, fromA, toA, false)); }}>🎲 Mixed</button>
               </div>
-              {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">{inOrder
+              {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">{flow
+                ? `One reciter reads ${meta.name} ${fromA}–${toA} straight through: he reads a piece, pauses for you to pick the next piece, then reads it and carries straight on into the next question. The next reel carries on from where this one stopped. (Games are not used here.)`
+                : inOrder
                 ? `Questions go in order through ${meta.name} ${fromA}–${toA}: verse ${fromA}, then ${fromA + 1}, and so on. The next reel carries on where this one stopped, and starts again at ${fromA} after ${toA}. (“Guess the surah” and “Makkah or Madinah” are left out here.)`
                 : `Questions from ${meta.name}, verses ${fromA}–${toA}, in any order. Tip: pick at least 6 verses so the questions don’t repeat.`}</p>}
+              <div className="rounded-xl border-2 border-dashed p-3 sm:col-span-3">
+                <p className="text-xs font-bold uppercase">🎙️ Your own recording <span className="font-normal normal-case text-muted-foreground">(optional)</span></p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" disabled={busy} className={chip(!useUpload)} onClick={() => setUseUpload("")}>Reciters</button>
+                  {uploads.map((u) => <button type="button" key={u.url} disabled={busy} className={chip(useUpload === u.url)} onClick={() => { setUseUpload(u.url); pickSurah(u.s); setFromA(u.a); setToA(u.b); setLevel(lv(u.s, u.a, u.b)); }}>{useUpload === u.url ? "✓ " : ""}{u.name}</button>)}
+                </div>
+                <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">Upload a recording of {meta.name} {fromA}–{toA} (MP3, up to 60 MB):
+                  <input type="file" accept="audio/*" disabled={busy} className="text-sm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadRecording(f); }} /></label>
+                {fromA === 1 && sura !== 1 && sura !== 9 && <label className="mt-1 flex items-center gap-2 text-xs"><input type="checkbox" checked={bism} disabled={busy} onChange={(e) => setBism(e.target.checked)} /> The recording starts with Bismillah</label>}
+                <p className="mt-1 text-xs text-muted-foreground">It must be exactly these verses, start to end. Every word is matched to the recording once (uses ElevenLabs credit), then the reel reads from your audio — words light up and it stops before hidden words.</p>
+              </div>
             </div>}
         </div>
         <div><p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>
