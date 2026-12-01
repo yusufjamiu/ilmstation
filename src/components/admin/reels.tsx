@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type AnsLen, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { surahList } from "@/components/quran-data";
 import { Field, inputCls, Page, Panel } from "./ui";
@@ -97,8 +97,8 @@ function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, 
   for (let i = from; i < to; i++) {
     if (blank !== undefined && i > blank && i < blank + len) continue;
     if (i === blank && !revealed) { toks.push({ i, text: "", w: 240, gap: true }); continue; }
-    const text = i === blank ? all.slice(blank, blank + len).join(" ") : all[i]!;
-    toks.push({ i, text, w: ctx.measureText(text).width, gap: false });
+    if (i === blank) { for (let j = blank; j < blank + len && j < all.length; j++) toks.push({ i: j, text: all[j]!, w: ctx.measureText(all[j]!).width, gap: false }); continue; } // the answer, word by word, so it wraps inside the box
+    toks.push({ i, text: all[i]!, w: ctx.measureText(all[i]!).width, gap: false });
   }
   if (to < all.length) toks.push({ i: -1, text: "…", w: ctx.measureText("…").width, gap: false });
   const max = W - PAD * 2 - 80, sp = 22, lh = big ? 250 : 118;
@@ -115,7 +115,7 @@ function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, 
       else {
         if (lit) { ctx.fillStyle = C.gold; ctx.beginPath(); ctx.roundRect(x - t.w - 8, cy - 52, t.w + 16, 104, 12); ctx.fill(); }
         const wrong = !!tap && revealed && t.i === tap.answer;
-        ctx.fillStyle = wrong ? "#c94653" : revealed && t.i === blank ? C.green : C.ink;
+        ctx.fillStyle = wrong ? "#c94653" : revealed && blank !== undefined && t.i >= blank && t.i < blank + len ? C.green : C.ink;
         ctx.textAlign = "right"; ctx.fillText(t.text, x, cy);
         if (wrong) { ctx.strokeStyle = "#c94653"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x - t.w, cy + 4); ctx.lineTo(x, cy + 4); ctx.stroke(); }
       }
@@ -215,7 +215,9 @@ function body(ctx: CanvasRenderingContext2D, p: Prepared, v: View, lang: string,
     const arText = o.arabic ? o.label : RTL.has(lang) ? (o.loc?.[lang] ?? o.ar) : undefined;
     if (arText) {
       const text = arText;
-      ctx.font = long ? "54px Amiri" : "60px Amiri"; ctx.direction = "rtl"; ctx.textAlign = "right";
+      ctx.direction = "rtl"; ctx.textAlign = "right";
+      // a long answer gets smaller letters so it fits whole on one line (down to 40px) before anything is cut
+      { let fs = long ? 54 : 60; ctx.font = `${fs}px Amiri`; while (fs > 40 && ctx.measureText(text).width > inner) { fs -= 2; ctx.font = `${fs}px Amiri`; } }
       // one line only: if the option is long, show the words that fit and "…" (two cramped lines look jam-packed)
       const wd = text.split(" "); let one = text; for (let m = wd.length; m > 1 && ctx.measureText(one).width > inner; m--) one = `${wd.slice(0, m - 1).join(" ")} …`;
       const lines = [one]; const lh2 = 0;
@@ -427,6 +429,7 @@ export function ReelsSection() {
   const game = games.length === 0 ? mixedId : games.length === 1 ? games[0]! : games.join(",");
   const [reciters, setReciters] = useState<string[]>(RECITERS.map(([id]) => id));
   const [juzOpen, setJuzOpen] = useState(false);
+  const [ansLen, setAnsLen] = useState<AnsLen>("one"); // Finish/Fill: how long the hidden answer is
   const [readQ, setReadQ] = useState(true); // read the question aloud
   // "Verses from": some juz, or one surah from verse a to verse b
   const [bySurah, setBySurah] = useState(false);
@@ -458,7 +461,7 @@ export function ReelsSection() {
       setStatus("Making questions…");
       await Promise.all(["130px 'Instrument Serif'", "72px Amiri", "600 40px 'Work Sans'", "800 40px 'Work Sans'"].map((f) => document.fonts.load(f)));
       const dec = new OfflineAudioContext(2, RATE, RATE); // only for reading the audio files
-      const qs = await reelQuestions(pack.id, game, level, 4, lang);
+      const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen);
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
@@ -559,6 +562,10 @@ export function ReelsSection() {
             return needs && noWords.length ? <p className="mt-2 text-xs text-muted-foreground">ℹ️ {noWords.join(", ")} only {noWords.length > 1 ? "have" : "has"} word times for the surahs done in Quiz reciters. For other surahs in Fill / Finish the ayah / Hifz check, {reciters.some((id) => !WHOLE_VERSE.includes(id)) ? "your other chosen reciters" : "Yasser Al-Dosari, Alafasy or Al-Minshawi"} will read instead.</p> : null;
           })()}</div>
       </div>}
+      {pack.id === "quran" && <label className="mt-4 flex items-center gap-2 text-sm font-semibold">Answer length (Finish / Fill)
+        <select className="rounded-md border px-2 py-1 text-sm" value={ansLen} disabled={busy} onChange={(e) => setAnsLen(e.target.value as AnsLen)}>
+          <option value="one">One word</option><option value="short">Short (2–3 words)</option><option value="long">Long (4–6 words)</option>
+        </select></label>}
       <label className="mt-4 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="size-4" checked={readQ} disabled={busy} onChange={(e) => setReadQ(e.target.checked)} /> Read the question aloud (“Finish the ayah”, “Guess the surah”…)</label>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void make()} disabled={busy}>{busy ? "Working…" : "🎬 Make reel"}</Button>

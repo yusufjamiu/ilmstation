@@ -85,6 +85,9 @@ type Verse = { surah: SurahMeta; n: number; global: number; text: string; meanin
 const surahCache = new Map<string, Promise<Verse[]>>();
 /** While making a reel: the reel's language, so verse meanings come in that language (not the app's). */
 let reelLang: string | undefined;
+/** Reels only: how long the hidden answer is in Finish/Fill (one word, a few words, or a long part). */
+export type AnsLen = "one" | "short" | "long";
+let reelAns: AnsLen | undefined;
 function loadSurah(n: number): Promise<Verse[]> {
   const ed = quranEdition(reelLang);
   const key = `${n}:${ed}`;
@@ -219,15 +222,27 @@ async function lastWordQ(c: Ctx) {
   return { v, w, blank, right, ends };
 }
 async function finishAyah(c: Ctx): Promise<Q> {
+  if (reelAns === "short" || reelAns === "long") return finishLonger(c, reelAns);
   const { v, w, blank, right, ends } = await lastWordQ(c);
   const opts = shuffle(c.r, [right, ...ends]);
   return { kind: "choice", prompt: "Finish the ayah", pk: "finish", verse: w, ...win(w.length, true), blank, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
     ...(() => { const rec = recOf(c, v, true); return { rec, ans: { rec, from: blank } }; })(), preAudio: true, stopBefore: blank, secs: 20, ...about(v) };
 }
+/** Reels: the last few words (short: 2–3, long: 4–6) are hidden; the choices are endings of other verses of the same length. */
+async function finishLonger(c: Ctx, size: AnsLen): Promise<Q> {
+  const { v } = await verseFrom(c, wc(size === "long" ? 9 : 5));
+  const w = words(v.text); const len = size === "long" ? Math.min(6, Math.max(4, Math.floor(w.length / 2))) : w.length >= 8 ? 3 : 2;
+  const blank = w.length - len; const right = w.slice(blank).join(" ");
+  const others = await gather(c, v.surah, 3, (list) => list.filter((x) => x.global !== v.global).map((x) => words(x.text)).filter((x) => x.length >= len + 2).map((x) => x.slice(-len).join(" ")), plain, new Set([plain(right)]));
+  if (others.length < 3) throw new Error("not enough choices");
+  const opts = shuffle(c.r, [right, ...others]); const rec = recOf(c, v, true);
+  return { kind: "choice", prompt: "Finish the ayah", pk: "finish", verse: w, ...win(w.length, true), blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
+    rec, ans: { rec, from: blank }, preAudio: true, stopBefore: blank, secs: 20, ...about(v) };
+}
 /** 2–3 words hidden at the start, middle or end of a verse; the verse before is shown for context. */
 async function fillMissing(c: Ctx): Promise<Q> {
-  const { v, all } = await verseFrom(c, wc(5, 14));
-  const w = words(v.text); const len = w.length >= 8 ? 3 : 2;
+  const { v, all } = await verseFrom(c, wc(reelAns === "long" ? 9 : 5, reelAns === "long" ? 20 : 14));
+  const w = words(v.text); const len = reelAns === "one" ? 1 : reelAns === "long" ? Math.min(6, Math.max(4, Math.floor(w.length / 2) - 1)) : w.length >= 8 ? 3 : 2;
   const where = pick(c.r, ["start", "middle", "end"] as const);
   const blank = where === "start" ? 0 : where === "end" ? w.length - len : 1 + Math.floor(c.r() * Math.max(1, w.length - len - 1));
   const right = w.slice(blank, blank + len).join(" ");
@@ -253,7 +268,8 @@ async function partQ(c: Ctx, v: Verse, k: number, fill: boolean): Promise<Q> {
   const w = words(v.text); const ch = partsOf(w.length);
   const useFill = fill && k + 2 < ch.length;
   const shown = ch[k]!, hidden = ch[k + 1]!, end = useFill ? ch[k + 2]![1] : hidden[1];
-  const blank = hidden[0], len = hidden[1] - hidden[0], right = w.slice(blank, blank + len).join(" ");
+  const full = hidden[1] - hidden[0]; const len = reelAns === "one" ? 1 : reelAns === "short" ? Math.min(3, full) : full;
+  const blank = hidden[0], right = w.slice(blank, blank + len).join(" ");
   const fromVerse = ch.filter((_, j) => j !== k && j !== k + 1).map(([a]) => w.slice(a, a + len)).filter((x) => x.length === len).map((x) => x.join(" "));
   const skip = new Set([plain(right)]); const others: string[] = [];
   for (const t of shuffle(c.r, fromVerse)) if (others.length < 2 && !skip.has(plain(t))) { skip.add(plain(t)); others.push(t); }
@@ -261,6 +277,7 @@ async function partQ(c: Ctx, v: Verse, k: number, fill: boolean): Promise<Q> {
   if (others.length < 3) throw new Error("not enough choices");
   const opts = shuffle(c.r, [right, ...others]); const rec = recOf(c, v, true);
   return { kind: "choice", prompt: useFill ? "Fill in the missing words" : "Finish the ayah", pk: useFill ? "fill" : "finish", verse: w, vFrom: shown[0], vTo: end, blank, blankLen: len, blankWord: right,
+    ...(!useFill && len < full ? { vTo: blank + len } : {}), // Finish with a short answer: show nothing after it
     options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right), rec, preAudio: true, stopBefore: blank, preFrom: shown[0],
     ans: { rec, from: blank, ...(end < w.length ? { to: end } : {}) }, secs: 20, ...about(v) };
 }
@@ -2080,9 +2097,9 @@ export function markReelUsed(pack: string, qs: ReelQ[]) {
 }
 /** How many questions of a subject have already been used in reels. */
 export const reelUsedCount = (pack: string) => reelUsed(pack).size;
-export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string): Promise<ReelQ[]> {
-  reelLang = lang;
-  try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; }
+export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string, ansLen?: AnsLen): Promise<ReelQ[]> {
+  reelLang = lang; reelAns = ansLen;
+  try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; }
 }
 async function reelQuestionsIn(pack: string, mode: string, level: string, n: number, lang?: string): Promise<ReelQ[]> {
   const used = reelUsed(pack);
