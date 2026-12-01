@@ -427,8 +427,10 @@ export function ReelsSection() {
   const [bySurah, setBySurah] = useState(false);
   const [sura, setSura] = useState(67); const [fromA, setFromA] = useState(1); const [toA, setToA] = useState(10);
   const meta = surahList[sura - 1]!;
-  const pickSurah = (n: number) => { setSura(n); setFromA(1); setToA(surahList[n - 1]!.ayahs); setLevel(`sura:${n}:1-${surahList[n - 1]!.ayahs}`); };
-  const setRange = (a: number, b: number) => { const A = Math.max(1, Math.min(a, meta.ayahs)), B = Math.max(A, Math.min(b, meta.ayahs)); setFromA(A); setToA(B); setLevel(`sura:${sura}:${A}-${B}`); };
+  const [inOrder, setInOrder] = useState(true); // verse by verse, or mixed
+  const lv = (n: number, a: number, b: number, ord = inOrder) => `sura:${n}:${a}-${b}${ord ? ":seq" : ""}`;
+  const pickSurah = (n: number) => { setSura(n); setFromA(1); setToA(surahList[n - 1]!.ayahs); setLevel(lv(n, 1, surahList[n - 1]!.ayahs)); };
+  const setRange = (a: number, b: number) => { const A = Math.max(1, Math.min(a, meta.ayahs)), B = Math.max(A, Math.min(b, meta.ayahs)); setFromA(A); setToA(B); setLevel(lv(sura, A, B)); };
   const [look, setLook] = useState<keyof typeof LOOKS>("light");
   const [level, setLevel] = useState("easy");
   const [lang, setLang] = useState("en");
@@ -534,7 +536,14 @@ export function ReelsSection() {
               <select className={inputCls} value={sura} disabled={busy} onChange={(e) => pickSurah(Number(e.target.value))}>{surahList.map((x) => <option key={x.n} value={x.n}>{x.n}. {x.name} · {x.arabic} ({x.ayahs})</option>)}</select>
               <label className="flex items-center gap-2 text-sm">From <input type="number" min={1} max={meta.ayahs} value={fromA} disabled={busy} onChange={(e) => setRange(Number(e.target.value), toA)} className={cn(inputCls, "w-20")} /></label>
               <label className="flex items-center gap-2 text-sm">to <input type="number" min={1} max={meta.ayahs} value={toA} disabled={busy} onChange={(e) => setRange(fromA, Number(e.target.value))} className={cn(inputCls, "w-20")} /></label>
-              {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">Questions from {meta.name}, verses {fromA}–{toA}. Tip: pick at least 6 verses so the questions don’t repeat.</p>}
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
+                <span className="text-xs font-bold uppercase">Order</span>
+                <button type="button" disabled={busy} className={chip(inOrder)} onClick={() => { setInOrder(true); setLevel(lv(sura, fromA, toA, true)); }}>↓ Verse by verse</button>
+                <button type="button" disabled={busy} className={chip(!inOrder)} onClick={() => { setInOrder(false); setLevel(lv(sura, fromA, toA, false)); }}>🎲 Mixed</button>
+              </div>
+              {rangeOf(level) && <p className="text-xs text-muted-foreground sm:col-span-3">{inOrder
+                ? `Questions go in order through ${meta.name} ${fromA}–${toA}: verse ${fromA}, then ${fromA + 1}, and so on. The next reel carries on where this one stopped, and starts again at ${fromA} after ${toA}. (“Guess the surah” and “Makkah or Madinah” are left out here.)`
+                : `Questions from ${meta.name}, verses ${fromA}–${toA}, in any order. Tip: pick at least 6 verses so the questions don’t repeat.`}</p>}
             </div>}
         </div>
         <div><p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>

@@ -56,7 +56,8 @@ type MatchQ = Base & { kind: "match"; left: Opt[]; right: Opt[]; pairs: number[]
 type Q = ChoiceQ | ArrangeQ | RevealQ | TapQ | MatchQ;
 type Session = { total: number; next: () => Promise<Q> };
 type Settings = { level: string; reciter: string; surah?: number };
-type Ctx = { r: Rng; s: Settings };
+/** pin: ask about verses in order (reels, "One surah · in order"): the next verse to use, and the one that was used. */
+type Ctx = { r: Rng; s: Settings; pin?: { next: number; used?: number } };
 type Mode = { id: string; title: string; emoji: string; blurb: string };
 
 const ROUNDS = 10;
@@ -117,7 +118,7 @@ function juzOf(l: string): number[] {
 }
 /** One surah, from verse a to verse b: "sura:67:1-15" (used by the reel maker). */
 export function rangeOf(l: string): { s: SurahMeta; a: number; b: number } | null {
-  const m = /^sura:(\d+):(\d+)-(\d+)$/.exec(l); const s = m ? surahList[Number(m[1]) - 1] : undefined; if (!m || !s) return null;
+  const m = /^sura:(\d+):(\d+)-(\d+)(?::seq)?$/.exec(l); const s = m ? surahList[Number(m[1]) - 1] : undefined; if (!m || !s) return null;
   const a = Math.max(1, Math.min(Number(m[2]), s.ayahs)), b = Math.max(a, Math.min(Number(m[3]), s.ayahs)); return { s, a, b };
 }
 const inScope = (l: string, global: number) => { const r = rangeOf(l); if (r) return global >= r.s.start + r.a - 1 && global <= r.s.start + r.b - 1; return juzOf(l).some((j) => { const [a, b] = juzRange(j); return global >= a && global <= b; }); };
@@ -176,6 +177,13 @@ const refOf = (v: Verse) => `Surah ${v.surah.name} · ${v.surah.n}:${v.n}`;
 const about = (v: Verse) => ({ ref: refOf(v), meaning: v.meaning, fullArabic: v.text, tag: tagOf(v.surah) });
 
 async function verseFrom(c: Ctx, ok: (v: Verse, all: Verse[]) => boolean, surahs = levelSurahs(c.s.level)) {
+  const r = rangeOf(c.s.level);
+  if (c.pin && r) { // in order: the first suitable verse from the pinned one on (wrapping round to the start of the range)
+    const all = await loadSurah(r.s.n);
+    const good = all.filter((v) => ok(v, all) && inScope(c.s.level, v.global));
+    const v = good.find((x) => x.global >= c.pin!.next) ?? good[0];
+    if (v) { c.pin.used = v.global; return { v, all }; }
+  }
   for (let t = 0; t < 10; t++) {
     const s = pickSurah(c.r, surahs);
     const all = await loadSurah(s.n);
@@ -2069,6 +2077,22 @@ async function reelQuestionsIn(pack: string, mode: string, level: string, n: num
   const chosen = mode.includes(",") ? mode.split(",").filter((g) => games.includes(g)) : [];
   if (mode.endsWith("match") && !chosen.length) n = 3; // a matching reel: 3 boards
   // Mixed: one matching board at most, the rest normal questions
+  // One surah, in order: verse a, a+1, a+2… across reels (the next reel carries on where this one stopped)
+  const ordered = pack === "quran" && /:seq$/.test(level) && rangeOf(level);
+  if (ordered) {
+    const out: ReelQ[] = [];
+    const key = `iq_reel_seq_${level}`; const first = ordered.s.start + ordered.a - 1, last = ordered.s.start + ordered.b - 1;
+    let cursor = Number(localStorage.getItem(key) ?? first); if (!(cursor >= first && cursor <= last)) cursor = first;
+    const pool = chosen.length ? chosen : games.filter((g) => g !== "surah" && g !== "place" && !g.endsWith("match")); // "Guess the surah"/"Makkah or Madinah" make no sense inside one surah
+    const order = shuffle(Math.random, pool);
+    for (let i = 0; i < n; i++) {
+      const pin: { next: number; used?: number } = { next: cursor }; const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" }, pin };
+      const q = await (MAKERS[order[i % order.length]!] ?? nextVerse)(ctx).catch(() => (MAKERS.number ?? guessSurah)(ctx));
+      out.push(q as ReelQ); cursor = (pin.used ?? cursor) + 1; if (cursor > last) cursor = first;
+    }
+    try { localStorage.setItem(key, String(cursor)); } catch { /* ignore */ }
+    return out;
+  }
   const plan = chosen.length ? (() => { const sh = shuffle(Math.random, chosen); return Array.from({ length: n }, (_, i) => sh[i % sh.length]!); })() : mode.endsWith("mixed") ? (() => { const m = games.find((g) => g.endsWith("match")); const rest = shuffle(Math.random, games.filter((g) => !g.endsWith("match"))).slice(0, m ? n - 1 : n); return m ? shuffle(Math.random, [m, ...rest]) : rest; })() : Array.from({ length: n }, () => mode);
   const out: ReelQ[] = [];
   const hc: HCtx = { r: Math.random, used: new Set() };
