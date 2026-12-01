@@ -54,7 +54,7 @@ type View = { scene: "intro" | "q" | "outro"; i: number; phase: "listen" | "coun
 /** One stretch of the reel: what is on screen, and the sound that plays (all times in seconds). */
 type Ev = { start: number; end: number; view: Omit<View, "active">; audio?: { buf: AudioBuffer; from: number }; words?: number[][]; tick?: boolean };
 const FPS = 30, RATE = 48000;
-const MAX_READ = 30, MAX_ANSWER = 30; // seconds: the whole verse on screen is read (only very long verses are cut, with a fade)
+const MAX_READ = Infinity, MAX_ANSWER = Infinity; // no time limit: the reciter always finishes the verse
 
 const proxied = (u: string) => `/api/audio?u=${encodeURIComponent(u)}`;
 async function loadBuf(ac: BaseAudioContext, url: string) {
@@ -388,7 +388,7 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
       else {
         // only the part of the verse that is on screen, and at most 8 seconds (it fades out)
         const vv = "verse" in q ? q.verse : undefined; const shownEnd = q.vTo !== undefined && vv && q.vTo < vv.length ? segs.find((x) => x[0] === q.vTo)?.[2] : undefined;
-        pre = { buf, from: base, to: Math.min(shownEnd !== undefined ? shownEnd / 1000 : vEnd, base + MAX_READ), words: segs };
+        pre = { buf, from: base, to: Math.min(vEnd, base + MAX_READ), words: segs }; void shownEnd; // the whole verse, even when the screen shows only part of a very long one
       }
     }
     if (q.ans) {
