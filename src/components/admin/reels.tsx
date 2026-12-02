@@ -719,13 +719,16 @@ export function ReelsSection() {
               </div>
             </div>}
         </div>
-        <div><p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>
+        <div>{bySurah && uploads.some((u) => u.url === useUpload) ? <><p className="text-xs font-bold uppercase">Reciter</p>
+          <div className="mt-2 rounded-xl border-2 border-primary bg-primary/10 p-3 text-sm">🎙️ <b>Your recording</b> reads this reel: {uploads.find((u) => u.url === useUpload)!.name}.
+            <button type="button" disabled={busy} className="ml-2 text-xs underline" onClick={() => setUseUpload("")}>Use reciters instead</button></div></> : <>
+          <p className="text-xs font-bold uppercase">Reciters <span className="font-normal normal-case text-muted-foreground">(they take turns)</span></p>
           <div className="mt-2 flex flex-wrap gap-2">{RECITERS.map(([id, name]) => <button type="button" key={id} disabled={busy} className={chip(reciters.includes(id))} onClick={() => { const next = toggle(reciters, id); setReciters(next.length ? next : reciters); }}>{reciters.includes(id) ? "✓ " : ""}{name}</button>)}</div>
           {(() => { // say up front who will step in for the "hidden word" games
             const hidden = ["finish", "fill", "huffaz"]; const needs = games.length === 0 || games.some((g) => hidden.includes(g));
             const noWords = RECITERS.filter(([id]) => reciters.includes(id) && WHOLE_VERSE.includes(id)).map(([, n]) => n);
             return needs && noWords.length ? <p className="mt-2 text-xs text-muted-foreground">ℹ️ {noWords.join(", ")} only {noWords.length > 1 ? "have" : "has"} word times for the surahs done in Quiz reciters. For other surahs in Fill / Finish the ayah / Hifz check, {reciters.some((id) => !WHOLE_VERSE.includes(id)) ? "your other chosen reciters" : "Yasser Al-Dosari, Alafasy or Al-Minshawi"} will read instead.</p> : null;
-          })()}</div>
+          })()}</>}</div>
       </div>}
       {pack.id === "quran" && <label className="mt-4 flex items-center gap-2 text-sm font-semibold">Answer length (Finish / Fill)
         <select className="rounded-md border px-2 py-1 text-sm" value={ansLen} disabled={busy} onChange={(e) => setAnsLen(e.target.value as AnsLen)}>
