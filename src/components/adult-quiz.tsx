@@ -211,8 +211,27 @@ async function verseFrom(c: Ctx, ok: (v: Verse, all: Verse[]) => boolean, surahs
 const wc = (min: number, max = 999) => (v: Verse) => { const n = words(v.text).length; return n >= min && n <= max; };
 
 /** Fills up to `need` distinct items from the surah, then nearby surahs. */
-async function gather<T>(c: Ctx, s: SurahMeta, need: number, from: (all: Verse[]) => T[], key: (x: T) => string, skip: Set<string>) {
+/** How alike two answers look (0–1+): same letters in the same order, same ending (ـكم / ـنا…), same start. */
+const skel = (t: string) => plain(t).replace(/[ىي]/g, "ي").replace(/[ةه]/g, "ه").replace(/[^\u0621-\u064A ]/g, "");
+function likeness(a: string, b: string): number {
+  const x = skel(a), y = skel(b); if (!x || !y) return 0;
+  const d: number[] = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) { let prev = d[0]!; d[0] = i; for (let j = 1; j <= y.length; j++) { const t = d[j]!; d[j] = Math.min(d[j]! + 1, d[j - 1]! + 1, prev + (x[i - 1] === y[j - 1] ? 0 : 1)); prev = t; } }
+  let sc = 1 - d[y.length]! / Math.max(x.length, y.length);
+  if (x.slice(-2) === y.slice(-2)) sc += 0.25; // same ending: عليكم / إليكم
+  if (x.slice(0, 2) === y.slice(0, 2)) sc += 0.2; // same start: عليكم / علينا
+  if (Math.abs(x.length - y.length) <= 1) sc += 0.1;
+  return sc;
+}
+async function gather<T>(c: Ctx, s: SurahMeta, need: number, from: (all: Verse[]) => T[], key: (x: T) => string, skip: Set<string>, near?: string) {
   const out: T[] = [];
+  if (near) { // wrong answers that look like the right one (close enough to make people think), not random words
+    const pool: T[] = []; const seen = new Set(skip);
+    for (const n of [s.n, s.n + 1, s.n - 1, s.n + 2, s.n - 2, s.n + 3]) if (n >= 1 && n <= 114) for (const x of from(await loadSurah(n))) { const k = key(x); if (k && !seen.has(k)) { seen.add(k); pool.push(x); } }
+    const best = pool.map((x) => ({ x, sc: likeness(near, String(x)) + c.r() * 0.15 })).sort((a, b) => b.sc - a.sc).slice(0, need + 3);
+    for (const { x } of shuffle(c.r, best)) { if (out.length >= need) break; skip.add(key(x)); out.push(x); }
+    return out;
+  }
   const take = (items: T[]) => { for (const x of shuffle(c.r, items)) { if (out.length >= need) break; const k = key(x); if (!k || skip.has(k)) continue; skip.add(k); out.push(x); } };
   take(from(await loadSurah(s.n)));
   for (const n of [s.n + 1, s.n - 1, s.n + 2, s.n - 2, s.n + 3]) { if (out.length >= need) break; if (n >= 1 && n <= 114) take(from(await loadSurah(n))); }
@@ -230,7 +249,7 @@ async function guessSurah(c: Ctx): Promise<Q> {
 async function lastWordQ(c: Ctx) {
   const { v } = await verseFrom(c, wc(4));
   const w = words(v.text); const blank = w.length - 1; const right = w[blank]!;
-  const ends = await gather(c, v.surah, 3, (all) => all.filter((x) => x.n !== v.n).map((x) => words(x.text).at(-1) ?? ""), plain, new Set([plain(right)]));
+  const ends = await gather(c, v.surah, 3, (all) => all.filter((x) => x.n !== v.n).map((x) => words(x.text).at(-1) ?? ""), plain, new Set([plain(right)]), right);
   return { v, w, blank, right, ends };
 }
 async function finishAyah(c: Ctx): Promise<Q> {
@@ -245,7 +264,7 @@ async function finishLonger(c: Ctx, size: AnsLen): Promise<Q> {
   const { v } = await verseFrom(c, wc(size === "long" ? 9 : 5));
   const w = words(v.text); const len = Math.min(w.length - 1, size === "long" ? Math.min(6, Math.max(4, Math.floor(w.length / 2))) : w.length >= 8 ? 3 : 2);
   const blank = w.length - len; const right = w.slice(blank).join(" ");
-  const others = await gather(c, v.surah, 3, (list) => list.filter((x) => x.global !== v.global).map((x) => words(x.text)).filter((x) => x.length >= len + 2).map((x) => x.slice(-len).join(" ")), plain, new Set([plain(right)]));
+  const others = await gather(c, v.surah, 3, (list) => list.filter((x) => x.global !== v.global).map((x) => words(x.text)).filter((x) => x.length >= len + 2).map((x) => x.slice(-len).join(" ")), plain, new Set([plain(right)]), right);
   if (others.length < 3) throw new Error("not enough choices");
   const opts = shuffle(c.r, [right, ...others]); const rec = recOf(c, v, true);
   return { kind: "choice", prompt: "Finish the ayah", pk: "finish", verse: w, ...win(w.length, true), blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
@@ -260,7 +279,7 @@ async function fillMissing(c: Ctx): Promise<Q> {
   const right = w.slice(blank, blank + len).join(" ");
   const sliceOf = (x: string[]) => (where === "start" ? x.slice(0, len) : where === "end" ? x.slice(-len) : x.slice(blank, blank + len));
   const need = where === "middle" ? blank + len + 1 : len + 2;
-  const others = await gather(c, v.surah, 3, (list) => list.filter((x) => x.global !== v.global && x.global !== v.global - 1).map((x) => words(x.text)).filter((x) => x.length >= need).map((x) => sliceOf(x).join(" ")), plain, new Set([plain(right)]));
+  const others = await gather(c, v.surah, 3, (list) => list.filter((x) => x.global !== v.global && x.global !== v.global - 1).map((x) => words(x.text)).filter((x) => x.length >= need).map((x) => sliceOf(x).join(" ")), plain, new Set([plain(right)]), right);
   if (others.length < 3) throw new Error("not enough choices");
   const opts = shuffle(c.r, [right, ...others]);
   const prev = all[v.n - 2];
@@ -285,7 +304,7 @@ async function partQ(c: Ctx, v: Verse, k: number, fill: boolean): Promise<Q> {
   const fromVerse = ch.filter((_, j) => j !== k && j !== k + 1).map(([a]) => w.slice(a, a + len)).filter((x) => x.length === len).map((x) => x.join(" "));
   const skip = new Set([plain(right)]); const others: string[] = [];
   for (const t of shuffle(c.r, fromVerse)) if (others.length < 2 && !skip.has(plain(t))) { skip.add(plain(t)); others.push(t); }
-  others.push(...(await gather(c, v.surah, 3 - others.length, (list) => list.filter((x) => x.global !== v.global).flatMap((x) => { const ww = words(x.text); return partsOf(ww.length).map(([a]) => ww.slice(a, a + len)).filter((y) => y.length === len).map((y) => y.join(" ")); }), plain, skip)));
+  others.push(...(await gather(c, v.surah, 3 - others.length, (list) => list.filter((x) => x.global !== v.global).flatMap((x) => { const ww = words(x.text); return partsOf(ww.length).map(([a]) => ww.slice(a, a + len)).filter((y) => y.length === len).map((y) => y.join(" ")); }), plain, skip, right)));
   if (others.length < 3) throw new Error("not enough choices");
   const opts = shuffle(c.r, [right, ...others]); const rec = recOf(c, v, true);
   return { kind: "choice", prompt: useFill ? "Fill in the missing words" : "Finish the ayah", pk: useFill ? "fill" : "finish", verse: w, vFrom: shown[0], vTo: end, blank, blankLen: len, blankWord: right,
@@ -335,7 +354,7 @@ async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
     const blank = wi + r, end = blank + kk + t;
     const right = w.slice(blank, blank + kk).join(" ");
     const skip = new Set([plain(right)]);
-    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); const outW: string[] = []; for (let a = 0; a + kk <= ww.length; a += Math.max(1, kk)) outW.push(ww.slice(a, a + kk).join(" ")); return outW; }), plain, skip);
+    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); const outW: string[] = []; for (let a = 0; a + kk <= ww.length; a += 1) outW.push(ww.slice(a, a + kk).join(" ")); return outW; }), plain, skip, right);
     if (others.length < 3) throw new Error("not enough choices");
     const opts = shuffle(Math.random, [right, ...others]);
     const rec = recOf(ctx, v, true); const prev = vi > 0 ? verses[vi - 1]! : undefined;
@@ -372,7 +391,7 @@ async function planQuestions(level: string, n: number, plan: FlowStop[]): Promis
     const prev = byN.get(g.ayah - 1);
     const from = resume ?? (at === 0 && prev ? { ayah: g.ayah - 1, word: 0 } : { ayah: g.ayah, word: 0 }); const kind = at === 0 ? (prev ? "next" : "first") : at + len >= w.length ? "finish" : "fill";
     const right = w.slice(at, at + len).join(" "); const skip = new Set([plain(right)]);
-    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); const o: string[] = []; for (let a = 0; a + len <= ww.length; a += 1) o.push(ww.slice(a, a + len).join(" ")); return o; }), plain, skip);
+    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); const o: string[] = []; for (let a = 0; a + len <= ww.length; a += 1) o.push(ww.slice(a, a + len).join(" ")); return o; }), plain, skip, right);
     if (others.length < 3) throw new Error("not enough choices");
     const opts = shuffle(Math.random, [right, ...others]); const rec = recOf(ctx, v, true);
     const sameVerse = from.ayah === g.ayah; const readsSomething = !(sameVerse && from.word >= at) && !(at === 0 && from.ayah === g.ayah);
@@ -579,7 +598,9 @@ function hFlowSet(c: HCtx, n: number): Q[] {
   const windows = NAWAWI.filter((x) => x.n !== h.n).flatMap((x) => { const ww = hw(x); const o: string[] = []; for (let a = 0; a + len <= ww.length; a += len) o.push(ww.slice(a, a + len).join(" ")); return o; });
   const out: Q[] = gaps.map((b, i) => {
     const right = w.slice(b, b + len).join(" "); const skip = new Set([plain(right)]);
-    const wrong = shuffle(c.r, windows).filter((x) => { const k = plain(x); if (skip.has(k)) return false; skip.add(k); return true; }).slice(0, 3);
+    // wrong answers that look like the right one (closest few, picked at random)
+    const close = windows.map((x) => ({ x, sc: likeness(right, x) + c.r() * 0.15 })).sort((p, q) => q.sc - p.sc).map((o) => o.x);
+    const wrong = shuffle(c.r, close.filter((x) => { const k = plain(x); if (skip.has(k)) return false; skip.add(k); return true; }).slice(0, 6)).slice(0, 3);
     const opts = shuffle(c.r, [right, ...wrong]); const next = gaps[i + 1] ?? w.length;
     return { kind: "choice", prompt: "Fill in the missing words", pk: "fill", flow: true, verse: w, blank: b, blankLen: len, blankWord: right, vFrom: 0, vTo: b + len, vToAfter: next,
       options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
