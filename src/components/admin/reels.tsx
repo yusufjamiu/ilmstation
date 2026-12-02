@@ -183,8 +183,6 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   }
 
   const p = list[v.i]!; const q = p.q; const revealed = v.phase === "reveal";
-  // ilmstation.com just above the caption zone (lower down, the platform's caption would cover it)
-  ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, H - BOTTOM - 30);
   // progress dots + countdown
   list.forEach((_, k) => { ctx.fillStyle = k < v.i ? C.green : k === v.i ? C.gold : C.soft; ctx.beginPath(); ctx.arc(PAD + 20 + k * 52, TOP + 170, 16, 0, Math.PI * 2); ctx.fill(); });
   const cx = W - SIDE - 70;
@@ -194,11 +192,14 @@ function draw(ctx: CanvasRenderingContext2D, v: View, list: Prepared[], lang: st
   // the question block sits in the middle of the free space (not stuck at the top with an empty bottom half)
   let h = heights.get(p);
   const keep = PAD; PAD = SIDE;
-  if (h === undefined) { const m = scratch(); h = body(m, p, v, lang, false) - 0; heights.set(p, h); }
+  if (h === undefined) { const m = scratch(); h = Math.max(body(m, p, v, lang, false), body(m, p, v, lang, true)); heights.set(p, h); } // the taller of before/after the answer, so nothing jumps
   const area = H - BOTTOM - 80 - BODY_TOP, used = h - 410; // room above the ilmstation.com line
   const dy = BODY_TOP - 410 + Math.max(0, (area - used) / 2);
-  ctx.save(); ctx.translate(0, dy); body(ctx, p, v, lang, revealed); ctx.restore();
+  ctx.save(); ctx.translate(0, dy); const end = body(ctx, p, v, lang, revealed) + dy; ctx.restore();
   PAD = keep;
+  // ilmstation.com just above the caption zone, only where it's free (never behind the answers)
+  const linkY = Math.max(H - BOTTOM - 30, end + 45);
+  if (linkY <= H - BOTTOM + 40) { ctx.font = "600 40px 'Work Sans'"; ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("ilmstation.com", W / 2, linkY); }
 }
 const heights = new WeakMap<Prepared, number>();
 const BODY_TOP = TOP + 270; // under the countdown
