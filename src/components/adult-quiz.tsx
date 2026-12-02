@@ -377,7 +377,7 @@ async function planQuestions(level: string, n: number, plan: FlowStop[]): Promis
     const opts = shuffle(Math.random, [right, ...others]); const rec = recOf(ctx, v, true);
     const sameVerse = from.ayah === g.ayah; const readsSomething = !(sameVerse && from.word >= at) && !(at === 0 && from.ayah === g.ayah);
     const q: Q = { kind: "choice", prompt: kind === "fill" ? "Fill in the missing words" : kind === "finish" ? "Finish the ayah" : kind === "next" ? "Pick the next verse" : "How does it begin?", pk: kind === "fill" ? "fill" : "finish", flow: true,
-      verse: w, blank: at, blankLen: len, blankWord: right, vFrom: sameVerse ? Math.max(0, Math.min(from.word, at) - (readsSomething ? 0 : 4)) : 0, // nothing new to read: show a few words before the gap vTo: kind === "fill" ? stopEnd : at + len, vToAfter: stopEnd,
+      verse: w, blank: at, blankLen: len, blankWord: right, vFrom: sameVerse ? Math.max(0, Math.min(from.word, at) - (readsSomething ? 0 : 4)) : 0, vTo: kind === "fill" ? stopEnd : at + len, vToAfter: stopEnd, // vFrom: nothing new to read → a few words before the gap
       context: at === 0 && prev ? words(prev.text).slice(-6) : undefined, preRecFrom: at === 0 && prev ? Math.max(0, words(prev.text).length - 6) : undefined,
       options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
       rec, preAudio: readsSomething, stopBefore: at, flowFrom: from,
