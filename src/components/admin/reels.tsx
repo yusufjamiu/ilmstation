@@ -400,7 +400,7 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
   const mine = RECITERS.filter(([id]) => picked.includes(id)); const list = mine.length ? mine : RECITERS;
   const firstBackups = ["app:dosari", "ar.alafasy", "ar.minshawi"]; // these step in first when a chosen reciter can't be used
   const rest = RECITERS.filter((r) => !list.includes(r)).sort((x, y) => (firstBackups.includes(y[0]) ? 1 : 0) - (firstBackups.includes(x[0]) ? 1 : 0));
-  const order: [string, string][] = [...(UPLOAD && UPLOAD.s === rec.surah ? [["upload", UPLOAD.reciter || UPLOAD.name.replace(/ \([^)]*\)$/, "")] as [string, string]] : []), ...list.slice(k % list.length), ...list.slice(0, k % list.length), ...rest];
+  const order: [string, string][] = [...(UPLOAD && UPLOAD.s === rec.surah ? [["upload", UPLOAD.reciter?.trim() || UPLOAD.name.replace(/ \([^)]*\)$/, "")] as [string, string]] : []), ...list.slice(k % list.length), ...list.slice(0, k % list.length), ...rest];
   // this question needs word times if the reciter must stop before a hidden word or start in the middle of the verse
   const needWords = q.stopBefore !== undefined && q.stopBefore > 0 || !!q.ans?.from || q.ans?.to !== undefined;
   const bufs = UPLOAD && UPLOAD.s === rec.surah ? bigBufs : new Map<string, Promise<AudioBuffer | null>>(); // the admin's recording is read once per reel
@@ -739,7 +739,9 @@ export function ReelsSection() {
                   This recording is matched to <b>{u.name.match(/\(([^)]*)\)$/)?.[1]}</b>. Not right?
                   <button type="button" disabled={busy} className="ml-1 font-bold underline" onClick={() => void rematch(u)}>🔍 Find its verses and match it again</button> (no new upload — it listens to it, then asks you).</div> : null; })()}
                 <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">Reciter’s name <span className="text-xs text-muted-foreground">(optional, shown on the reel)</span>
-                  <input className="rounded-md border px-2 py-1 text-sm" placeholder="e.g. Muhammad Ayyub" value={reciterName} disabled={busy} onChange={(e) => setReciterName(e.target.value)} /></label>
+                  {(() => { const sel = uploads.find((x) => x.url === useUpload); // a recording is chosen: this names it; none: the name for the next upload
+                    return <input className="rounded-md border px-2 py-1 text-sm" placeholder="e.g. Muhammad Ayyub" value={sel ? sel.reciter ?? "" : reciterName} disabled={busy}
+                      onChange={(e) => { const v = e.target.value; if (sel) saveUploads(uploads.map((x) => (x.url === sel.url ? { ...x, reciter: v || undefined } : x))); else setReciterName(v); }} />; })()}</label>
                 <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">Upload a recording (MP3, up to 60 MB) — it finds the surah and verses by itself:
                   <input type="file" accept="audio/*" disabled={busy} className="text-sm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadRecording(f); }} /></label>
                 {fromA === 1 && sura !== 1 && sura !== 9 && <label className="mt-1 flex items-center gap-2 text-xs"><input type="checkbox" checked={bism} disabled={busy} onChange={(e) => setBism(e.target.checked)} /> The recording starts with Bismillah</label>}
