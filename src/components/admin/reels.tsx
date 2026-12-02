@@ -480,36 +480,55 @@ export function ReelsSection() {
   const [bism, setBism] = useState(true);
   const saveUploads = (next: Upload[]) => { setUploads(next); try { localStorage.setItem(UPLOADS_KEY, JSON.stringify(next)); } catch { /* ignore */ } };
   /** Match every word of the chosen surah + verses to a recording (already in Storage). */
-  async function matchRecording(url: string, label: string, replace?: string) {
+  async function matchRecording(url: string, label: string, replace?: string, at = { s: sura, a: fromA, b: toA, bism }) {
     const u = auth.currentUser; if (!u) throw new Error("Sign in first.");
-    setStatus(`Matching every word of ${meta.name} ${fromA}–${toA} to the recording (about a minute)…`);
+    const nm = surahList[at.s - 1]!.name;
+    setStatus(`Matching every word of ${nm} ${at.a}–${at.b} to the recording (about a minute)…`);
     const r = await fetch("/api/recite-align-upload", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` },
-      body: JSON.stringify({ url, s: sura, from: fromA, to: toA, bismillah: bism && fromA === 1 && sura !== 1 && sura !== 9 }) });
+      body: JSON.stringify({ url, s: at.s, from: at.a, to: at.b, bismillah: at.bism && at.a === 1 && at.s !== 1 && at.s !== 9 }) });
     const j = (await r.json().catch(() => ({}))) as { verses?: Record<number, number[][]>; error?: string };
     if (!r.ok || !j.verses) throw new Error(j.error ?? "Couldn’t match the recording.");
-    const up: Upload = { url, name: `${label} (${meta.name} ${fromA}–${toA})`, s: sura, a: fromA, b: toA, verses: j.verses };
+    const up: Upload = { url, name: `${label} (${nm} ${at.a}–${at.b})`, s: at.s, a: at.a, b: at.b, verses: j.verses };
     saveUploads([up, ...uploads.filter((x) => x.url !== (replace ?? url))].slice(0, 20)); setUseUpload(url);
-    setStatus(`Recording ready: ${meta.name} ${fromA}–${toA}.`);
+    pickSurah(at.s); setFromA(at.a); setToA(at.b); setLevel(lv(at.s, at.a, at.b));
+    setStatus(`Recording ready: ${nm} ${at.a}–${at.b}.`);
+  }
+  /** Listen to the recording and find which surah and verses it holds; ask before using them. */
+  async function detectVerses(url: string): Promise<{ s: number; a: number; b: number; bism: boolean } | null> {
+    const u = auth.currentUser; if (!u) return null;
+    setStatus("Listening to the recording to find the surah and verses…");
+    const r = await fetch("/api/recite-detect", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ url }) });
+    const j = (await r.json().catch(() => ({}))) as { s?: number; from?: number; to?: number; bismillah?: boolean; startsMid?: boolean; endsMid?: boolean; error?: string };
+    if (!r.ok || !j.s || !j.from || !j.to) { setStatus(`Couldn’t tell which verses it is (${j.error ?? "unknown"}).`); return null; }
+    const nm = surahList[j.s - 1]!.name;
+    const warn = [j.startsMid ? `• It seems to start in the middle of verse ${j.from}.` : "", j.endsMid ? `• It seems to stop in the middle of verse ${j.to}.` : ""].filter(Boolean).join("\n");
+    const ok = window.confirm(`I heard ${nm} (surah ${j.s}), verses ${j.from} to ${j.to}${j.bismillah ? ", starting with Bismillah" : ""}.${warn ? `\n\n${warn}\nWhole verses work best.` : ""}\n\nUse this? (Cancel = use the surah and verses chosen above: ${meta.name} ${fromA}–${toA})`);
+    return ok ? { s: j.s, a: j.from, b: j.to, bism: !!j.bismillah } : null;
   }
   async function uploadRecording(file: File) {
     if (!auth.currentUser) { setStatus("Sign in first."); return; }
     if (file.size > 60 * 1024 * 1024) { setStatus("That file is too big (60 MB max). Use an MP3."); return; }
-    // the surah and verses above are what the words are matched to: make sure they are the recording's
-    if (!window.confirm(`Is this recording ${meta.name} (surah ${sura}), verses ${fromA} to ${toA}?\n\nIf not, press Cancel and choose the right surah and verses above first.`)) return;
     setBusy(true);
     try {
       const path = `library/reel-audio/${Date.now()}-${sura}-${fromA}-${toA}.${file.name.split(".").pop() || "mp3"}`;
       const task = uploadBytesResumable(sref(getStorage(), path), file, { contentType: file.type || "audio/mpeg" });
       task.on("state_changed", (x) => setStatus(`Uploading… ${Math.round((x.bytesTransferred / x.totalBytes) * 100)}%`));
       await task; const url = await getDownloadURL(task.snapshot.ref); localFiles.set(url, file);
-      await matchRecording(url, file.name.replace(/\.[^.]+$/, "").slice(0, 40));
+      // find the surah and verses by listening; if that fails or is refused, the ones chosen above (after asking)
+      const found = await detectVerses(url).catch(() => null);
+      if (!found && !window.confirm(`Use ${meta.name} (surah ${sura}), verses ${fromA} to ${toA} for this recording?\n\nIf that's wrong, press Cancel, choose the right surah and verses above, then use “match it” on the recording.`)) {
+        saveUploads([{ url, name: `${file.name.replace(/\.[^.]+$/, "").slice(0, 40)} (not matched)`, s: 0, a: 0, b: 0, verses: {} }, ...uploads].slice(0, 20)); setUseUpload(url); return;
+      }
+      await matchRecording(url, file.name.replace(/\.[^.]+$/, "").slice(0, 40), undefined, found ?? undefined);
     } catch (e) { setStatus(e instanceof Error ? e.message : "Upload failed."); } finally { setBusy(false); }
   }
   /** A recording matched to the wrong surah/verses: match it again to the ones chosen above (no new upload). */
   async function rematch(up: Upload) {
-    if (!window.confirm(`Match this recording to ${meta.name} (surah ${sura}), verses ${fromA} to ${toA}?`)) return;
     setBusy(true);
-    try { await matchRecording(up.url, up.name.replace(/ \([^)]*\)$/, ""), up.url); } catch (e) { setStatus(e instanceof Error ? e.message : "Couldn’t match it."); } finally { setBusy(false); }
+    try {
+      const found = await detectVerses(up.url).catch(() => null);
+      if (!found && !window.confirm(`Match this recording to ${meta.name} (surah ${sura}), verses ${fromA} to ${toA}?`)) return;
+      await matchRecording(up.url, up.name.replace(/ \([^)]*\)$/, ""), up.url, found ?? undefined); } catch (e) { setStatus(e instanceof Error ? e.message : "Couldn’t match it."); } finally { setBusy(false); }
   }
   // "Keep reading" is a game of its own (one continuous recitation with pauses, One surah only): ticking it unticks the others
   const flow = packId === "quran" && games.includes("flow");
@@ -705,14 +724,14 @@ export function ReelsSection() {
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <button type="button" disabled={busy} className={chip(!useUpload)} onClick={() => setUseUpload("")}>Reciters</button>
                   {uploads.map((u) => <span key={u.url} className="inline-flex items-center gap-1">
-                    <button type="button" disabled={busy} className={chip(useUpload === u.url)} onClick={() => { setUseUpload(u.url); pickSurah(u.s); setFromA(u.a); setToA(u.b); setLevel(lv(u.s, u.a, u.b)); }}>{useUpload === u.url ? "✓ " : ""}{u.name}</button>
+                    <button type="button" disabled={busy} className={chip(useUpload === u.url)} onClick={() => { setUseUpload(u.url); if (u.s > 0) { pickSurah(u.s); setFromA(u.a); setToA(u.b); setLevel(lv(u.s, u.a, u.b)); } }}>{useUpload === u.url ? "✓ " : ""}{u.name}</button>
                     <button type="button" disabled={busy} title="Remove from this list" className="px-1 text-lg leading-none text-muted-foreground hover:text-red-600" onClick={() => { if (window.confirm(`Remove “${u.name}” from the list?`)) { saveUploads(uploads.filter((x) => x.url !== u.url)); if (useUpload === u.url) setUseUpload(""); } }}>×</button>
                   </span>)}
                 </div>
-                {(() => { const u = uploads.find((x) => x.url === useUpload); return u && (u.s !== sura || u.a !== fromA || u.b !== toA) ? <div className="mt-2 rounded-lg bg-amber-100 p-2 text-xs text-black">
-                  This recording is set as <b>{u.name.match(/\(([^)]*)\)$/)?.[1]}</b>. Wrong surah or verses? Choose the right ones above, then
-                  <button type="button" disabled={busy} className="ml-1 font-bold underline" onClick={() => void rematch(u)}>match it to {meta.name} {fromA}–{toA}</button> (no new upload).</div> : null; })()}
-                <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">Upload a recording of {meta.name} {fromA}–{toA} (MP3, up to 60 MB):
+                {(() => { const u = uploads.find((x) => x.url === useUpload); return u ? <div className="mt-2 rounded-lg bg-amber-100 p-2 text-xs text-black">
+                  This recording is matched to <b>{u.name.match(/\(([^)]*)\)$/)?.[1]}</b>. Not right?
+                  <button type="button" disabled={busy} className="ml-1 font-bold underline" onClick={() => void rematch(u)}>🔍 Find its verses and match it again</button> (no new upload — it listens to it, then asks you).</div> : null; })()}
+                <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">Upload a recording (MP3, up to 60 MB) — it finds the surah and verses by itself:
                   <input type="file" accept="audio/*" disabled={busy} className="text-sm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadRecording(f); }} /></label>
                 {fromA === 1 && sura !== 1 && sura !== 9 && <label className="mt-1 flex items-center gap-2 text-xs"><input type="checkbox" checked={bism} disabled={busy} onChange={(e) => setBism(e.target.checked)} /> The recording starts with Bismillah</label>}
                 <p className="mt-1 text-xs text-muted-foreground">It must be exactly these verses, start to end. Every word is matched to the recording once (uses ElevenLabs credit), then the reel reads from your audio — words light up and it stops before hidden words.</p>

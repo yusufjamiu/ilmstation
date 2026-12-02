@@ -212,3 +212,67 @@ export async function handleUploadAlign(request: Request): Promise<Response> {
     return json(502, { error: e instanceof Error ? e.message : "failed" });
   }
 }
+
+/* ---------- Which verses are in a recording? (speech-to-text, then find it in the Qur'an) ---------- */
+const norm = (w: string) => w.normalize("NFC").replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+  .replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627").replace(/\u0649/g, "\u064A").replace(/\u0629/g, "\u0647").replace(/\u0624/g, "\u0648").replace(/\u0626/g, "\u064A").replace(/[^\u0621-\u064A]/g, "");
+type QW = { s: number; a: number; i: number; n: number }; // surah, ayah, word index, words in that ayah
+let QURAN: { w: string[]; at: QW[] } | null = null;
+async function quranFlat() {
+  if (QURAN) return QURAN;
+  const j = (await fetch("https://api.alquran.cloud/v1/quran/quran-simple-clean").then((x) => x.json())) as { data: { surahs: { number: number; ayahs: { numberInSurah: number; text: string }[] }[] } };
+  const w: string[] = [], at: QW[] = [];
+  for (const su of j.data.surahs) for (const a of su.ayahs) {
+    let t = a.text.replace(/^\uFEFF/, "").trim().split(/\s+/).map(norm).filter(Boolean);
+    if (a.numberInSurah === 1 && su.number !== 1 && su.number !== 9 && t[0] === "بسم" && t[1] === "الله") t = t.slice(4);
+    t.forEach((x, i) => { w.push(x); at.push({ s: su.number, a: a.numberInSurah, i, n: t.length }); });
+  }
+  return (QURAN = { w, at });
+}
+async function transcribe(audio: ArrayBuffer, key: string): Promise<string[]> {
+  for (const model of ["scribe_v1", "scribe_v2"]) {
+    const fd = new FormData();
+    fd.append("file", new Blob([audio], { type: "audio/mpeg" }), "recitation.mp3"); fd.append("model_id", model); fd.append("language_code", "ara");
+    const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": key }, body: fd });
+    if (r.ok) { const j = (await r.json()) as { text?: string }; return (j.text ?? "").split(/\s+/).map(norm).filter(Boolean); }
+    if (model === "scribe_v2") throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 160)}`);
+  }
+  return [];
+}
+/** POST /api/recite-detect { url } → { s, from, to, bismillah, startsMid, endsMid } — which surah and verses a recording holds. */
+export async function handleReciteDetect(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json(405, { error: "method" });
+  const a = await admin(); if (!a) return json(500, { error: "server-not-set-up" });
+  try {
+    const uid = (await a.auth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""))).uid;
+    if (!(await a.db.doc(`admins/${uid}`).get()).exists) return json(403, { error: "admins-only" });
+  } catch { return json(401, { error: "signed-out" }); }
+  const key = process.env.ELEVENLABS_API_KEY; if (!key) return json(503, { error: "ElevenLabs key not set" });
+  const body = (await request.json().catch(() => ({}))) as { url?: string };
+  let u: URL; try { u = new URL(String(body.url)); } catch { return json(400, { error: "bad-url" }); }
+  if (u.protocol !== "https:" || !(u.hostname === "firebasestorage.googleapis.com" || u.hostname.endsWith(".firebasestorage.app"))) return json(400, { error: "bad-url" });
+  try {
+    const [audio, q] = await Promise.all([fetch(u).then((x) => { if (!x.ok) throw new Error("Couldn't read the recording"); return x.arrayBuffer(); }), quranFlat()]);
+    let t = await transcribe(audio, key);
+    if (t.length < 3) return json(422, { error: "Couldn’t hear enough words in the recording." });
+    // isti'adha / basmalah at the start are not part of the verses
+    if (t[0]?.startsWith("اعوذ")) { const k = t.findIndex((x, i) => i < 8 && x.endsWith("رجيم")); if (k >= 0) t = t.slice(k + 1); }
+    let bismillah = false;
+    if (t[0] === "بسم" && t[1] === "الله") { bismillah = true; t = t.slice(4); }
+    // every 3 words heard vote for where they are in the Qur'an (position − place in the recording)
+    const tri = new Map<string, number[]>();
+    for (let i = 0; i + 2 < q.w.length; i++) { const k = `${q.w[i]} ${q.w[i + 1]} ${q.w[i + 2]}`; const l = tri.get(k); if (l) { if (l.length < 60) l.push(i); } else tri.set(k, [i]); }
+    const votes = new Map<number, number>(); const hits: [number, number][] = [];
+    for (let i = 0; i + 2 < t.length; i++) for (const p of tri.get(`${t[i]} ${t[i + 1]} ${t[i + 2]}`) ?? []) { votes.set(p - i, (votes.get(p - i) ?? 0) + 1); hits.push([i, p]); }
+    let best = 0, bestV = 0;
+    for (const [off, v] of votes) { let sum = 0; for (let d = -12; d <= 12; d++) sum += votes.get(off + d) ?? 0; if (sum > bestV) { bestV = sum; best = off; } }
+    if (bestV < 2) return json(422, { error: "Couldn’t find these words in the Qur’an. Is the recording clear?" });
+    const mine = hits.filter(([i, p]) => Math.abs(p - i - best) <= 12).map(([, p]) => p);
+    const lo = Math.min(...mine), hi = Math.max(...mine) + 2;
+    const A = q.at[lo]!, B = q.at[Math.min(hi, q.at.length - 1)]!;
+    const to = B.s === A.s ? B.a : A.a; // a recording that runs into the next surah: up to this surah's last verse heard
+    return json(200, { s: A.s, from: A.a, to, bismillah, startsMid: A.i > 1, endsMid: B.s === A.s && B.i < B.n - 2, heard: bestV });
+  } catch (e) {
+    return json(502, { error: e instanceof Error ? e.message : "failed" });
+  }
+}
