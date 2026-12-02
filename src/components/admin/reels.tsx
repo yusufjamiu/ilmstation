@@ -1,8 +1,8 @@
 import { cn } from "@/lib/utils";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
-import { NAWAWI, JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type AnsLen, type ReelQ, type ReelPack } from "@/components/adult-quiz";
+import { NAWAWI, JuzPicker, rangeOf, REEL_PACKS, answerText, guideUrl, markReelUsed, resetReelUsed, reelPrompt, reelQuestions, trIn, type AnsLen, type FlowStop, surahWordList, type ReelQ, type ReelPack } from "@/components/adult-quiz";
 import { wordTimings } from "@/lib/word-timing";
 import { surahList } from "@/components/quran-data";
 import { Field, inputCls, Page, Panel } from "./ui";
@@ -418,7 +418,22 @@ async function prepQuran(dec: BaseAudioContext, q: ReelQ, k: number, picked: str
       let from = o.base; if (fromWord > 0) { const st = o.segs.find((x) => x[0] === fromWord + 1)?.[1]; if (st === undefined) return null; from = Math.max(o.base, st - (q.flow ? 0 : 80)); }
       return { buf: b, from: from / 1000, to: (o.end ?? b.duration * 1000) / 1000, words: o.segs, ctx: true }; };
     let pre: Clip | undefined, ans: Clip | undefined;
-    if (q.preAudio) {
+    if (q.preAudio && q.flowFrom) { // Keep reading with chosen stops: recite from where the last answer ended up to this gap (across verses when it's one recording)
+      const ff = q.flowFrom; const gap = q.stopBefore ?? 0;
+      const endMs = gap > 0 ? cutBefore(gap) : src.base; if (endMs === undefined) continue;
+      let startMs: number | undefined = ff.ayah === rec.ayah ? (ff.word > 0 ? start(ff.word) : src.base) : undefined; let words = segs, cx = false;
+      if (ff.ayah < rec.ayah) {
+        const o = await verseSource(id, rec.surah, ff.ayah);
+        if (o && o.url === src.url) startMs = ff.word > 0 ? o.segs.find((x) => x[0] === ff.word + 1)?.[1] : o.base;
+        if (gap === 0) { // the gap opens the verse: what is heard is the verse before (its words are the ones shown above)
+          const pv = ff.ayah === rec.ayah - 1 && o ? o : await verseSource(id, rec.surah, rec.ayah - 1);
+          if (pv && pv.url === src.url) { words = pv.segs; cx = true; if (startMs === undefined) startMs = pv.base; }
+          else { const c = await other(rec.ayah - 1, 0); if (!c) continue; pre = c; }
+        } else if (startMs === undefined) startMs = src.base; // another recording per verse: only this verse
+      }
+      if (!pre && startMs !== undefined && endMs - startMs > 100) pre = { buf, from: startMs / 1000, to: (endMs - (gap > 0 ? 50 : 0)) / 1000, words, ctx: cx };
+    }
+    else if (q.preAudio) {
       if (q.stopBefore === 0) { if (q.preRec) { const c = await other(q.preRec.ayah, q.preRecFrom ?? 0); if (c) pre = c; else if (q.flow) continue; } }
       else if (q.stopBefore !== undefined) {
         const c = cutBefore(q.stopBefore); if (c === undefined) continue;
@@ -494,6 +509,14 @@ export function ReelsSection() {
   // "Verses from": some juz, or one surah from verse a to verse b
   const [bySurah, setBySurah] = useState(false);
   const [sura, setSura] = useState(67); const [fromA, setFromA] = useState(1); const [toA, setToA] = useState(10);
+  // Keep reading: the admin's own stops (tap a word to put a question there)
+  const [planOn, setPlanOn] = useState(false);
+  const [plan, setPlanRaw] = useState<FlowStop[]>([]);
+  const [planWords, setPlanWords] = useState<{ n: number; words: string[] }[]>([]);
+  const planKey = `iq_reel_planlist_${sura}:${fromA}-${toA}`;
+  useEffect(() => { try { setPlanRaw(JSON.parse(localStorage.getItem(planKey) ?? "[]") as FlowStop[]); } catch { setPlanRaw([]); } }, [planKey]);
+  useEffect(() => { if (!planOn) return; let live = true; void surahWordList(sura).then((l) => { if (live) setPlanWords(l); }).catch(() => setPlanWords([])); return () => { live = false; }; }, [planOn, sura]);
+  const setPlan = (p: FlowStop[]) => { setPlanRaw(p); try { localStorage.setItem(planKey, JSON.stringify(p)); } catch { /* ignore */ } };
   const meta = surahList[sura - 1]!;
   const [inOrder, setInOrder] = useState(true); // verse by verse, or mixed
   const lv = (n: number, a: number, b: number, ord = inOrder) => `sura:${n}:${a}-${b}${ord ? ":seq" : ""}`;
@@ -515,6 +538,7 @@ export function ReelsSection() {
       C = LOOKS[look]; // the look for this reel
       UPLOAD = pack.id === "quran" ? uploads.find((x) => x.url === useUpload) ?? null : null;
       if (UPLOAD && bySurah && (sura !== UPLOAD.s || fromA < UPLOAD.a || toA > UPLOAD.b)) throw new Error(`Your recording covers ${surahList[UPLOAD.s - 1]!.name} ${UPLOAD.a}–${UPLOAD.b}. Pick verses inside that, or choose “Reciters” instead.`);
+      if (game === "flow" && planOn && !plan.some((g) => g.ayah >= fromA && g.ayah <= toA)) throw new Error("Tap at least one word under “Where the questions come”, or choose “App chooses”.");
       if (UPLOAD && !bySurah) throw new Error("Your own recording works with “One surah”. Pick One surah, or choose “Reciters”.");
       if (typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined") throw new Error("This browser can’t make videos. Use Chrome on a computer.");
       const vcfg: VideoEncoderConfig = { codec: "avc1.640032", width: W, height: H, bitrate: 6_000_000, framerate: FPS };
@@ -524,7 +548,7 @@ export function ReelsSection() {
       setStatus("Making questions…");
       await Promise.all(["130px 'Instrument Serif'", "72px Amiri", "600 40px 'Work Sans'", "800 40px 'Work Sans'"].map((f) => document.fonts.load(f)));
       const dec = new OfflineAudioContext(2, RATE, RATE); // only for reading the audio files
-      const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen, gameOrder);
+      const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen, gameOrder, game === "flow" && planOn ? plan : undefined);
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
@@ -634,6 +658,35 @@ export function ReelsSection() {
                 : inOrder
                 ? `Questions go in order through ${meta.name} ${fromA}–${toA}: verse ${fromA}, then ${fromA + 1}, and so on. The next reel carries on where this one stopped, and starts again at ${fromA} after ${toA}. (“Guess the surah” and “Makkah or Madinah” are left out here.)`
                 : `Questions from ${meta.name}, verses ${fromA}–${toA}, in any order. Tip: pick at least 6 verses so the questions don’t repeat.`}</p>}
+              {flow && <div className="rounded-xl border-2 p-3 sm:col-span-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-bold uppercase">Where the questions come</p>
+                  <button type="button" disabled={busy} className={chip(!planOn)} onClick={() => setPlanOn(false)}>🎲 App chooses</button>
+                  <button type="button" disabled={busy} className={chip(planOn)} onClick={() => setPlanOn(true)}>✋ I choose</button>
+                  {planOn && plan.length > 0 && <button type="button" disabled={busy} className="text-xs underline" onClick={() => setPlan([])}>Clear all</button>}
+                </div>
+                {planOn && <>
+                  <p className="mt-2 text-xs text-muted-foreground">Tap a word to hide it there (and the next words, by <b>Answer length</b>). Tap a marked word to remove it. The type comes from where you tap: <b>start of a verse</b> → Pick the next verse · <b>end of a verse</b> → Finish the ayah · <b>middle</b> → Fill in the missing words. Each reel takes the next 4, in order.</p>
+                  <div className="mt-2 max-h-96 space-y-2 overflow-y-auto rounded-lg bg-background p-2" dir="rtl">
+                    {planWords.filter((v) => v.n >= fromA && v.n <= toA).map((v) => <p key={v.n} className="font-arabic text-2xl leading-[2.4]">
+                      {v.words.map((wd, j) => {
+                        const stop = plan.find((g) => g.ayah === v.n && j >= g.at && j < g.at + g.len); const head = stop && stop.at === j;
+                        const no = head ? [...plan].sort((x, y) => x.ayah - y.ayah || x.at - y.at).indexOf(stop) + 1 : 0;
+                        const kind = stop ? (stop.at === 0 ? "next" : stop.at + stop.len >= v.words.length ? "finish" : "fill") : "";
+                        return <button type="button" key={j} disabled={busy} title={stop ? "Tap to remove" : "Tap to put a question here"}
+                          className={`mx-0.5 rounded-md px-1 ${stop ? (kind === "fill" ? "bg-amber-300 text-black" : kind === "finish" ? "bg-emerald-300 text-black" : "bg-sky-300 text-black") : "hover:bg-muted"}`}
+                          onClick={() => {
+                            if (stop) { setPlan(plan.filter((g) => g !== stop)); return; }
+                            const len = Math.max(1, Math.min(ansLen === "long" ? 6 : ansLen === "short" ? 3 : 1, v.words.length - j));
+                            setPlan([...plan.filter((g) => !(g.ayah === v.n && g.at < j + len && j < g.at + g.len)), { ayah: v.n, at: j, len }]);
+                          }}>{head && <sup className="ml-1 font-sans text-xs font-bold">{no}</sup>}{wd}</button>;
+                      })}
+                      <span className="mx-1 text-base text-muted-foreground">﴿{v.n}﴾</span></p>)}
+                    {!planWords.length && <p className="text-sm text-muted-foreground" dir="ltr">Loading the verses…</p>}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground"><span className="rounded bg-amber-300 px-1 text-black">Fill</span> <span className="rounded bg-emerald-300 px-1 text-black">Finish</span> <span className="rounded bg-sky-300 px-1 text-black">Next verse</span> · {plan.length} question{plan.length === 1 ? "" : "s"} marked{plan.length > 4 ? ` = ${Math.ceil(plan.length / 4)} reels` : ""}</p>
+                </>}
+              </div>}
               <div className="rounded-xl border-2 border-dashed p-3 sm:col-span-3">
                 <p className="text-xs font-bold uppercase">🎙️ Your own recording <span className="font-normal normal-case text-muted-foreground">(optional)</span></p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">

@@ -49,7 +49,7 @@ const RECITERS: Reciter[] = [
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
 type Opt = { label: string; sub?: string; arabic?: boolean; ar?: string; loc?: Partial<Record<string, string>>; emoji?: string };
 type Span = { from?: number; to?: number; hide?: boolean };
-type Base = { flow?: boolean; preRecFrom?: number; vToAfter?: number; preFrom?: number; pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
+type Base = { flowFrom?: { ayah: number; word: number }; flow?: boolean; preRecFrom?: number; vToAfter?: number; preFrom?: number; pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
 type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
 type RevealQ = Base & { kind: "reveal"; verse: string[]; blank: number; blankWord: string };
@@ -93,6 +93,11 @@ export type AnsLen = "one" | "short" | "long";
 let reelAns: AnsLen | undefined;
 /** Reels only: several games ticked — ask them in the order they were ticked (1st, 2nd, 3rd, then again) instead of mixed up. */
 let reelInOrder = false;
+/** Reels only: Keep reading with the admin's own choice of stops — each is a verse, the word where the gap starts, and how many words. */
+export type FlowStop = { ayah: number; at: number; len: number };
+let reelPlan: FlowStop[] | undefined;
+/** For the reel maker's stop picker: the words of each verse of a surah (as the questions count them). */
+export async function surahWordList(n: number): Promise<{ n: number; words: string[] }[]> { return (await loadSurah(n)).map((v) => ({ n: v.n, words: words(v.text) })); }
 function loadSurah(n: number): Promise<Verse[]> {
   const ed = quranEdition(reelLang);
   const key = `${n}:${ed}`;
@@ -296,6 +301,7 @@ async function partQ(c: Ctx, v: Verse, k: number, fill: boolean): Promise<Q> {
     - Pick the next verse: at a verse start, the beginning of the next verse hidden (the verse before is shown)
     Nothing is recited twice: each answer flows straight into the next question. The next reel carries on from there. */
 async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
+  if (reelPlan) return planQuestions(level, n, reelPlan);
   const rg = rangeOf(level)!; const all = await loadSurah(rg.s.n);
   const verses = all.filter((v) => v.n >= rg.a && v.n <= rg.b); const W = verses.map((v) => words(v.text));
   const total = W.reduce((t, x) => t + x.length, 0); if (total < 3) throw new Error("Pick more verses for Keep reading");
@@ -343,6 +349,43 @@ async function flowQuestions(level: string, n: number): Promise<ReelQ[]> {
     wi = end; if (wi >= w.length) { vi += 1; wi = 0; }
   }
   try { localStorage.setItem(key, vi >= verses.length ? "0:0" : `${vi}:${wi}`); } catch { /* ignore */ }
+  return out;
+}
+
+/** Keep reading with the stops the admin chose (verse + word). Each reel takes the next 4 stops, in order.
+    Between stops everything is recited (across verses too, when the reciter's audio allows); the question type comes from
+    where the stop is: a verse's start → Pick the next verse, its end → Finish the ayah, otherwise Fill in the missing words. */
+async function planQuestions(level: string, n: number, plan: FlowStop[]): Promise<ReelQ[]> {
+  const rg = rangeOf(level)!; const all = await loadSurah(rg.s.n);
+  const byN = new Map(all.map((v) => [v.n, v]));
+  const stops = [...plan].filter((g) => g.ayah >= rg.a && g.ayah <= rg.b && byN.has(g.ayah)).sort((x, y) => x.ayah - y.ayah || x.at - y.at);
+  if (!stops.length) throw new Error("Mark at least one word for a question");
+  const key = `iq_reel_plan_at_${rg.s.n}:${rg.a}-${rg.b}:${stops.map((g) => `${g.ayah}.${g.at}.${g.len}`).join(",")}`;
+  let ci = Number(localStorage.getItem(key) ?? 0); if (!(ci >= 0 && ci < stops.length)) ci = 0;
+  const ctx: Ctx = { r: Math.random, s: { level, reciter: "alafasy" } };
+  const out: ReelQ[] = []; let resume: { ayah: number; word: number } | null = null; // where the recitation carries on from (null: the reel's start)
+  for (let i = 0; i < n && ci < stops.length; i++, ci++) {
+    const g = stops[ci]!; const v = byN.get(g.ayah)!; const w = words(v.text);
+    const at = Math.min(g.at, w.length - 1), len = Math.max(1, Math.min(g.len, w.length - at));
+    const nx = stops[ci + 1]; const stopEnd = nx && nx.ayah === g.ayah && nx.at > at + len - 1 ? nx.at : w.length; // the answer is recited up to the next stop in this verse, or the verse end
+    // the reel's start: from the start of this verse (or the verse before, when the gap opens the verse)
+    const prev = byN.get(g.ayah - 1);
+    const from = resume ?? (at === 0 && prev ? { ayah: g.ayah - 1, word: 0 } : { ayah: g.ayah, word: 0 }); const kind = at === 0 ? (prev ? "next" : "first") : at + len >= w.length ? "finish" : "fill";
+    const right = w.slice(at, at + len).join(" "); const skip = new Set([plain(right)]);
+    const others = await gather(ctx, rg.s, 3, (list) => list.flatMap((x) => { const ww = words(x.text); const o: string[] = []; for (let a = 0; a + len <= ww.length; a += 1) o.push(ww.slice(a, a + len).join(" ")); return o; }), plain, skip);
+    if (others.length < 3) throw new Error("not enough choices");
+    const opts = shuffle(Math.random, [right, ...others]); const rec = recOf(ctx, v, true);
+    const sameVerse = from.ayah === g.ayah; const readsSomething = !(sameVerse && from.word >= at) && !(at === 0 && from.ayah === g.ayah);
+    const q: Q = { kind: "choice", prompt: kind === "fill" ? "Fill in the missing words" : kind === "finish" ? "Finish the ayah" : kind === "next" ? "Pick the next verse" : "How does it begin?", pk: kind === "fill" ? "fill" : "finish", flow: true,
+      verse: w, blank: at, blankLen: len, blankWord: right, vFrom: sameVerse ? Math.max(0, Math.min(from.word, at) - (readsSomething ? 0 : 4)) : 0, // nothing new to read: show a few words before the gap vTo: kind === "fill" ? stopEnd : at + len, vToAfter: stopEnd,
+      context: at === 0 && prev ? words(prev.text).slice(-6) : undefined, preRecFrom: at === 0 && prev ? Math.max(0, words(prev.text).length - 6) : undefined,
+      options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
+      rec, preAudio: readsSomething, stopBefore: at, flowFrom: from,
+      ans: { rec, from: at, ...(stopEnd < w.length ? { to: stopEnd } : {}) }, secs: 5, ...about(v) };
+    out.push(q as ReelQ);
+    resume = stopEnd < w.length ? { ayah: g.ayah, word: stopEnd } : { ayah: g.ayah + 1, word: 0 };
+  }
+  try { localStorage.setItem(key, String(ci >= stops.length ? 0 : ci)); } catch { /* ignore */ }
   return out;
 }
 
@@ -2188,9 +2231,9 @@ export function markReelUsed(pack: string, qs: ReelQ[]) {
 }
 /** How many questions of a subject have already been used in reels. */
 export const reelUsedCount = (pack: string) => reelUsed(pack).size;
-export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string, ansLen?: AnsLen, inOrder = false): Promise<ReelQ[]> {
-  reelLang = lang; reelAns = ansLen; reelInOrder = inOrder;
-  try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; reelInOrder = false; }
+export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string, ansLen?: AnsLen, inOrder = false, plan?: FlowStop[]): Promise<ReelQ[]> {
+  reelLang = lang; reelAns = ansLen; reelInOrder = inOrder; reelPlan = plan?.length ? plan : undefined;
+  try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; reelInOrder = false; reelPlan = undefined; }
 }
 /** The verses a question shows or plays (its own, the answer verse, the verse read before). */
 const versesOf = (x: Q | ReelQ) => [x.rec, x.ans?.rec, x.preRec].filter(Boolean).map((r) => `${r!.surah}:${r!.ayah}`);
