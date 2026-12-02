@@ -494,12 +494,13 @@ export function ReelsSection() {
     setStatus(`Recording ready: ${nm} ${at.a}–${at.b}.`);
   }
   /** Listen to the recording and find which surah and verses it holds; ask before using them. */
+  let lastDetectError = "";
   async function detectVerses(url: string): Promise<{ s: number; a: number; b: number; bism: boolean } | null> {
     const u = auth.currentUser; if (!u) return null;
     setStatus("Listening to the recording to find the surah and verses…");
     const r = await fetch("/api/recite-detect", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ url }) });
     const j = (await r.json().catch(() => ({}))) as { s?: number; from?: number; to?: number; bismillah?: boolean; startsMid?: boolean; endsMid?: boolean; error?: string };
-    if (!r.ok || !j.s || !j.from || !j.to) { setStatus(`Couldn’t tell which verses it is (${j.error ?? "unknown"}).`); return null; }
+    if (!r.ok || !j.s || !j.from || !j.to) { lastDetectError = j.error ?? `error ${r.status}`; return null; }
     const nm = surahList[j.s - 1]!.name;
     const warn = [j.startsMid ? `• It seems to start in the middle of verse ${j.from}.` : "", j.endsMid ? `• It seems to stop in the middle of verse ${j.to}.` : ""].filter(Boolean).join("\n");
     const ok = window.confirm(`I heard ${nm} (surah ${j.s}), verses ${j.from} to ${j.to}${j.bismillah ? ", starting with Bismillah" : ""}.${warn ? `\n\n${warn}\nWhole verses work best.` : ""}\n\nUse this? (Cancel = use the surah and verses chosen above: ${meta.name} ${fromA}–${toA})`);
@@ -515,8 +516,8 @@ export function ReelsSection() {
       task.on("state_changed", (x) => setStatus(`Uploading… ${Math.round((x.bytesTransferred / x.totalBytes) * 100)}%`));
       await task; const url = await getDownloadURL(task.snapshot.ref); localFiles.set(url, file);
       // find the surah and verses by listening; if that fails or is refused, the ones chosen above (after asking)
-      const found = await detectVerses(url).catch(() => null);
-      if (!found && !window.confirm(`Use ${meta.name} (surah ${sura}), verses ${fromA} to ${toA} for this recording?\n\nIf that's wrong, press Cancel, choose the right surah and verses above, then use “match it” on the recording.`)) {
+      lastDetectError = ""; const found = await detectVerses(url).catch((e) => { lastDetectError = e instanceof Error ? e.message : "failed"; return null; });
+      if (!found && !window.confirm(`${lastDetectError ? `Couldn’t find its verses by listening (${lastDetectError}).\n\n` : ""}Use ${meta.name} (surah ${sura}), verses ${fromA} to ${toA} for this recording?\n\nIf that's wrong, press Cancel, choose the right surah and verses above, then use “match it” on the recording.`)) {
         saveUploads([{ url, name: `${file.name.replace(/\.[^.]+$/, "").slice(0, 40)} (not matched)`, s: 0, a: 0, b: 0, verses: {} }, ...uploads].slice(0, 20)); setUseUpload(url); return;
       }
       await matchRecording(url, file.name.replace(/\.[^.]+$/, "").slice(0, 40), undefined, found ?? undefined);
@@ -526,7 +527,8 @@ export function ReelsSection() {
   async function rematch(up: Upload) {
     setBusy(true);
     try {
-      const found = await detectVerses(up.url).catch(() => null);
+      lastDetectError = ""; const found = await detectVerses(up.url).catch((e) => { lastDetectError = e instanceof Error ? e.message : "failed"; return null; });
+      if (!found && lastDetectError) { setStatus(`Couldn’t find its verses by listening: ${lastDetectError}`); window.alert(`Couldn’t find its verses by listening:\n${lastDetectError}\n\nNothing was changed.`); return; }
       if (!found && !window.confirm(`Match this recording to ${meta.name} (surah ${sura}), verses ${fromA} to ${toA}?`)) return;
       await matchRecording(up.url, up.name.replace(/ \([^)]*\)$/, ""), up.url, found ?? undefined); } catch (e) { setStatus(e instanceof Error ? e.message : "Couldn’t match it."); } finally { setBusy(false); }
   }
