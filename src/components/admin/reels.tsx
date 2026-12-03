@@ -109,8 +109,10 @@ function brand(ctx: CanvasRenderingContext2D) {
 /** The verse, right to left, wrapped, with the hidden words as a gold gap and the word being recited highlighted. */
 function drawVerse(ctx: CanvasRenderingContext2D, q: ReelQ, v: View, y: number, revealed: boolean) {
   const all = ("verse" in q ? q.verse : undefined) ?? [];
-  const from = q.vFrom ?? 0, to = revealed && q.vToAfter !== undefined ? q.vToAfter : q.vTo ?? all.length;
   const blank = q.kind === "choice" || q.kind === "reveal" ? q.blank : undefined, len = q.kind === "choice" ? q.blankLen ?? 1 : 1;
+  let from = q.vFrom ?? 0, to = revealed && q.vToAfter !== undefined ? q.vToAfter : q.vTo ?? all.length;
+  // a very long verse would push the answers off the screen: show the part around the gap (14 words before, 8 after)
+  if (blank !== undefined && q.kind === "choice" && !q.big && to - from > 26) { from = Math.max(from, blank - 14); to = Math.min(to, blank + len + 8); }
   const big = !!q.big;
   const tap = q.kind === "tap" ? q : null;
   ctx.font = big ? "170px Amiri" : "72px Amiri"; ctx.direction = "rtl"; ctx.textBaseline = "middle";
@@ -590,6 +592,8 @@ export function ReelsSection() {
       const dec = new OfflineAudioContext(2, RATE, RATE); // only for reading the audio files
       const span = UPLOAD && UPLOAD.s === sura && (UPLOAD.aw || UPLOAD.bw !== undefined) ? { fromWord: UPLOAD.a === fromA ? UPLOAD.aw ?? 0 : 0, toWord: UPLOAD.b === toA ? UPLOAD.bw : undefined } : undefined; // a recording that starts/stops inside a verse
       const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen, gameOrder, game === "flow" && planOn ? plan : undefined, span);
+      // a recording that starts inside its first verse: don't show (or read) the words before it
+      if (UPLOAD?.aw) for (const q of qs) if (q.rec && q.rec.surah === UPLOAD.s && q.rec.ayah === UPLOAD.a && q.kind === "choice" && (q.blank ?? 0) > UPLOAD.aw) q.vFrom = Math.max(q.vFrom ?? 0, UPLOAD.aw);
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
