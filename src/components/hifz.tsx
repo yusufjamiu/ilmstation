@@ -1235,13 +1235,13 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
             <Button onClick={() => setSessionStarted(true)}>Start with {reciters.find(r => r.id === reciter)?.name} <ArrowRight /></Button>
           </div>
         </div> : <>
-        {autoActive && <div className="mb-4 flex flex-wrap items-start gap-3 border-2 border-foreground bg-secondary/10 px-4 py-3 text-sm max-sm:fixed max-sm:inset-x-3 max-sm:bottom-[88px] max-sm:z-40 max-sm:mb-0 max-sm:rounded-2xl max-sm:bg-background max-sm:shadow-lg">
+        {autoActive && ((bar: any) => (typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches) ? createPortal(bar, document.body) : bar)(<div className="mb-4 flex flex-wrap items-center gap-2 border-2 border-foreground bg-secondary/10 px-4 py-3 text-sm max-sm:fixed max-sm:inset-x-3 max-sm:bottom-[92px] max-sm:z-[55] max-sm:px-3 max-sm:py-2 max-sm:mb-0 max-sm:rounded-2xl max-sm:bg-background max-sm:shadow-lg">
           <span className="flex shrink-0 items-center gap-2 font-bold"><Ear className={cn("size-4", listeningNow && "animate-pulse text-secondary")}/> {listeningNow ? "Listening…" : linkChecking ? (autoPhase === "blind" ? "Recite both from memory" : "Repeat both together") : autoPhase === "blind" ? "Recite from memory" : "Repeat after the reciter"}</span>
           {lastLabel && !listeningNow && <span className={cn("border-2 border-foreground px-2 py-0.5 text-xs font-bold uppercase", lastLabel === "Excellent" ? "bg-secondary text-secondary-foreground" : "bg-background")}>{lastLabel}</span>}
           {reviewOnly && canSkip && <Button size="sm" variant="outline" onClick={skipVerse}>Skip this verse</Button>}
           {retryNote && <span className="border-2 border-foreground bg-primary px-2 py-0.5 text-xs font-bold uppercase">{retryNote}</span>}
           {recordError && <span className="w-full rounded-xl bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive sm:hidden">Microphone is blocked. Tap the lock icon next to the web address, then Permissions, Microphone, Allow. Then reload the page.</span>}
-          {hintAsk && <span className="flex w-full flex-wrap items-center gap-2 border-2 border-foreground bg-primary px-3 py-2 font-bold">Stuck? Want a reminder of the next word? <Button size="sm" onClick={() => answerHint("yes")}>Yes, remind me</Button><Button size="sm" variant="outline" onClick={() => answerHint("no")}>No, let me try</Button><Button size="sm" variant="ghost" onClick={() => answerHint("skip")}>Show me and move on</Button></span>}
+          {hintAsk && <span className="flex w-full flex-wrap items-center gap-2 border-2 border-foreground bg-primary px-3 py-2 font-bold max-sm:rounded-xl max-sm:px-2 max-sm:py-1.5 max-sm:text-xs">Stuck?<span className="max-sm:hidden"> Want a reminder of the next word?</span> <Button size="sm" className="max-sm:h-8 max-sm:px-2.5 max-sm:text-xs" onClick={() => answerHint("yes")}>Show next word</Button><Button size="sm" variant="outline" className="max-sm:h-8 max-sm:px-2.5 max-sm:text-xs" onClick={() => answerHint("no")}>I'll try</Button><Button size="sm" variant="ghost" className="max-sm:h-8 max-sm:px-2 max-sm:text-xs" onClick={() => answerHint("skip")}>Skip verse</Button></span>}
           {holdAfterMistake && <Button size="sm" onClick={() => holdResolve.current?.()}>Next verse <ArrowRight /></Button>}
           {holdAfterMistake && <div className="fixed inset-x-0 bottom-[88px] z-40 mx-auto max-w-md px-3 max-sm:hidden lg:bottom-6">
             <div className="flex items-center justify-between gap-3 border-2 border-foreground bg-primary p-3 shadow-brutal">
@@ -1250,7 +1250,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
             </div>
           </div>}
           {phrases.length > 1 && autoPhase === "visible" && !linkChecking && <span className="w-full text-xs text-muted-foreground">Phrase {phraseIndex + 1} of {phrases.length}</span>}
-        </div>}
+        </div>)}
 
         <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)]">
           <section className="min-w-0 border-2 border-foreground bg-background shadow-brutal"><div className="flex items-center justify-between gap-2 border-b-2 border-foreground bg-muted px-4 py-2 text-xs font-bold uppercase"><span>{stage === "study" ? "Read and understand" : stage === "recall" ? "Bring the words to mind" : "Recite aloud"}</span><span>{surah.number}:{verseIndex + 1}</span></div><div className="flex min-h-72 flex-col justify-center px-5 py-8 sm:px-8 max-sm:min-h-0 max-sm:px-2 max-sm:py-3">
