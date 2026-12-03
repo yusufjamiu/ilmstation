@@ -749,10 +749,11 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       try { begin(); arm(patience + 2000); cap = setTimeout(() => finish(true), 90000); } catch { finish(true); }
     });
   }
+  const hintUsedRef = useRef(false);
   function askHint(): Promise<"yes" | "no" | "skip"> {
     return new Promise(resolve => { hintResolve.current = resolve; setHintAsk(true); });
   }
-  function answerHint(v: "yes" | "no" | "skip") { const r = hintResolve.current; hintResolve.current = null; setHintAsk(false); r?.(v); }
+  function answerHint(v: "yes" | "no" | "skip") { if (v === "yes") hintUsedRef.current = true; const r = hintResolve.current; hintResolve.current = null; setHintAsk(false); r?.(v); }
   function holdForNext(): Promise<void> {
     return new Promise(resolve => { holdResolve.current = resolve; setHold(true); });
   }
@@ -1025,7 +1026,8 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       return { ...prev, [key]: { mark, level, due, last: today } };
     });
     setActivity(prev => ({ ...prev, [today]: (prev[today] ?? 0) + 1 }));
-    void awardXp("hifz");
+    if (mark === "good" && !hintUsedRef.current) void awardXp("hifz");
+    hintUsedRef.current = false;
     if (!reviewOnly) setNewCounts(prev => ({ ...prev, [today]: (prev[today] ?? 0) + 1 }));
     const finishedSurah = active;
     resetVerseUi(); setStage(reviewOnly ? "recall" : "study");
