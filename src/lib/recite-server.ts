@@ -191,7 +191,7 @@ export async function handleUploadAlign(request: Request): Promise<Response> {
     if (!(await a.db.doc(`admins/${uid}`).get()).exists) return json(403, { error: "admins-only" });
   } catch { return json(401, { error: "signed-out" }); }
   const key = process.env.ELEVENLABS_API_KEY; if (!key) return json(503, { error: "ElevenLabs key not set" });
-  const body = (await request.json().catch(() => ({}))) as { url?: string; s?: number; from?: number; to?: number; bismillah?: boolean };
+  const body = (await request.json().catch(() => ({}))) as { url?: string; s?: number; from?: number; to?: number; bismillah?: boolean; fromWord?: number; toWord?: number };
   const s = Number(body.s), from = Number(body.from), to = Number(body.to);
   let u: URL; try { u = new URL(String(body.url)); } catch { return json(400, { error: "bad-url" }); }
   if (u.protocol !== "https:" || !(u.hostname === "firebasestorage.googleapis.com" || u.hostname.endsWith(".firebasestorage.app"))) return json(400, { error: "bad-url" });
@@ -202,11 +202,15 @@ export async function handleUploadAlign(request: Request): Promise<Response> {
     const audio = await fetch(u).then((x) => { if (!x.ok) throw new Error("Couldn't read the recording"); return x.arrayBuffer(); });
     if (audio.byteLength > 150 * 1024 * 1024) return json(413, { error: "Recording too big (150 MB max)" });
     const lead = body.bismillah ? BASMALAH : [];
-    const list = all.slice(from - 1, to);
-    const got = await align(audio, [...lead, ...list.flat()].join(" "), key);
-    if (got.length !== lead.length + list.flat().length) throw new Error(`${got.length} words heard, ${lead.length + list.flat().length} expected`);
-    let k = lead.length; const verses: Record<number, number[][]> = {};
-    list.forEach((ws, i) => { verses[from + i] = ws.map((_, j) => { const w = got[k++]!; return [j + 1, ms(w.start), ms(w.end)]; }); });
+    // a recording may start or stop inside a verse: fromWord / toWord (0-based, inclusive) cut the first / last verse
+    const fw = Math.max(0, Number(body.fromWord) || 0), tw = body.toWord === undefined || body.toWord === null ? Infinity : Number(body.toWord);
+    const list = all.slice(from - 1, to).map((ws, i, arr) => { const a0 = i === 0 ? Math.min(fw, ws.length - 1) : 0; const b0 = i === arr.length - 1 && Number.isFinite(tw) ? Math.min(ws.length, tw + 1) : ws.length; return { a0, ws: ws.slice(a0, Math.max(a0 + 1, b0)) }; });
+    const flat = list.flatMap((x) => x.ws);
+    const lead2 = fw > 0 ? [] : lead;
+    const got = await align(audio, [...lead2, ...flat].join(" "), key);
+    if (got.length !== lead2.length + flat.length) throw new Error(`${got.length} words heard, ${lead2.length + flat.length} expected`);
+    let k = lead2.length; const verses: Record<number, number[][]> = {};
+    list.forEach((x, i) => { verses[from + i] = x.ws.map((_, j) => { const w = got[k++]!; return [x.a0 + j + 1, ms(w.start), ms(w.end)]; }); });
     return json(200, { verses });
   } catch (e) {
     return json(502, { error: e instanceof Error ? e.message : "failed" });
@@ -271,6 +275,29 @@ export async function handleReciteDetect(request: Request): Promise<Response> {
     const lo = Math.min(...mine), hi = Math.max(...mine) + 2;
     const A = q.at[lo]!, B = q.at[Math.min(hi, q.at.length - 1)]!;
     const to = B.s === A.s ? B.a : A.a; // a recording that runs into the next surah: up to this surah's last verse heard
+    // the exact first and last word, in the Qur'an text the reels use (Uthmani): the same voting, inside this surah only
+    let fine: { from: number; fromWord: number; to: number; toWord: number } | null = null;
+    try {
+      const uth = await surahWords(A.s); const fw: { a: number; i: number; w: string }[] = [];
+      uth.forEach((ws, ai) => ws.forEach((w, i) => fw.push({ a: ai + 1, i, w: norm(w) })));
+      const tri2 = new Map<string, number[]>();
+      for (let i = 0; i + 2 < fw.length; i++) { const k = `${fw[i]!.w} ${fw[i + 1]!.w} ${fw[i + 2]!.w}`; (tri2.get(k) ?? tri2.set(k, []).get(k)!).push(i); }
+      const v2 = new Map<number, number>(); const h2: [number, number][] = [];
+      for (let i = 0; i + 2 < t.length; i++) for (const p of tri2.get(`${t[i]} ${t[i + 1]} ${t[i + 2]}`) ?? []) { v2.set(p - i, (v2.get(p - i) ?? 0) + 1); h2.push([i, p]); }
+      let b2 = 0, bv2 = 0; for (const [off] of v2) { let sum = 0; for (let d = -12; d <= 12; d++) sum += v2.get(off + d) ?? 0; if (sum > bv2) { bv2 = sum; b2 = off; } }
+      if (bv2 >= 2) {
+        const ps = h2.filter(([i, p]) => Math.abs(p - i - b2) <= 12);
+        // stretch to the words heard before the first / after the last matched group (same offset)
+        // from the earliest / latest group heard, count the words heard before / after it
+        const e = ps.reduce((m, x) => (x[0] < m[0] ? x : m)), l = ps.reduce((m, x) => (x[0] > m[0] ? x : m));
+        const lo2 = Math.max(0, e[1] - e[0]), hi2 = Math.min(fw.length - 1, l[1] + 2 + (t.length - 1 - (l[0] + 2)));
+        const F = fw[lo2]!, L = fw[hi2]!;
+        // close to a verse edge (1–2 words): treat it as the whole verse
+        const fromWord = F.i <= 1 ? 0 : F.i; const lastLen = uth[L.a - 1]!.length; const toWord = L.i >= lastLen - 2 ? lastLen - 1 : L.i;
+        fine = { from: F.a, fromWord, to: L.a, toWord };
+      }
+    } catch { /* keep the verse-level answer */ }
+    if (fine) return json(200, { s: A.s, from: fine.from, to: fine.to, fromWord: fine.fromWord, toWord: fine.toWord, bismillah: bismillah && fine.fromWord === 0, startsMid: fine.fromWord > 0, endsMid: fine.toWord < (await surahWords(A.s))[fine.to - 1]!.length - 1, heard: bestV });
     return json(200, { s: A.s, from: A.a, to, bismillah, startsMid: A.i > 1, endsMid: B.s === A.s && B.i < B.n - 2, heard: bestV });
   } catch (e) {
     return json(502, { error: e instanceof Error ? e.message : "failed" });

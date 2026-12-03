@@ -35,7 +35,7 @@ type Src = { url: string; base: number; end?: number; segs: number[][] }; // bas
 const appCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; url?: string; words?: number[][] }> } | null>>();
 /** Where one verse is, for any reciter: its file, where the verse starts and ends in it, and the word times (if any). */
 /** The admin's own recording (uploaded in the reel maker): one file for a surah from verse a to b, with word times we made. */
-type Upload = { url: string; name: string; reciter?: string; // reciter: shown on the reel (optional)
+type Upload = { url: string; name: string; reciter?: string; aw?: number; bw?: number; // aw/bw: first word of verse a / last word of verse b when it starts/stops inside a verse // reciter: shown on the reel (optional)
   s: number; a: number; b: number; verses: Record<number, number[][]> };
 let UPLOAD: Upload | null = null;
 const bigBufs = new Map<string, Promise<AudioBuffer | null>>();
@@ -483,32 +483,34 @@ export function ReelsSection() {
   const [reciterName, setReciterName] = useState(""); // optional: who recites in the uploaded recording
   const saveUploads = (next: Upload[]) => { setUploads(next); try { localStorage.setItem(UPLOADS_KEY, JSON.stringify(next)); } catch { /* ignore */ } };
   /** Match every word of the chosen surah + verses to a recording (already in Storage). */
-  async function matchRecording(url: string, label: string, replace?: string, at = { s: sura, a: fromA, b: toA, bism }) {
+  async function matchRecording(url: string, label: string, replace?: string, at: { s: number; a: number; b: number; bism: boolean; aw?: number; bw?: number } = { s: sura, a: fromA, b: toA, bism }) {
     const u = auth.currentUser; if (!u) throw new Error("Sign in first.");
     const nm = surahList[at.s - 1]!.name;
     setStatus(`Matching every word of ${nm} ${at.a}–${at.b} to the recording (about a minute)…`);
     const r = await fetch("/api/recite-align-upload", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` },
-      body: JSON.stringify({ url, s: at.s, from: at.a, to: at.b, bismillah: at.bism && at.a === 1 && at.s !== 1 && at.s !== 9 }) });
+      body: JSON.stringify({ url, s: at.s, from: at.a, to: at.b, fromWord: at.aw, toWord: at.bw, bismillah: at.bism && !at.aw && at.a === 1 && at.s !== 1 && at.s !== 9 }) });
     const j = (await r.json().catch(() => ({}))) as { verses?: Record<number, number[][]>; error?: string };
     if (!r.ok || !j.verses) throw new Error(j.error ?? "Couldn’t match the recording.");
     const old = uploads.find((x) => x.url === (replace ?? url));
-    const up: Upload = { url, name: `${label} (${nm} ${at.a}–${at.b})`, reciter: old?.reciter || reciterName.trim() || undefined, s: at.s, a: at.a, b: at.b, verses: j.verses };
+    const up: Upload = { url, name: `${label} (${nm} ${at.a}–${at.b})`, aw: at.aw || undefined, bw: at.bw, reciter: old?.reciter || reciterName.trim() || undefined, s: at.s, a: at.a, b: at.b, verses: j.verses };
     saveUploads([up, ...uploads.filter((x) => x.url !== (replace ?? url))].slice(0, 20)); setUseUpload(url);
     pickSurah(at.s); setFromA(at.a); setToA(at.b); setLevel(lv(at.s, at.a, at.b));
     setStatus(`Recording ready: ${nm} ${at.a}–${at.b}.`);
   }
   /** Listen to the recording and find which surah and verses it holds; ask before using them. */
   let lastDetectError = "";
-  async function detectVerses(url: string): Promise<{ s: number; a: number; b: number; bism: boolean } | null> {
+  async function detectVerses(url: string): Promise<{ s: number; a: number; b: number; bism: boolean; aw?: number; bw?: number } | null> {
     const u = auth.currentUser; if (!u) return null;
     setStatus("Listening to the recording to find the surah and verses…");
     const r = await fetch("/api/recite-detect", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ url }) });
-    const j = (await r.json().catch(() => ({}))) as { s?: number; from?: number; to?: number; bismillah?: boolean; startsMid?: boolean; endsMid?: boolean; error?: string };
+    const j = (await r.json().catch(() => ({}))) as { s?: number; from?: number; to?: number; fromWord?: number; toWord?: number; bismillah?: boolean; startsMid?: boolean; endsMid?: boolean; error?: string };
     if (!r.ok || !j.s || !j.from || !j.to) { lastDetectError = j.error ?? `error ${r.status}`; return null; }
     const nm = surahList[j.s - 1]!.name;
-    const warn = [j.startsMid ? `• It seems to start in the middle of verse ${j.from}.` : "", j.endsMid ? `• It seems to stop in the middle of verse ${j.to}.` : ""].filter(Boolean).join("\n");
-    const ok = window.confirm(`I heard ${nm} (surah ${j.s}), verses ${j.from} to ${j.to}${j.bismillah ? ", starting with Bismillah" : ""}.${warn ? `\n\n${warn}\nWhole verses work best.` : ""}\n\nUse this? (Cancel = use the surah and verses chosen above: ${meta.name} ${fromA}–${toA})`);
-    return ok ? { s: j.s, a: j.from, b: j.to, bism: !!j.bismillah } : null;
+    const words = await surahWordList(j.s).catch(() => [] as { n: number; words: string[] }[]);
+    const wAt = (a: number, i?: number) => (i === undefined ? undefined : words.find((v) => v.n === a)?.words[i]);
+    const note = [j.startsMid ? `• It starts inside verse ${j.from}, at “${wAt(j.from, j.fromWord) ?? `word ${(j.fromWord ?? 0) + 1}`}”.` : "", j.endsMid ? `• It stops inside verse ${j.to}, at “${wAt(j.to, j.toWord) ?? `word ${(j.toWord ?? 0) + 1}`}”.` : ""].filter(Boolean).join("\n");
+    const ok = window.confirm(`I heard ${nm} (surah ${j.s}), verses ${j.from} to ${j.to}${j.bismillah ? ", starting with Bismillah" : ""}.${note ? `\n\n${note}\nThat's fine: the reel will start and stop there.` : ""}\n\nUse this? (Cancel = use the surah and verses chosen above: ${meta.name} ${fromA}–${toA})`);
+    return ok ? { s: j.s, a: j.from, b: j.to, bism: !!j.bismillah, aw: j.startsMid ? j.fromWord : undefined, bw: j.endsMid ? j.toWord : undefined } : null;
   }
   async function uploadRecording(file: File) {
     if (!auth.currentUser) { setStatus("Sign in first."); return; }
@@ -586,7 +588,8 @@ export function ReelsSection() {
       setStatus("Making questions…");
       await Promise.all(["130px 'Instrument Serif'", "72px Amiri", "600 40px 'Work Sans'", "800 40px 'Work Sans'"].map((f) => document.fonts.load(f)));
       const dec = new OfflineAudioContext(2, RATE, RATE); // only for reading the audio files
-      const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen, gameOrder, game === "flow" && planOn ? plan : undefined);
+      const span = UPLOAD && UPLOAD.s === sura && (UPLOAD.aw || UPLOAD.bw !== undefined) ? { fromWord: UPLOAD.a === fromA ? UPLOAD.aw ?? 0 : 0, toWord: UPLOAD.b === toA ? UPLOAD.bw : undefined } : undefined; // a recording that starts/stops inside a verse
+      const qs = await reelQuestions(pack.id, game, level, 4, lang, ansLen, gameOrder, game === "flow" && planOn ? plan : undefined, span);
       const list: Prepared[] = [];
       for (const [k, q] of qs.entries()) {
         setStatus(`Loading audio ${k + 1} of ${qs.length}…`);
