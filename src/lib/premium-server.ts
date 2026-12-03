@@ -475,12 +475,15 @@ export async function handlePremium(request: Request): Promise<Response> {
     try {
       const me = await fa.getUser(uid);
       if (Date.now() - Date.parse(me.metadata.creationTime) > 3 * 86400000) return json({ ok: false, error: "Only new accounts can use an invite." });
+      const em = String(me.email ?? "").trim().toLowerCase();
+      if (em && (await pdb.doc(`refEmails/${em}`).get()).exists) return json({ ok: false, error: "This email was already invited before." });
       const by = String((await pdb.doc(`usernames/${ref}`).get()).get("uid") ?? "");
       if (!by || by === uid) return json({ ok: false });
       const rref = pdb.doc(`referrals/${uid}`);
       if ((await rref.get()).exists) return json({ ok: false });
       await rref.set({ by, ref, at: Date.now(), rewarded: false });
       await pdb.doc(`refStats/${by}`).set({ invited: FieldValue.increment(1) }, { merge: true });
+      if (em) await pdb.doc(`refEmails/${em}`).set({ at: Date.now(), by });
       return json({ ok: true });
     } catch { return json({ ok: false }); }
   }

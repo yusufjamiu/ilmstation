@@ -469,8 +469,8 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
   const { logOut, account: yAcct } = useAuth(); const navigate = useNavigate();
   const pr = usePremium() as unknown as { premium: boolean; trial?: boolean; premiumUntil?: number | string | null; points?: number };
   const [me, setMe] = useState<{ name?: string; username?: string; zone?: string; xp?: number; level?: number; streak?: number }>({});
-  const [refS, setRefS] = useState<{ joined?: number; points?: number }>({});
-  useEffect(() => { const u = yAuth.currentUser; if (u) void yGet(yDoc(yDb, "refStats", u.uid)).then((x) => setRefS((x.data() ?? {}) as { joined?: number; points?: number })).catch(() => {}); }, []);
+  const [refS, setRefS] = useState<{ invited?: number; joined?: number; points?: number }>({});
+  useEffect(() => { const u = yAuth.currentUser; if (u) void yGet(yDoc(yDb, "refStats", u.uid)).then((x) => setRefS((x.data() ?? {}) as { invited?: number; joined?: number; points?: number })).catch(() => {}); }, []);
   useEffect(() => {
     const u = yAuth.currentUser; if (!u) return;
     void Promise.all([yGet(yDoc(yDb, "profiles", u.uid)), yGet(yDoc(yDb, "players", u.uid))]).then(([a, b]) => {
@@ -523,7 +523,7 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
         {tile(YCrown, "Premium & points", `${pr.premium ? (pr.trial ? "Free trial" : "Premium") : "Free plan"} · ${pr.points ?? 0} points`, () => go("rewards"))}
         {tile(YUsers, "Friends & challenges", "Your circle", () => go("community"))}
         {tile(YFamily, "Family hub", "Children’s accounts and family plan", () => go("family"))}
-        {tile(YShare, "Invite friends", refS.joined ? `${refS.joined} joined · ${(refS.points ?? 0).toLocaleString()} points earned` : "Earn 100 points for each friend", () => void invite())}
+        {tile(YShare, "Invite friends", refS.invited ? `${refS.invited} signed up · ${refS.joined ?? 0} joined · ${(refS.points ?? 0).toLocaleString()} points` : "Earn 100 points for each friend", () => void invite())}
       </>}
     </div>
     <div className="mt-6 border-t-2 border-foreground max-sm:mt-5 max-sm:px-4 max-sm:overflow-hidden max-sm:rounded-2xl max-sm:border-[1.5px] max-sm:border-foreground max-sm:bg-card max-sm:shadow-[0_4px_0_var(--foreground)]">
