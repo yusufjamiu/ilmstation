@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { auth as hAuth, db as hDb } from "@/lib/firebase";
 import { doc as hDoc, setDoc as hSet } from "firebase/firestore";
 import "@/lib/cloud-speech";
@@ -7,6 +8,7 @@ import { awardXp } from "@/lib/xp";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, ArrowRight, BellRing, BookOpen, CalendarDays, ChevronRight, CircleHelp, Download, Ear, Eye, EyeOff, Loader2, Lock, Target, Mic, Pause, Play, Repeat, RotateCcw, Search, Square, Timer, Volume2 } from "lucide-react";
+import { Check } from "lucide-react";
 import { surahList } from "@/components/quran-data";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -1092,8 +1094,8 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
   const sessionTotal = chunk[1] - chunk[0] + 1;
 
   return <div className="min-w-0 iq-rise pb-8">
-    {breakPrompt && <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4"><div className="w-full max-w-sm border-2 border-foreground bg-background p-5 shadow-brutal"><h3 className="font-serif text-2xl">Take a break?</h3><p className="mt-2 text-sm text-muted-foreground">This verse is taking a while. You can stop here for today and continue from this verse next time, or keep going.</p><div className="mt-4 flex flex-wrap gap-2"><Button onClick={() => breakResolve.current?.("continue")}>Keep going</Button><Button variant="outline" onClick={() => breakResolve.current?.("stop")}>Stop for today</Button></div></div></div>}
-    <header className="border-2 border-foreground bg-primary px-4 py-4 shadow-brutal sm:px-6 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none">
+    {breakPrompt && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4"><div className="w-full max-w-sm border-2 border-foreground bg-background p-5 shadow-brutal"><h3 className="font-serif text-2xl">Take a break?</h3><p className="mt-2 text-sm text-muted-foreground">This verse is taking a while. You can stop here for today and continue from this verse next time, or keep going.</p><div className="mt-4 flex flex-wrap gap-2"><Button onClick={() => breakResolve.current?.("continue")}>Keep going</Button><Button variant="outline" onClick={() => breakResolve.current?.("stop")}>Stop for today</Button></div></div></div>, document.body)}
+    <header className={cn("border-2 border-foreground bg-primary px-4 py-4 shadow-brutal sm:px-6", active === null && setup === null && "max-sm:hidden")}>
       <p className="text-xs font-bold uppercase max-sm:hidden">IlmStation / Memorisation</p>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-3"><h1 className="font-serif text-4xl leading-none max-sm:text-3xl sm:text-5xl">{section === "revision" ? "Revision" : "Hifz workspace"}</h1>{(active !== null || setup !== null) && <Button variant="outline" size="sm" onClick={() => { autoStopRef.current = true; stopRecording(); setActive(null); setSetup(null); setDone(false); }}><ArrowLeft /> Workspace</Button>}</div>
     </header>
@@ -1109,6 +1111,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       </div>
     </div> : active === null ? <div className="mt-6 min-w-0">
       <div className="space-y-3 sm:hidden">
+        <h1 data-plain className="font-serif text-3xl leading-none text-foreground">{section === "revision" ? "Revision" : "Hifz"}</h1>
         {(() => { const needRev = mandatoryNeeded() || (revisionBlocks().length > 0 && revisionDoneDate !== today); const up = surahName(nextUpSurah()); const revName = mandatoryNeeded() ? up : (() => { const t = nextRevisionTarget(); return t ? surahName(t.block.surah) : up; })(); const goalDone = todayCount >= plan.daily; return <button type="button" onClick={() => needRev ? goRevision() : chooseSurah(nextUpSurah())} className="flex w-full items-center gap-3 rounded-2xl border-2 border-foreground bg-primary p-4 text-left"><span className="min-w-0 flex-1"><small className="block text-[11px] font-bold uppercase opacity-80">{needRev ? "Today · revise first" : goalDone ? "Today's goal done" : "Today"}</small><strong className="mt-0.5 block truncate font-serif text-2xl font-normal leading-tight">{needRev ? `Revise ${revName}` : `Continue ${up}`}</strong><small className="block text-xs opacity-80">{needRev ? "Then your new ayat unlock" : `${todayCount} of ${plan.daily} new ayat today`}</small></span><span className="grid size-12 shrink-0 place-items-center rounded-full bg-foreground text-background">{needRev ? <RotateCcw className="size-5"/> : <ArrowRight className="size-5"/>}</span></button>; })()}
         <div className="grid grid-cols-3 divide-x-2 divide-foreground rounded-2xl border-2 border-foreground text-center">
           <div className="p-2"><small className="block text-[10px] font-bold uppercase text-muted-foreground">Today</small><b className="font-serif text-xl font-normal">{todayCount}/{plan.daily}</b></div>
@@ -1133,7 +1136,8 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       {shownTab === "surahs" && <>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground max-sm:hidden">Surahs unlock in order, Al-Fatiha first, then An-Nas back to Al-Baqarah.</p>
-          <Button size="sm" variant="outline" onClick={() => setShowKnownDialog(true)}>Already know some surahs?</Button>
+          <Button size="sm" variant="outline" className="max-sm:hidden" onClick={() => setShowKnownDialog(true)}>Already know some surahs?</Button>
+          <button type="button" onClick={() => setShowKnownDialog(true)} className="flex w-full items-center gap-3 rounded-2xl border-2 border-foreground bg-secondary/15 p-3 text-left sm:hidden"><span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground"><Check className="size-4"/></span><span className="min-w-0 flex-1"><b className="block text-sm">Already know some surahs?</b><small className="block text-xs text-muted-foreground">Mark them done and skip ahead</small></span><ChevronRight className="size-4 shrink-0"/></button>
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]"><label className="relative block min-w-0"><Search className="absolute left-3 top-3.5 size-4"/><span className="sr-only">Search surahs</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, meaning, Arabic or number" className="h-11 w-full border-2 border-foreground bg-background pl-10 pr-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"/></label><div className="grid grid-cols-2 gap-3 max-sm:hidden sm:contents"><select value={range} onChange={event => setRange(event.target.value)} aria-label="Filter by chapter" disabled={juz !== "all"} className="h-11 min-w-0 border-2 border-foreground bg-background px-3 disabled:opacity-50">{ranges.map(([x, y], i) => <option key={i} value={String(i)}>Chapters {x}–{y}</option>)}<option value="all">All chapters</option></select><select value={juz} onChange={event => setJuz(event.target.value)} aria-label="Filter by juz" className="h-11 min-w-0 border-2 border-foreground bg-background px-3"><option value="all">All Juz</option>{Array.from({ length: 30 }, (_, i) => <option key={i} value={String(i + 1)}>Juz {i + 1}</option>)}</select></div></div>
         {(() => {
@@ -1153,14 +1157,14 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
           const prevName = idx > 0 ? surahName(HIFZ_ORDER[idx - 1]!) : "";
           return <Button key={item.number} variant="outline" disabled={locked} onClick={() => chooseSurah(item.number)} className={cn("group flex min-h-23 w-full items-center justify-between gap-3 rounded-none px-4 py-3 text-left", locked && "opacity-60")}><span className="min-w-0 flex-1"><small className="block text-[11px] font-bold uppercase text-muted-foreground">Surah {item.number} · Juz {item.juz} · {item.ayahs} ayat</small><strong className="mt-1 block break-words font-serif text-2xl font-normal">{item.name}</strong><small className="block break-words text-xs text-muted-foreground">{locked ? `Locked, finish ${prevName} first` : mem ? `${mem} of ${item.ayahs} memorised` : item.translation}</small>{!locked && mem > 0 && <span className="mt-2 block h-1.5 border border-foreground"><span className="block h-full bg-secondary" style={{ width: `${pct}%` }}/></span>}</span><span className="flex shrink-0 items-center gap-2">{locked ? <Lock className="size-4" /> : <><span className="font-arabic text-2xl" lang="ar" dir="rtl">{item.arabic}</span><ChevronRight className="size-4" /></>}</span></Button>;
         }) : <p className="border-2 border-foreground p-5 text-sm md:col-span-2">No surahs match that search. Try another name, chapter or juz.</p>}</div>
-        {showKnownDialog && <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4" onClick={() => setShowKnownDialog(false)}>
+        {showKnownDialog && createPortal(<div className="fixed inset-0 z-[70] flex items-center justify-center bg-foreground/40 p-4" onClick={() => setShowKnownDialog(false)}>
           <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto border-2 border-foreground bg-background p-5 shadow-brutal" onClick={e => e.stopPropagation()}>
             <h3 className="font-serif text-2xl">Already know some surahs?</h3>
             <p className="mt-1 text-sm text-muted-foreground">Tick any you can already recite from memory, they'll be marked complete and added to your revision cycle. Untick one to remove it.</p>
             <div className="mt-4 grid max-h-80 gap-1 overflow-y-auto">{HIFZ_ORDER.map(n => { const m = allSurahs.find(s => s.number === n); if (!m) return null; const already = isSurahMemorized(n); const removed = knownRemovals.includes(n); const picked = knownPicks.includes(n); const on = already ? !removed : picked; return <label key={n} className="flex items-center justify-between gap-2 border-b border-foreground/20 py-2 text-sm"><span>{m.name} <span className="text-xs text-muted-foreground">({m.ayahs} ayat)</span></span><input type="checkbox" checked={on} onChange={() => { if (already) setKnownRemovals(r => removed ? r.filter(x => x !== n) : [...r, n]); else setKnownPicks(p => picked ? p.filter(x => x !== n) : [...p, n]); }} className="size-5 accent-foreground"/></label>; })}</div>
             <div className="mt-5 flex flex-wrap gap-2"><Button onClick={markKnownSurahs}>Save</Button><Button variant="ghost" onClick={() => { setKnownPicks([]); setKnownRemovals([]); setShowKnownDialog(false); }}>Cancel</Button></div>
           </div>
-        </div>}
+        </div>, document.body)}
       </>}
 
       {shownTab === "revision" && <div className="mt-4 min-w-0 space-y-4">
