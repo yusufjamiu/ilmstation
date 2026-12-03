@@ -1,0 +1,192 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeft } from "lucide-react";
+import { loadKidStars, addKidStar } from "./hifz";
+
+type SMeta = { number: number; englishName: string; name: string; numberOfAyahs: number };
+type Ayah = { text: string; g: number };
+const ORDER = Array.from({ length: 37 }, (_, i) => 114 - i);
+const AUDIO = (g: number) => `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${g}.mp3`;
+const cx = (...a: any[]) => a.filter(Boolean).join(" ");
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+const CUES: Record<string, Record<string, string>> = {
+  en: { now: "Now say it without looking!", ask: "Did you get it?", again: "Let's listen again.", tryAgain: "Try again without looking!", well: "MashaAllah! Well done!", tryLater: "Good try! Let's practise again next time." },
+  ar: { now: "الآن اقرأها بدون أن تنظر!", ask: "هل حفظتها؟", again: "لنستمع مرة أخرى.", tryAgain: "حاول مرة أخرى بدون أن تنظر!", well: "ما شاء الله! أحسنت!", tryLater: "محاولة جيدة! لنتدرب مرة أخرى لاحقًا." },
+  fr: { now: "Maintenant, récite sans regarder !", ask: "Tu l'as réussi ?", again: "Écoutons encore.", tryAgain: "Essaie encore sans regarder !", well: "Masha'Allah ! Bravo !", tryLater: "Bien essayé ! On s'entraînera encore la prochaine fois." },
+  ur: { now: "اب بغیر دیکھے پڑھو!", ask: "کیا تم نے یاد کر لیا؟", again: "چلو دوبارہ سنتے ہیں۔", tryAgain: "بغیر دیکھے دوبارہ کوشش کرو!", well: "ماشاءاللہ! شاباش!", tryLater: "اچھی کوشش! اگلی بار پھر مشق کریں گے۔" },
+  ha: { now: "Yanzu karanta ba tare da kallo ba!", ask: "Ka iya?", again: "Mu sake saurara.", tryAgain: "Sake gwadawa ba tare da kallo ba!", well: "Masha Allah! Madalla!", tryLater: "Kyakkyawan ƙoƙari! Za mu sake yi nan gaba." },
+  id: { now: "Sekarang baca tanpa melihat!", ask: "Sudah hafal?", again: "Ayo dengarkan lagi.", tryAgain: "Coba lagi tanpa melihat!", well: "Masya Allah! Hebat!", tryLater: "Bagus! Kita latihan lagi nanti ya." },
+};
+
+export function KidHifz() {
+  const [list, setList] = useState<SMeta[]>([]);
+  const [stars, setStars] = useState<number[]>([]);
+  const [active, setActive] = useState<SMeta | null>(null);
+  const [ayahs, setAyahs] = useState<Ayah[] | null>(null);
+  const [cur, setCur] = useState<number | null>(null);
+  const [hide, setHide] = useState<[number, number] | null>(null);
+  const [msg, setMsg] = useState("");
+  const [ask, setAsk] = useState<null | "show" | "check" | "end">(null);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const runId = useRef(0);
+  const resolver = useRef<((v: string) => void) | null>(null);
+  const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+
+  useEffect(() => {
+    try { const c = sessionStorage.getItem("kidSurahList"); if (c) setList(JSON.parse(c)); } catch { /* ignore */ }
+    fetch("https://api.alquran.cloud/v1/surah").then(r => r.json()).then(j => {
+      const d = (j?.data ?? []).filter((x: SMeta) => x.number >= 78).map((x: SMeta) => ({ number: x.number, englishName: x.englishName, name: x.name, numberOfAyahs: x.numberOfAyahs }));
+      setList(d); try { sessionStorage.setItem("kidSurahList", JSON.stringify(d)); } catch { /* ignore */ }
+    }).catch(() => {});
+    void loadKidStars().then(setStars);
+    return () => { runId.current++; try { audioRef.current?.pause(); } catch { /* ignore */ } };
+  }, []);
+  useEffect(() => { if (cur !== null) lineRefs.current[cur]?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [cur]);
+
+  function play(url: string, id: number): Promise<void> {
+    return new Promise(res => {
+      if (runId.current !== id) { res(); return; }
+      const a = audioRef.current ?? new Audio(); audioRef.current = a;
+      const done = () => { a.onended = null; a.onerror = null; res(); };
+      a.onended = done; a.onerror = done; a.src = url;
+      a.play().catch(done);
+    });
+  }
+  function cue(key: string, id: number) {
+    let lang = "en"; try { lang = (document.documentElement.lang || "en").slice(0, 2).toLowerCase(); } catch { /* ignore */ }
+    const set = CUES[lang] ? lang : "en";
+    const text = CUES[set]![key] ?? CUES.en![key]!;
+    return play(`/api/tts?text=${encodeURIComponent(text)}&lang=${set}&who=kid`, id);
+  }
+  function askFor(kind: "show" | "check"): Promise<string> { return new Promise(r => { resolver.current = r; setAsk(kind); }); }
+  function answer(v: string) { const r = resolver.current; resolver.current = null; setAsk(null); setCountdown(null); r?.(v); }
+  async function playRange(a: number, b: number, id: number, A: Ayah[]) {
+    for (let i = a; i <= b; i++) { if (runId.current !== id) return; setCur(i); await play(AUDIO(A[i]!.g), id); await wait(300); }
+    setCur(null);
+  }
+  async function check(a: number, b: number, id: number, A: Ayah[], first: boolean): Promise<boolean | null> {
+    setCur(null); setHide([a, b]);
+    await cue(first ? "now" : "tryAgain", id);
+    if (runId.current !== id) return null;
+    const words = A.slice(a, b + 1).reduce((n, x) => n + x.text.trim().split(/\s+/).length, 0);
+    const secs = Math.min(40, Math.max(8, words + 4));
+    const timer = new Promise<string>(res => {
+      let left = secs; setCountdown(left);
+      const t = setInterval(() => {
+        left--;
+        if (runId.current !== id || !resolver.current) { clearInterval(t); res("x"); return; }
+        if (left <= 0) { clearInterval(t); res("time"); return; }
+        setCountdown(left);
+      }, 1000);
+    });
+    await Promise.race([askFor("show"), timer]);
+    resolver.current = null; setAsk(null); setCountdown(null);
+    if (runId.current !== id) return null;
+    setHide(null);
+    void cue("ask", id);
+    const v = await askFor("check");
+    if (runId.current !== id) return null;
+    return v === "yes";
+  }
+  async function drill(a: number, b: number, first: number, again: number, id: number, A: Ayah[], maxMiss = 99): Promise<"ok" | "fail" | null> {
+    let round = 0;
+    while (runId.current === id) {
+      if (round > 0) { setMsg("Let's listen again"); await cue("again", id); }
+      const reps = round === 0 ? first : again;
+      for (let r = 0; r < reps; r++) { if (runId.current !== id) return null; setMsg(`Listen ${r + 1} of ${reps}`); await playRange(a, b, id, A); }
+      if (runId.current !== id) return null;
+      setMsg("");
+      const ok = await check(a, b, id, A, round === 0);
+      if (ok === null) return null;
+      if (ok) return "ok";
+      round++; if (round >= maxMiss) return "fail";
+    }
+    return null;
+  }
+  async function learn(n: number, A: Ayah[], id: number) {
+    const key = `kidHifzPos_${n}`;
+    let start = 0; try { start = Math.min(A.length - 1, Number(localStorage.getItem(key)) || 0); } catch { /* ignore */ }
+    for (let i = start; i < A.length; i++) {
+      if (await drill(i, i, 3, 2, id, A) === null) return;
+      if (i > 0 && i < A.length - 1) { if (await drill(Math.max(0, i - 2), i, 2, 2, id, A) === null) return; }
+      try { localStorage.setItem(key, String(i + 1)); } catch { /* ignore */ }
+    }
+    if (A.length > 1) {
+      if (A.length <= 10) {
+        const r = await drill(0, A.length - 1, 3, 2, id, A, 3);
+        if (r === null) return;
+        if (r === "fail") { try { localStorage.removeItem(key); } catch { /* ignore */ } setMsg("Good try! Let's practise again next time."); await cue("tryLater", id); setAsk("end"); return; }
+      } else { setMsg("Say it along"); await playRange(0, A.length - 1, id, A); if (runId.current !== id) return; }
+    }
+    try { localStorage.removeItem(key); } catch { /* ignore */ }
+    void addKidStar(n); setStars(s => (s.includes(n) ? s : [...s, n]));
+    setMsg("MashaAllah! You learned it! ⭐"); await cue("well", id); setAsk("end");
+  }
+  async function along(A: Ayah[], id: number) {
+    for (let r = 0; r < 2; r++) { if (runId.current !== id) return; setMsg(`Say it along · ${r + 1} of 2`); await playRange(0, A.length - 1, id, A); }
+    if (runId.current !== id) return;
+    setMsg("MashaAllah! ⭐"); await cue("well", id); setAsk("end");
+  }
+  async function open(s: SMeta) {
+    const id = ++runId.current;
+    setActive(s); setAyahs(null); setMsg("Loading…"); setAsk(null); setHide(null); setCur(null);
+    try {
+      const j = await fetch(`https://api.alquran.cloud/v1/surah/${s.number}/quran-uthmani`).then(r => r.json());
+      const A: Ayah[] = (j?.data?.ayahs ?? []).map((x: any, i: number) => {
+        let t = String(x.text);
+        if (i === 0 && s.number !== 1 && s.number !== 9) { const w = t.split(/\s+/); if (w.length > 4 && w[0]!.startsWith("بِسْمِ")) t = w.slice(4).join(" "); }
+        return { text: t, g: Number(x.number) };
+      });
+      if (runId.current !== id) return;
+      setAyahs(A); setMsg("");
+      if (stars.includes(s.number)) await along(A, id); else await learn(s.number, A, id);
+    } catch { setMsg("Could not load. Check your internet."); setAsk("end"); }
+  }
+  function exit() {
+    runId.current++; try { audioRef.current?.pause(); } catch { /* ignore */ }
+    resolver.current = null; setAsk(null); setCountdown(null); setActive(null); setAyahs(null); setCur(null); setHide(null); setMsg("");
+  }
+
+  if (active) {
+    const controls = (
+      <div className="fixed inset-x-3 bottom-[92px] z-[55] mx-auto max-w-md rounded-3xl border-2 border-foreground bg-background p-3 shadow-lg lg:bottom-6">
+        {msg && <p className="text-center text-base font-bold">{msg}</p>}
+        {ask === "show" && <button type="button" onClick={() => answer("show")} className="mt-2 h-14 w-full rounded-2xl bg-primary text-lg font-bold">👀 Show me{countdown ? ` · ${countdown}` : ""}</button>}
+        {ask === "check" && <div className="mt-1"><p className="text-center font-serif text-2xl">Did you get it?</p><div className="mt-2 flex gap-2"><button type="button" onClick={() => answer("yes")} className="h-14 flex-1 rounded-2xl bg-secondary text-lg font-bold text-secondary-foreground">👍 Yes</button><button type="button" onClick={() => answer("again")} className="h-14 flex-1 rounded-2xl border-2 border-foreground text-lg font-bold">🔁 Again</button></div></div>}
+        {ask === "end" && <button type="button" onClick={exit} className="mt-2 h-14 w-full rounded-2xl bg-primary text-lg font-bold">Back to my surahs</button>}
+      </div>
+    );
+    return <div className="pb-48">
+      <div className="flex items-center gap-3"><button type="button" aria-label="Back" onClick={exit} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground"><ArrowLeft className="size-5"/></button><div className="min-w-0"><h1 className="truncate font-serif text-3xl leading-none">{active.englishName}</h1><p className="text-sm text-muted-foreground">{stars.includes(active.number) ? "Say it along ⭐" : "Learning step by step"}</p></div><span className="ml-auto font-arabic text-3xl" lang="ar" dir="rtl">{active.name}</span></div>
+      <div className="mt-4 space-y-3 rounded-3xl border-2 border-foreground bg-background p-4" dir="rtl" lang="ar">
+        {!ayahs ? <p className="text-center text-sm" dir="ltr">Loading…</p> : ayahs.map((x, i) => {
+          const hidden = hide && i >= hide[0] && i <= hide[1];
+          return <p key={i} ref={el => { lineRefs.current[i] = el; }} className={cx("rounded-2xl px-3 py-2 font-arabic text-3xl leading-loose transition", cur === i && "bg-primary/40", hidden && "select-none blur-md")}>{x.text} <span className="text-base text-muted-foreground">﴿{i + 1}﴾</span></p>;
+        })}
+      </div>
+      {typeof document !== "undefined" && createPortal(controls, document.body)}
+    </div>;
+  }
+
+  const byNum = new Map(list.map(s => [s.number, s]));
+  return <div>
+    <div className="rounded-3xl border-2 border-foreground bg-primary p-5">
+      <p className="text-xs font-bold uppercase">My Qur'an</p>
+      <h1 className="mt-1 font-serif text-3xl leading-tight">Learn a surah, one step at a time 📖</h1>
+      <p className="mt-1 text-sm">You have {stars.length} ⭐ {stars.length === 1 ? "surah" : "surahs"}</p>
+    </div>
+    <div className="mt-4 grid grid-cols-2 gap-3">
+      {ORDER.map((n, k) => {
+        const s = byNum.get(n); if (!s) return null;
+        const done = stars.includes(n);
+        const open1 = k === 0 || done || stars.includes(ORDER[k - 1]!);
+        const next = open1 && !done;
+        return <button key={n} type="button" disabled={!open1} onClick={() => void open(s)} className={cx("flex min-h-32 flex-col justify-between rounded-3xl border-2 border-foreground p-3 text-left transition active:scale-95", next ? "bg-primary" : done ? "bg-secondary/15" : "bg-background opacity-50")}>
+          <span className="flex items-start justify-between"><span className="grid size-8 place-items-center rounded-full border-2 border-foreground text-xs font-bold">{n}</span><span className="text-xl">{done ? "⭐" : next ? "✨" : "🔒"}</span></span>
+          <span><span className="block font-arabic text-2xl" lang="ar" dir="rtl">{s.name}</span><b className="block truncate text-sm">{s.englishName}</b><small className="text-xs">{done ? "Say it along" : next ? "Learn next" : `${s.numberOfAyahs} ayat`}</small></span>
+        </button>;
+      })}
+    </div>
+  </div>;
+}

@@ -1,4 +1,5 @@
 import { callPremium as refCall } from "@/components/premium";
+import { KidHifz } from "./kid-hifz";
 import { PromoBox } from "@/components/promo-box";
 import { IlmBot } from "@/components/ilmbot";
 import { NotifBell } from "@/components/notif-center";
@@ -140,14 +141,14 @@ function AchievementsTab() {
 import { cn } from "@/lib/utils";
 import { awardXp } from "@/lib/xp";
 
-type Screen = "home" | "you" | "kidrank" | "study" | "play" | "quests" | "hifz" | "halaqah" | "chatrooms" | "challenge" | "library" | "wisdom" | "bot" | "community" | "progress" | "rewards" | "ramadan" | "family" | "settings" | "cards" | "kidgames" | "games" | "kidprogress";
+type Screen = "home" | "you" | "kidrank" | "study" | "play" | "quests" | "hifz" | "halaqah" | "chatrooms" | "challenge" | "library" | "wisdom" | "bot" | "community" | "progress" | "rewards" | "ramadan" | "family" | "settings" | "cards" | "kidgames" | "games" | "kidprogress" | "kidquran";
 type QuizStep = "choose" | "topics" | "difficulty" | "lobby" | "question" | "reveal" | "results" | "badge";
 
 const topics = ["Aqeedah", "Hadith", "Seerah", "Fiqh", "Arabic", "Qur’an", "Tafsir", "Dua"];
-const KID_SCREENS = ["kidrank", "home", "kidgames", "study", "library", "settings", "you", "kidprogress"];
+const KID_SCREENS = ["kidrank", "home", "kidgames", "study", "library", "settings", "you", "kidprogress", "kidquran"];
 const kidNav = [
   { label: "Learn & play", items: [["home", "Home", Home], ["kidrank", "Leaderboard", Trophy], ["kidgames", "Games", Play], ["study", "Study", GraduationCap], ["library", "Library", Library]] },
-  { label: "You", items: [["you", "Me", CircleUserRound], ["kidprogress", "My stars & badges", YAward], ["settings", "Settings", Settings]] },
+  { label: "You", items: [["kidquran", "My Qur'an", BookOpen], ["you", "Me", CircleUserRound], ["kidprogress", "My stars & badges", YAward], ["settings", "Settings", Settings]] },
 ] as const;
 const navGroups = [
   { label: "Today", items: [["home", "Today", Home], ["quests", "Quest map", Sparkles], ["ramadan", "Ramadan", MoonStar], ["cards", "Cards", CardsIcon]] },
@@ -241,6 +242,7 @@ export function IlmStationApp() {
         {screen === "community" && <CommunityScreen go={selectScreen} onShare={openShare} />}
         {screen === "you" && <YouScreen go={selectScreen} />}
         {screen === "kidprogress" && <KidProgressScreen />}
+        {screen === "kidquran" && <KidHifz />}
         {screen === "progress" && <ProgressScreen onShare={openShare} />}
         {screen === "rewards" && <RewardsScreen />}
         {screen === "ramadan" && <RamadanScreen />}
@@ -266,7 +268,7 @@ function Sidebar({ current, onSelect, className, kid }: { current: Screen; onSel
 }
 
 function MobileNav({ current, onSelect, kid }: { current: Screen; onSelect: (s: Screen) => void; kid?: boolean }) {
-  const items: [Screen, string, typeof Home][] = kid ? [["home", "Home", Home], ["kidgames", "Games", Play], ["study", "Study", GraduationCap], ["library", "Library", Library], ["you", "Me", CircleUserRound]] : [["home", "Today", Home], ["hifz", "Qur’an", BookOpen], ["study", "Study", GraduationCap], ["play", "Play", Play], ["you", "You", CircleUserRound]];
+  const items: [Screen, string, typeof Home][] = kid ? [["home", "Home", Home], ["kidquran", "Qur'an", BookOpen], ["kidgames", "Games", Play], ["study", "Study", GraduationCap], ["library", "Library", Library], ["you", "Me", CircleUserRound]] : [["home", "Today", Home], ["hifz", "Qur’an", BookOpen], ["study", "Study", GraduationCap], ["play", "Play", Play], ["you", "You", CircleUserRound]];
   return <nav className="fixed inset-x-3 z-30 flex items-stretch justify-between gap-0.5 rounded-[26px] border border-foreground/20 bg-background/95 px-1.5 py-1.5 shadow-[0_6px_24px_rgba(0,0,0,0.18)] backdrop-blur lg:hidden" style={{ bottom: "calc(env(safe-area-inset-bottom) + 10px)" }}>{items.map(([id, label, Icon]) => { const on = current === id; return <button key={id} onClick={() => onSelect(id)} aria-current={on ? "page" : undefined} aria-label={label} className={cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-0.5 text-[11px] leading-none transition-colors", on ? "font-bold text-foreground" : "text-muted-foreground")}><span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-primary")}><Icon className="size-5 shrink-0" /></span><span className="max-w-full truncate px-0.5">{label}</span></button>; })}</nav>;
 }
 

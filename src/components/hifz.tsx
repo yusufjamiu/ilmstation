@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { auth as hAuth, db as hDb } from "@/lib/firebase";
-import { doc as hDoc, setDoc as hSet, updateDoc as hUpdate, deleteField as hDel, FieldPath as hPath } from "firebase/firestore";
+import { getDoc as hGet, arrayUnion as hUnion, doc as hDoc, setDoc as hSet, updateDoc as hUpdate, deleteField as hDel, FieldPath as hPath } from "firebase/firestore";
 import "@/lib/cloud-speech";
 import { quranEdition } from "@/components/language";
 import { LockableSelect } from "@/components/premium";
@@ -1406,4 +1406,15 @@ export async function addMemorised(items: { surah: number; ayah: number }[]): Pr
   const progress: Record<string, Rec> = {};
   for (const it of items) progress[keyFor(it.surah, it.ayah - 1)] = { mark: "good", level: intervals.length, due: today, last: today };
   try { await hSet(hDoc(hDb, "hifz", u.uid), { progress }, { merge: true }); return true; } catch { return false; }
+}
+
+/** Kids Hifz: starred surahs. */
+export async function loadKidStars(): Promise<number[]> {
+  try { await (hAuth as any).authStateReady?.(); } catch { /* ignore */ }
+  const u = hAuth.currentUser; if (!u) return [];
+  try { const snap = await hGet(hDoc(hDb, "hifz", u.uid)); return ((snap.data() as any)?.kidStars ?? []) as number[]; } catch { return []; }
+}
+export async function addKidStar(n: number) {
+  const u = hAuth.currentUser; if (!u) return;
+  try { await hSet(hDoc(hDb, "hifz", u.uid), { kidStars: hUnion(n) }, { merge: true }); } catch { /* ignore */ }
 }
