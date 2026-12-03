@@ -92,11 +92,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://www.ilmstation.com/" },
       { property: "og:site_name", content: "IlmStation" },
-      { property: "og:image", content: "https://www.ilmstation.com/og-image.png" },
+      { property: "og:image", content: "https://www.ilmstation.com/og-image.png?v=2" },
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:image", content: "https://www.ilmstation.com/og-image.png" },
+      { name: "twitter:image", content: "https://www.ilmstation.com/og-image.png?v=2" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
