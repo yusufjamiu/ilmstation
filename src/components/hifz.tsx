@@ -665,11 +665,53 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
     nextVerse("good");
   }
 
-  /** Listen mode, new Hifz: hear the verse 5 times, link it with the previous one 3 times, then check yourself. No microphone. */
+  /** Spoken cues in the app language (ElevenLabs via /api/tts, cached). */
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const CUES: Record<string, Record<string, string>> = {
+    en: { now: "Now recite it without looking.", ask: "Did you get it right?", again: "Listen again.", tryAgain: "Try again without looking." },
+    ar: { now: "الآن اقرأها دون أن تنظر.", ask: "هل قرأتها صحيحة؟", again: "استمع مرة أخرى.", tryAgain: "حاول مرة أخرى دون أن تنظر." },
+    fr: { now: "Maintenant, récite-le sans regarder.", ask: "As-tu réussi ?", again: "Écoute encore.", tryAgain: "Essaie encore sans regarder." },
+    ur: { now: "اب بغیر دیکھے پڑھیں۔", ask: "کیا آپ نے صحیح پڑھا؟", again: "دوبارہ سنیں۔", tryAgain: "بغیر دیکھے دوبارہ کوشش کریں۔" },
+    ha: { now: "Yanzu karanta ba tare da kallo ba.", ask: "Ka samu daidai?", again: "Saurara kuma.", tryAgain: "Sake gwadawa ba tare da kallo ba." },
+    id: { now: "Sekarang bacalah tanpa melihat.", ask: "Apakah kamu benar?", again: "Dengarkan lagi.", tryAgain: "Coba lagi tanpa melihat." },
+  };
+  function sayCue(key: string): Promise<void> {
+    return new Promise(resolve => {
+      let lang = "en"; try { lang = (document.documentElement.lang || "en").slice(0, 2).toLowerCase(); } catch { /* ignore */ }
+      const set = CUES[lang] ? lang : "en";
+      const text = CUES[set]![key] ?? CUES.en![key]!;
+      const a = new Audio(`/api/tts?text=${encodeURIComponent(text)}&lang=${set}&who=adult`);
+      extraAudioRef.current = a;
+      let t: any;
+      const done = () => { clearTimeout(t); resolve(); };
+      t = setTimeout(done, 7000);
+      a.addEventListener("ended", done); a.addEventListener("error", done);
+      a.play().catch(done);
+    });
+  }
+  function runCountdown(secs: number): Promise<string> {
+    return new Promise(res => {
+      let left = secs; setCountdown(left);
+      const t = setInterval(() => {
+        left--;
+        if (autoStopRef.current || left <= 0 || !selfResolve.current) { clearInterval(t); setCountdown(null); res("time"); return; }
+        setCountdown(left);
+      }, 1000);
+    });
+  }
+  async function blindStep(secs: number, cue: string) {
+    await sayCue(cue);
+    if (autoStopRef.current) return;
+    await Promise.race([askSelf("show"), runCountdown(secs)]);
+    selfResolve.current = null; setSelfAsk(null); setCountdown(null);
+  }
+
+  /** Listen mode, new Hifz: hear the verse 5 times, link it 3 times, recite in your head, check. */
   async function runListenVerse() {
     if (!verse) return;
     autoStopRef.current = false;
     if (recital.current) recital.current.loop = false;
+    const secs = Math.min(30, Math.max(8, verse.arabic.trim().split(/\s+/).length + 3));
     setStage("study"); setRevealed(true); setAutoPhase("visible");
     for (let i = 0; i < 5 && !autoStopRef.current; i++) { setRetryNote(`Listen ${i + 1} of 5`); await playRecital(); await delay(400); }
     if (autoStopRef.current) return;
@@ -684,26 +726,36 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       await playJoinedRecital(chunk[0], chunk[1]);
       setLinkChecking(false);
     }
+    let round = 0;
+    while (!autoStopRef.current) {
+      setStage("recite"); setRevealed(false); setAutoPhase("blind"); setRetryNote("");
+      await blindStep(secs, round === 0 ? "now" : "tryAgain");
+      if (autoStopRef.current) return;
+      setRevealed(true);
+      void sayCue("ask");
+      const a = await askSelf("check");
+      if (autoStopRef.current) return;
+      if (a === "got") break;
+      round++;
+      setStage("study"); setAutoPhase("visible");
+      await sayCue("again");
+      for (let i = 0; i < 3 && !autoStopRef.current; i++) { setRetryNote(`Listen ${i + 1} of 3`); await playRecital(); await delay(400); }
+      setRetryNote("");
+    }
     if (autoStopRef.current) return;
-    setStage("recite"); setRevealed(false); setAutoPhase("blind"); setRetryNote("");
-    await askSelf("show");
-    if (autoStopRef.current) return;
-    setRevealed(true); setRetryNote("");
-    const a = await askSelf("check");
-    if (autoStopRef.current) return;
-    if (a === "again") { return runListenVerse(); }
     setAutoPhase(null);
-    nextVerse("good");
+    nextVerse(round === 0 ? "good" : "hard");
   }
-  /** Listen mode, revision: recite in your head, reveal, then mark yourself. */
+  /** Silent revision: recite in your head, reveal, then mark yourself. */
   async function runQuietReview() {
     if (!verse) return;
     autoStopRef.current = false;
-    setStage("recite"); setRevealed(false); setAutoPhase("blind"); setMarks(null); setWordsShown(0); setHintIdx(null);
-    setRetryNote("");
-    await askSelf("show");
+    const secs = Math.min(30, Math.max(8, verse.arabic.trim().split(/\s+/).length + 3));
+    setStage("recite"); setRevealed(false); setAutoPhase("blind"); setMarks(null); setWordsShown(0); setHintIdx(null); setRetryNote("");
+    await blindStep(secs, "now");
     if (autoStopRef.current) return;
-    setWordsShown(verse.arabic.trim().split(/\s+/).length); setRevealed(true); setRetryNote("");
+    setWordsShown(verse.arabic.trim().split(/\s+/).length); setRevealed(true);
+    void sayCue("ask");
     const a = await askSelf("check");
     if (autoStopRef.current) return;
     setAutoPhase(null);
@@ -1292,7 +1344,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
           </div>
         </div> : <>
         {autoActive && ((bar: any) => (typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches) ? createPortal(bar, document.body) : bar)(<div className="mb-4 flex flex-wrap items-center gap-2 border-2 border-foreground bg-secondary/10 px-4 py-3 text-sm max-sm:fixed max-sm:inset-x-3 max-sm:bottom-[92px] max-sm:z-[55] max-sm:px-3 max-sm:py-2 max-sm:mb-0 max-sm:rounded-2xl max-sm:bg-background max-sm:shadow-lg">
-          {selfAsk === "show" && <Button className="h-12 w-full text-base" onClick={() => answerSelf("show")}><Eye /> Show verse</Button>}
+          {selfAsk === "show" && <Button className="h-12 w-full text-base" onClick={() => answerSelf("show")}><Eye /> Show verse{countdown ? ` · ${countdown}s` : ""}</Button>}
           {selfAsk === "check" && <span className="flex w-full flex-wrap items-center gap-2 font-bold">Did you get it right? <Button size="sm" onClick={() => answerSelf("got")}><Check /> Got it</Button><Button size="sm" variant="outline" onClick={() => answerSelf("again")}><RotateCcw /> {reviewOnly ? "Missed it" : "Again"}</Button></span>}
           <span className={cn("flex shrink-0 items-center gap-2 font-bold", selfAsk && "hidden")}><Ear className={cn("size-4", listeningNow && "animate-pulse text-secondary")}/> {!reviewOnly ? "Listen & repeat" : (quiet || !speechSupported) ? "Silent revision" : listeningNow ? "Listening…" : linkChecking ? (autoPhase === "blind" ? "Recite both from memory" : "Repeat both together") : autoPhase === "blind" ? "Recite from memory" : "Repeat after the reciter"}</span>
           {lastLabel && !listeningNow && reviewOnly && !quiet && <span className={cn("border-2 border-foreground px-2 py-0.5 text-xs font-bold uppercase", lastLabel === "Excellent" ? "bg-secondary text-secondary-foreground" : "bg-background")}>{lastLabel}</span>}
