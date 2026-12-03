@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { auth as hAuth, db as hDb } from "@/lib/firebase";
-import { doc as hDoc, setDoc as hSet } from "firebase/firestore";
+import { doc as hDoc, setDoc as hSet, updateDoc as hUpdate, deleteField as hDel, FieldPath as hPath } from "firebase/firestore";
 import "@/lib/cloud-speech";
 import { quranEdition } from "@/components/language";
 import { LockableSelect } from "@/components/premium";
@@ -1071,6 +1071,12 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
   }
   function markKnownSurahs() {
     if (!knownPicks.length && !knownRemovals.length) { setShowKnownDialog(false); return; }
+    const u = hAuth.currentUser;
+    if (u && knownRemovals.length) {
+      const args: any[] = [];
+      for (const n of knownRemovals) { const m = allSurahs.find(x => x.number === n); if (!m) continue; for (let v = 0; v < m.ayahs; v++) args.push(new hPath("progress", keyFor(n, v)), hDel()); }
+      if (args.length) void (hUpdate as any)(hDoc(hDb, "hifz", u.uid), ...args).catch(() => {});
+    }
     setProgress(prev => {
       const next = { ...prev };
       for (const n of knownRemovals) {
