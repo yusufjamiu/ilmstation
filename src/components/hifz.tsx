@@ -356,7 +356,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
   const [breakPrompt, setBreakPrompt] = useState(false);
   const [quiet, setQuiet] = useState<boolean>(() => { try { return localStorage.getItem("hifz_quiet") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("hifz_quiet", quiet ? "1" : "0"); } catch { /* ignore */ } }, [quiet]);
-  const autoActive = speechSupported || quiet;
+  const autoActive = true;
   const showText = stage === "study" || revealed;
 
   const [hifzUid, setHifzUid] = useState<string | null>(null);
@@ -463,6 +463,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       const r = reciters.find(item => item.id === reciter) ?? reciters[0]!;
       const url = `https://cdn.islamic.network/quran/audio/${r.bitrate}/${r.id}/${meta.start + idx}.mp3`;
       const audio = new Audio(url);
+      extraAudioRef.current = audio;
       audio.playbackRate = speed;
       audio.addEventListener("ended", () => resolve());
       audio.play().catch(() => resolve());
@@ -797,6 +798,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
     });
   }
   const hintUsedRef = useRef(false);
+  const extraAudioRef = useRef<HTMLAudioElement | null>(null);
   const [selfAsk, setSelfAsk] = useState<null | "show" | "check">(null);
   const selfResolve = useRef<((v: string) => void) | null>(null);
   function askSelf(kind: "show" | "check"): Promise<string> { return new Promise(r => { selfResolve.current = r; setSelfAsk(kind); }); }
@@ -907,10 +909,10 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
 
   useEffect(() => {
     if (!autoActive || !verse || !sessionStarted) return;
-    void (quiet ? (reviewOnly ? runQuietReview() : runListenVerse()) : reviewOnly ? runAutoReview() : runAutoVerse());
-    return () => { autoStopRef.current = true; try { recital.current?.pause(); } catch { /* ignore */ } selfResolve.current?.("again"); selfResolve.current = null; setSelfAsk(null); hintResolve.current?.("no"); hintResolve.current = null; setHintAsk(false); holdResolve.current?.(); holdResolve.current = null; setHold(false); setMarks(null); setHintIdx(null); breakResolve.current?.("stop"); breakResolve.current = null; setBreakPrompt(false); try { recognitionRef.current?.stop(); } catch { /* ignore */ } };
+    void (reviewOnly ? ((quiet || !speechSupported) ? runQuietReview() : runAutoReview()) : runListenVerse());
+    return () => { autoStopRef.current = true; try { recital.current?.pause(); } catch { /* ignore */ } try { extraAudioRef.current?.pause(); } catch { /* ignore */ } selfResolve.current?.("again"); selfResolve.current = null; setSelfAsk(null); hintResolve.current?.("no"); hintResolve.current = null; setHintAsk(false); holdResolve.current?.(); holdResolve.current = null; setHold(false); setMarks(null); setHintIdx(null); breakResolve.current?.("stop"); breakResolve.current = null; setBreakPrompt(false); try { recognitionRef.current?.stop(); } catch { /* ignore */ } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, verseIndex, autoActive, reviewOnly, sessionStarted, quiet]);
+  }, [active, verseIndex, autoActive, reviewOnly, sessionStarted]);
 
 
   const today = dayKey();
@@ -1077,7 +1079,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       return { ...prev, [key]: { mark, level, due, last: today } };
     });
     setActivity(prev => ({ ...prev, [today]: (prev[today] ?? 0) + 1 }));
-    if (mark === "good" && !hintUsedRef.current && !quiet) void awardXp("hifz");
+    if (mark === "good" && !hintUsedRef.current) void awardXp("hifz");
     hintUsedRef.current = false;
     if (!reviewOnly) setNewCounts(prev => ({ ...prev, [today]: (prev[today] ?? 0) + 1 }));
     const finishedSurah = active;
@@ -1152,7 +1154,7 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
       <p className="text-xs font-bold uppercase max-sm:hidden">IlmStation / Memorisation</p>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-3"><h1 className="font-serif text-4xl leading-none max-sm:text-3xl sm:text-5xl">{section === "revision" ? "Revision" : "Hifz workspace"}</h1>{(active !== null || setup !== null) && <Button variant="outline" size="sm" onClick={() => { autoStopRef.current = true; stopRecording(); setActive(null); setSetup(null); setDone(false); }}><ArrowLeft /> Workspace</Button>}</div>
     </header>
-    {!speechSupported && !quiet && <div className="mt-4 border-2 border-foreground bg-destructive/10 p-4"><p className="text-xs font-bold uppercase text-destructive">Browser not supported</p><p className="mt-1 font-serif text-2xl">Please open IlmStation in Chrome or Edge</p><p className="mt-2 text-sm text-muted-foreground">Hifz listens to your recitation and checks it word by word. Use Chrome or Edge on a computer or Android phone, or Safari on iPhone with Siri & Dictation turned on (Settings → Siri).</p><Button className="mt-3" size="sm" onClick={() => setQuiet(true)}>Use Listen mode instead (no microphone)</Button></div>}
+    {false && !speechSupported && <div className="mt-4 border-2 border-foreground bg-destructive/10 p-4"><p className="text-xs font-bold uppercase text-destructive">Browser not supported</p><p className="mt-1 font-serif text-2xl">Please open IlmStation in Chrome or Edge</p><p className="mt-2 text-sm text-muted-foreground">Hifz listens to your recitation and checks it word by word. Use Chrome or Edge on a computer or Android phone, or Safari on iPhone with Siri & Dictation turned on (Settings → Siri).</p><Button className="mt-3" size="sm" onClick={() => setQuiet(true)}>Use Listen mode instead (no microphone)</Button></div>}
 
     {setupMeta ? <div className="mt-6 max-w-2xl border-2 border-foreground bg-background shadow-brutal">
       <div className="flex items-center justify-between gap-3 border-b-2 border-foreground bg-muted px-5 py-3"><div className="min-w-0"><p className="text-xs font-bold uppercase text-muted-foreground">Surah {setupMeta.number} · {setupMeta.ayahs} ayat</p><h2 className="font-serif text-3xl">{setupMeta.name}</h2></div><span className="font-arabic text-3xl" lang="ar" dir="rtl">{setupMeta.arabic}</span></div>
@@ -1241,7 +1243,8 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
               <h3 className="mt-1 font-serif text-3xl">{surahName(b.surah)} <span className="text-lg font-normal">· ayat {b.from + 1}–{b.to + 1}</span></h3>
               <p className="mt-2 text-sm max-sm:hidden">Newest first, then back toward Al-Fatiha, then around again. Each session ends with the surah you're memorising, which is required before new Hifz.</p>
               <div className="mt-4 flex flex-wrap items-center gap-2 max-sm:order-2"><Timer className="size-4"/><span className="text-xs font-bold uppercase">Session length</span>{REVISION_MINUTE_OPTIONS.map(m => <Button key={m} size="sm" variant={plan.revisionMinutes === m ? "default" : "outline"} onClick={() => setPlan(p => ({ ...p, revisionMinutes: m }))}>{formatMinutes(m)}</Button>)}</div>
-              <div className="mt-4 border-2 border-foreground bg-background p-3 text-sm max-sm:order-2"><p className="text-xs font-bold uppercase">Audio correction</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant={plan.audioCorrection ? "default" : "outline"} aria-pressed={plan.audioCorrection} onClick={() => setPlan(p => ({ ...p, audioCorrection: true }))}>On</Button><Button size="sm" variant={!plan.audioCorrection ? "default" : "outline"} aria-pressed={!plan.audioCorrection} onClick={() => setPlan(p => ({ ...p, audioCorrection: false }))}>Off</Button></div><p className="mt-2 text-muted-foreground">{plan.audioCorrection ? "If you slip, you say the verse again, and after 3 tries the reciter reads it for you." : "No reciter and no repeating. Words you miss turn red, then you move on to the next verse."}</p></div>
+              <div className="mt-4 border-2 border-foreground bg-background p-3 text-sm max-sm:order-2"><p className="text-xs font-bold uppercase">How do you want to revise?</p><div className="mt-2 flex flex-wrap gap-2">{speechSupported && <Button size="sm" variant={!quiet ? "default" : "outline"} onClick={() => setQuiet(false)}><Mic /> Out loud</Button>}<Button size="sm" variant={quiet || !speechSupported ? "default" : "outline"} onClick={() => setQuiet(true)}><EyeOff /> Silently</Button></div><p className="mt-2 text-muted-foreground">{quiet || !speechSupported ? "Recite in your head, tap Show verse, then mark yourself." : "The app listens and checks you word by word."}</p></div>
+              <div className={cn("mt-4 border-2 border-foreground bg-background p-3 text-sm max-sm:order-2", quiet && "hidden")}><p className="text-xs font-bold uppercase">Audio correction</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant={plan.audioCorrection ? "default" : "outline"} aria-pressed={plan.audioCorrection} onClick={() => setPlan(p => ({ ...p, audioCorrection: true }))}>On</Button><Button size="sm" variant={!plan.audioCorrection ? "default" : "outline"} aria-pressed={!plan.audioCorrection} onClick={() => setPlan(p => ({ ...p, audioCorrection: false }))}>Off</Button></div><p className="mt-2 text-muted-foreground">{plan.audioCorrection ? "If you slip, you say the verse again, and after 3 tries the reciter reads it for you." : "No reciter and no repeating. Words you miss turn red, then you move on to the next verse."}</p></div>
               <Button className="mt-4 bg-foreground text-background max-sm:order-1 max-sm:h-12" onClick={beginTimedRevision}><RotateCcw /> Start {formatMinutes(plan.revisionMinutes)} revision</Button>
             </section>
             <section className={cn(tile, "bg-background")}>
@@ -1289,14 +1292,13 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
           </div>
         </div> : <>
         {autoActive && ((bar: any) => (typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches) ? createPortal(bar, document.body) : bar)(<div className="mb-4 flex flex-wrap items-center gap-2 border-2 border-foreground bg-secondary/10 px-4 py-3 text-sm max-sm:fixed max-sm:inset-x-3 max-sm:bottom-[92px] max-sm:z-[55] max-sm:px-3 max-sm:py-2 max-sm:mb-0 max-sm:rounded-2xl max-sm:bg-background max-sm:shadow-lg">
-          <span className="flex w-full items-center justify-between gap-2"><span className="inline-flex overflow-hidden rounded-full border-2 border-foreground text-xs font-bold">{speechSupported && <button type="button" onClick={() => setQuiet(false)} className={cn("flex items-center gap-1 px-3 py-1", !quiet && "bg-foreground text-background")}><Mic className="size-3.5"/> Mic</button>}<button type="button" onClick={() => setQuiet(true)} className={cn("flex items-center gap-1 px-3 py-1", quiet && "bg-foreground text-background")}><Volume2 className="size-3.5"/> Listen</button></span>{quiet && <span className="text-[11px] text-muted-foreground">No XP in Listen mode</span>}</span>
           {selfAsk === "show" && <Button size="sm" onClick={() => answerSelf("show")}><Eye /> Show verse</Button>}
           {selfAsk === "check" && <span className="flex w-full flex-wrap items-center gap-2 font-bold">Did you get it right? <Button size="sm" onClick={() => answerSelf("got")}><Check /> Got it</Button><Button size="sm" variant="outline" onClick={() => answerSelf("again")}><RotateCcw /> {reviewOnly ? "Missed it" : "Again"}</Button></span>}
-          <span className="flex shrink-0 items-center gap-2 font-bold"><Ear className={cn("size-4", listeningNow && "animate-pulse text-secondary")}/> {quiet ? (reviewOnly ? "Quiet revision" : "Listen & repeat") : listeningNow ? "Listening…" : linkChecking ? (autoPhase === "blind" ? "Recite both from memory" : "Repeat both together") : autoPhase === "blind" ? "Recite from memory" : "Repeat after the reciter"}</span>
-          {lastLabel && !listeningNow && <span className={cn("border-2 border-foreground px-2 py-0.5 text-xs font-bold uppercase", lastLabel === "Excellent" ? "bg-secondary text-secondary-foreground" : "bg-background")}>{lastLabel}</span>}
+          <span className="flex shrink-0 items-center gap-2 font-bold"><Ear className={cn("size-4", listeningNow && "animate-pulse text-secondary")}/> {!reviewOnly ? "Listen & repeat" : (quiet || !speechSupported) ? "Silent revision" : listeningNow ? "Listening…" : linkChecking ? (autoPhase === "blind" ? "Recite both from memory" : "Repeat both together") : autoPhase === "blind" ? "Recite from memory" : "Repeat after the reciter"}</span>
+          {lastLabel && !listeningNow && reviewOnly && !quiet && <span className={cn("border-2 border-foreground px-2 py-0.5 text-xs font-bold uppercase", lastLabel === "Excellent" ? "bg-secondary text-secondary-foreground" : "bg-background")}>{lastLabel}</span>}
           {reviewOnly && canSkip && <Button size="sm" variant="outline" onClick={skipVerse}>Skip this verse</Button>}
           {retryNote && <span className="border-2 border-foreground bg-primary px-2 py-0.5 text-xs font-bold uppercase">{retryNote}</span>}
-          {recordError && <span className="w-full rounded-xl bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive sm:hidden">Microphone is blocked. Tap the lock icon next to the web address, then Permissions, Microphone, Allow. Then reload the page.</span>}
+          {recordError && reviewOnly && !quiet && <span className="w-full rounded-xl bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive sm:hidden">Microphone is blocked. Tap the lock icon next to the web address, then Permissions, Microphone, Allow. Then reload the page.</span>}
           {hintAsk && <span className="flex w-full flex-wrap items-center gap-2 border-2 border-foreground bg-primary px-3 py-2 font-bold max-sm:rounded-xl max-sm:px-2 max-sm:py-1.5 max-sm:text-xs">Stuck?<span className="max-sm:hidden"> Want a reminder of the next word?</span> <Button size="sm" className="max-sm:h-8 max-sm:px-2.5 max-sm:text-xs" onClick={() => answerHint("yes")}>Show next word</Button><Button size="sm" variant="outline" className="max-sm:h-8 max-sm:px-2.5 max-sm:text-xs" onClick={() => answerHint("no")}>I'll try</Button><Button size="sm" variant="ghost" className="max-sm:h-8 max-sm:px-2 max-sm:text-xs" onClick={() => answerHint("skip")}>Skip verse</Button></span>}
           {holdAfterMistake && <Button size="sm" onClick={() => holdResolve.current?.()}>Next verse <ArrowRight /></Button>}
           {holdAfterMistake && <div className="fixed inset-x-0 bottom-[88px] z-40 mx-auto max-w-md px-3 max-sm:hidden lg:bottom-6">
