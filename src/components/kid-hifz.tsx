@@ -16,6 +16,13 @@ const CUES: Record<string, Record<string, string>> = {
   ur: { now: "اب بغیر دیکھے پڑھو!", ask: "کیا تم نے یاد کر لیا؟", again: "چلو دوبارہ سنتے ہیں۔", tryAgain: "بغیر دیکھے دوبارہ کوشش کرو!", well: "ماشاءاللہ! شاباش!", tryLater: "اچھی کوشش! اگلی بار پھر مشق کریں گے۔" },
   ha: { now: "Yanzu karanta ba tare da kallo ba!", ask: "Ka iya?", again: "Mu sake saurara.", tryAgain: "Sake gwadawa ba tare da kallo ba!", well: "Masha Allah! Madalla!", tryLater: "Kyakkyawan ƙoƙari! Za mu sake yi nan gaba." },
   id: { now: "Sekarang baca tanpa melihat!", ask: "Sudah hafal?", again: "Ayo dengarkan lagi.", tryAgain: "Coba lagi tanpa melihat!", well: "Masya Allah! Hebat!", tryLater: "Bagus! Kita latihan lagi nanti ya." },
+  yo: { now: "Nísinsìnyí, ka á láì wò ó!", ask: "Ṣé o mọ̀ ọ́n?", again: "Jẹ́ ká tún gbọ́ ọ.", tryAgain: "Tún gbìyànjú láì wò ó!", well: "Masha Allah! O ṣe dáadáa!", tryLater: "O gbìyànjú dáadáa! A ó tún kọ́ ọ nígbà míì." },
+  ig: { now: "Ugbu a, gụọ ya n'enweghị ile anya!", ask: "Ị maara ya?", again: "Ka anyị gee ntị ọzọ.", tryAgain: "Nwaa ọzọ n'enweghị ile anya!", well: "Masha Allah! Ị mere nke ọma!", tryLater: "Ị nwara nke ọma! Anyị ga-amụ ya ọzọ oge ọzọ." },
+  tl: { now: "Ngayon, bigkasin mo nang hindi tumitingin!", ask: "Nakuha mo ba?", again: "Makinig tayo ulit.", tryAgain: "Subukan ulit nang hindi tumitingin!", well: "Masha Allah! Ang galing mo!", tryLater: "Magaling ang pagsubok mo! Magsanay tayo ulit sa susunod." },
+  tr: { now: "Şimdi bakmadan oku!", ask: "Ezberledin mi?", again: "Hadi tekrar dinleyelim.", tryAgain: "Bakmadan tekrar dene!", well: "Maşallah! Aferin!", tryLater: "Güzel deneme! Bir dahaki sefere tekrar çalışalım." },
+  sw: { now: "Sasa isome bila kuangalia!", ask: "Umeweza?", again: "Tusikilize tena.", tryAgain: "Jaribu tena bila kuangalia!", well: "Masha Allah! Hongera!", tryLater: "Jaribio zuri! Tutafanya mazoezi tena wakati ujao." },
+  bn: { now: "এখন না দেখে পড়ো!", ask: "তুমি কি পেরেছ?", again: "চলো আবার শুনি।", tryAgain: "না দেখে আবার চেষ্টা করো!", well: "মাশাআল্লাহ! খুব ভালো!", tryLater: "ভালো চেষ্টা! পরের বার আবার অনুশীলন করব।" },
+  ms: { now: "Sekarang baca tanpa melihat!", ask: "Sudah hafal?", again: "Jom dengar lagi.", tryAgain: "Cuba lagi tanpa melihat!", well: "Masya-Allah! Hebat!", tryLater: "Cubaan yang bagus! Kita berlatih lagi nanti." },
 };
 
 export function KidHifz() {
@@ -26,7 +33,7 @@ export function KidHifz() {
   const [cur, setCur] = useState<number | null>(null);
   const [hide, setHide] = useState<[number, number] | null>(null);
   const [msg, setMsg] = useState("");
-  const [ask, setAsk] = useState<null | "show" | "check" | "end">(null);
+  const [ask, setAsk] = useState<null | "show" | "check" | "end" | "goal">(null);
   const [countdown, setCountdown] = useState<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const runId = useRef(0);
@@ -65,7 +72,7 @@ export function KidHifz() {
     const text = CUES[set]![key] ?? CUES.en![key]!;
     return play(`/api/tts?text=${encodeURIComponent(text)}&lang=${set}&who=kid`, id);
   }
-  function askFor(kind: "show" | "check"): Promise<string> { return new Promise(r => { resolver.current = r; setAsk(kind); }); }
+  function askFor(kind: "show" | "check" | "goal"): Promise<string> { return new Promise(r => { resolver.current = r; setAsk(kind); }); }
   function answer(v: string) { const r = resolver.current; resolver.current = null; setAsk(null); setCountdown(null); r?.(v); }
   async function playRange(a: number, b: number, id: number, A: Ayah[]) {
     for (let i = a; i <= b; i++) { if (runId.current !== id) return; setCur(i); await play(qariUrl(A[i]!.g), id); await wait(300); }
@@ -114,13 +121,23 @@ export function KidHifz() {
     const key = `kidHifzPos_${n}`;
     let start = 0; try { start = Math.min(A.length - 1, Number(localStorage.getItem(key)) || 0); } catch { /* ignore */ }
     for (let i = start; i < A.length; i++) {
-      if (await drill(i, i, 3, 2, id, A) === null) return;
-      if (i > 0 && i < A.length - 1) { if (await drill(Math.max(0, i - 2), i, 2, 2, id, A) === null) return; }
+      if (await drill(i, i, 5, 3, id, A) === null) return;
+      if (i > 0 && i < A.length - 1) { if (await drill(0, i, 3, 3, id, A) === null) return; }
       try { localStorage.setItem(key, String(i + 1)); } catch { /* ignore */ }
+      const today = new Date().toISOString().slice(0, 10);
+      let d = { day: today, n: 0 }; try { const x = JSON.parse(localStorage.getItem("kidDaily") || "{}"); if (x.day === today) d = x; } catch { /* ignore */ }
+      d.n++; try { localStorage.setItem("kidDaily", JSON.stringify(d)); } catch { /* ignore */ }
+      if (d.n === 3 && i < A.length - 1) {
+        setHide(null); setMsg("Great job today! You learned 3 new verses ⭐"); await cue("well", id);
+        if (runId.current !== id) return;
+        const c = await askFor("goal");
+        if (runId.current !== id) return;
+        if (c === "stop") { setMsg("See you tomorrow! 👋"); setAsk("end"); return; }
+      }
     }
     if (A.length > 1) {
-      if (A.length <= 10) {
-        const r = await drill(0, A.length - 1, 3, 2, id, A, 3);
+      if (true) {
+        const r = await drill(0, A.length - 1, 5, 3, id, A, 3);
         if (r === null) return;
         if (r === "fail") { try { localStorage.removeItem(key); } catch { /* ignore */ } setMsg("Good try! Let's practise again next time."); await cue("tryLater", id); setAsk("end"); return; }
       } else { setMsg("Say it along"); await playRange(0, A.length - 1, id, A); if (runId.current !== id) return; }
@@ -160,6 +177,7 @@ export function KidHifz() {
         {msg && <p className="text-center text-base font-bold">{msg}</p>}
         {ask === "show" && <button type="button" onClick={() => answer("show")} className="mt-2 h-14 w-full rounded-2xl bg-primary text-lg font-bold">👀 Show me{countdown ? ` · ${countdown}` : ""}</button>}
         {ask === "check" && <div className="mt-1"><p className="text-center font-serif text-2xl">Did you get it?</p><div className="mt-2 flex gap-2"><button type="button" onClick={() => answer("yes")} className="h-14 flex-1 rounded-2xl bg-secondary text-lg font-bold text-secondary-foreground">👍 Yes</button><button type="button" onClick={() => answer("again")} className="h-14 flex-1 rounded-2xl border-2 border-foreground text-lg font-bold">🔁 Again</button></div></div>}
+        {ask === "goal" && <div className="mt-2 flex gap-2"><button type="button" onClick={() => answer("stop")} className="h-14 flex-1 rounded-2xl bg-primary text-base font-bold">Finish for today</button><button type="button" onClick={() => answer("more")} className="h-14 flex-1 rounded-2xl border-2 border-foreground text-base font-bold">Keep going</button></div>}
         {ask === "end" && <button type="button" onClick={exit} className="mt-2 h-14 w-full rounded-2xl bg-primary text-lg font-bold">Back to my surahs</button>}
       </div>
     );

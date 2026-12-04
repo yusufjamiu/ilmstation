@@ -675,6 +675,13 @@ export function HifzScreen({ section = "hifz", onGoRevision }: { section?: "hifz
     ur: { now: "اب بغیر دیکھے پڑھیں۔", ask: "کیا آپ نے صحیح پڑھا؟", again: "دوبارہ سنیں۔", tryAgain: "بغیر دیکھے دوبارہ کوشش کریں۔" },
     ha: { now: "Yanzu karanta ba tare da kallo ba.", ask: "Ka samu daidai?", again: "Saurara kuma.", tryAgain: "Sake gwadawa ba tare da kallo ba." },
     id: { now: "Sekarang bacalah tanpa melihat.", ask: "Apakah kamu benar?", again: "Dengarkan lagi.", tryAgain: "Coba lagi tanpa melihat." },
+    yo: { now: "Nísinsìnyí, ka á láì wò ó.", ask: "Ṣé o ṣe é dáadáa?", again: "Tún gbọ́ ọ lẹ́ẹ̀kan sí i.", tryAgain: "Tún gbìyànjú láì wò ó." },
+    ig: { now: "Ugbu a, gụọ ya n'enweghị ile anya.", ask: "Ị gụrụ ya nke ọma?", again: "Gee ntị ọzọ.", tryAgain: "Nwaa ọzọ n'enweghị ile anya." },
+    tl: { now: "Ngayon, bigkasin ito nang hindi tumitingin.", ask: "Tama ba ang pagbigkas mo?", again: "Makinig ulit.", tryAgain: "Subukan ulit nang hindi tumitingin." },
+    tr: { now: "Şimdi bakmadan oku.", ask: "Doğru okudun mu?", again: "Tekrar dinle.", tryAgain: "Bakmadan tekrar dene." },
+    sw: { now: "Sasa isome bila kuangalia.", ask: "Umeipata sawa?", again: "Sikiliza tena.", tryAgain: "Jaribu tena bila kuangalia." },
+    bn: { now: "এখন না দেখে পড়ুন।", ask: "আপনি কি ঠিকভাবে পড়েছেন?", again: "আবার শুনুন।", tryAgain: "না দেখে আবার চেষ্টা করুন।" },
+    ms: { now: "Sekarang baca tanpa melihat.", ask: "Adakah anda betul?", again: "Dengar lagi.", tryAgain: "Cuba lagi tanpa melihat." },
   };
   function sayCue(key: string): Promise<void> {
     return new Promise(resolve => {
