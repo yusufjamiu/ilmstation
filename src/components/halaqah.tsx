@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
-import { duelQuestions, duelTopics } from "@/components/challenge";
+import { duelQuestionsReady, duelTopics } from "@/components/challenge";
 
 type HQ = { q: string; options: string[]; a: number; why?: string };
 type Room = {
@@ -82,8 +82,8 @@ export function FamilyHalaqah() {
     setBusy(true);
     if (!(await consumeFeature("halaqah"))) { toast("You’ve hosted today’s free games. Go Premium to host without limits, or join someone else’s room."); setBusy(false); return; }
     try {
-      const c = newCode(); const name = await myName();
-      await setDoc(doc(db, "halaqahRooms", c), { code: c, host: uid, hostName: name, topic, status: "lobby", qIndex: 0, questions: duelQuestions(topic, rounds).map(norm), players: { [uid]: { name } }, answers: {}, qStartedAt: 0, createdAt: Date.now(), secs });
+      const c = newCode(); const name = await myName(); const qs = (await duelQuestionsReady(topic, rounds)).map(norm);
+      await setDoc(doc(db, "halaqahRooms", c), { code: c, host: uid, hostName: name, topic, status: "lobby", qIndex: 0, questions: qs, players: { [uid]: { name } }, answers: {}, qStartedAt: 0, createdAt: Date.now(), secs });
       setCode(c);
     } catch { toast.error("Couldn't create the room. Try again."); }
     setBusy(false);
@@ -103,7 +103,7 @@ export function FamilyHalaqah() {
   const answer = (i: number) => { if (!ref || !room || room.status !== "question" || left === 0 || room.answers?.[room.qIndex]?.[uid] !== undefined) return; void updateDoc(ref, { [`answers.${room.qIndex}.${uid}`]: i }).catch(() => {}); };
   const start = () => ref && void updateDoc(ref, { status: "question", qIndex: 0, qStartedAt: Date.now(), answers: {} });
   const next = () => { if (!ref || !room) return; if (room.qIndex + 1 < room.questions.length) void updateDoc(ref, { status: "question", qIndex: room.qIndex + 1, qStartedAt: Date.now() }); else void updateDoc(ref, { status: "done" }); };
-  const again = () => ref && room && void updateDoc(ref, { questions: duelQuestions(room.topic, room.questions.length).map(norm), status: "lobby", qIndex: 0, answers: {} });
+  const again = () => ref && room && void duelQuestionsReady(room.topic, room.questions.length).then((qs) => updateDoc(ref, { questions: qs.map(norm), status: "lobby", qIndex: 0, answers: {} }));
   const leave = () => { if (ref && room && !host) void updateDoc(ref, { [`players.${uid}`]: deleteField() }).catch(() => {}); setCode(""); };
   const share = async () => {
     const url = `https://www.ilmstation.com/app?halaqah=${code}`;

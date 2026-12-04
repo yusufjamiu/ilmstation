@@ -1,4 +1,5 @@
 import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
+import { DUEL_PACKS, duelSet } from "@/components/adult-quiz";
 import { consumeFeature } from "@/components/premium";
 import { awardXp } from "@/lib/xp";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -97,7 +98,15 @@ function useIncoming(myId: string | null) {
 const presenceLabel: Record<Presence, string> = { online: "Online now", "in-duel": "In a duel", away: "Away", offline: "Offline" };
 const presenceDot: Record<Presence, string> = { online: "fill-secondary text-secondary", "in-duel": "fill-primary text-primary", away: "fill-muted-foreground text-muted-foreground", offline: "fill-transparent text-muted-foreground" };
 
-const topics = ["Aqeedah", "Hadith", "Seerah", "Fiqh", "Arabic", "Qur’an", "Tafsir", "Dua"];
+const topics = DUEL_PACKS.map((p) => p.title);
+const duelCache = new Map<string, Q[]>();
+const duelLoading = new Map<string, Promise<void>>();
+function prefetchDuel(topic: string): Promise<void> {
+  if ((duelCache.get(topic)?.length ?? 0) >= 10) return Promise.resolve();
+  if (!duelLoading.has(topic)) duelLoading.set(topic, duelSet(topic, 15).then((qs) => { if (qs.length) duelCache.set(topic, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(topic); }));
+  return duelLoading.get(topic)!;
+}
+async function duelQuestionsReady(topic: string, rounds: number): Promise<Q[]> { await prefetchDuel(topic); return questionsFor(topic, rounds); }
 const levels = [
   { id: "Beginner", note: "1× points" },
   { id: "Intermediate", note: "1.5× points" },
@@ -143,6 +152,8 @@ const fallback: Q[] = [
 ];
 
 function questionsFor(topic: string, rounds: number): Q[] {
+  const cached = duelCache.get(topic);
+  if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!); }
   const pool = bank[topic] ?? fallback;
   const visual = (visualQuestions as Record<string, import("@/components/quiz-visual").VisualQuestion>)[topic];
   return Array.from({ length: rounds }, (_, i) => i === 0 && visual ? { q: visual.q, options: visual.options, a: visual.answer, visual: visual.visual, why: visual.why } : pool[(i - (visual ? 1 : 0)) % pool.length] ?? fallback[0]!);
@@ -171,7 +182,10 @@ export function ChallengeScreen() {
   const [them, setThem] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
 
-  const questions = useMemo(() => questionsFor(topic, rounds), [topic, rounds]);
+  const [bankTick, setBankTick] = useState(0);
+  const phaseRef = useRef(phase); phaseRef.current = phase;
+  useEffect(() => { void prefetchDuel(topic).then(() => { if (phaseRef.current !== "duel") setBankTick((x) => x + 1); }); }, [topic]);
+  const questions = useMemo(() => questionsFor(topic, rounds), [topic, rounds, bankTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = questions[round];
   const { players, me, myId } = usePlayers();
   const { account } = useAuth();
@@ -420,4 +434,4 @@ export function ChallengeScreen() {
   </div>;
 }
 
-export { topics as duelTopics, questionsFor as duelQuestions };
+export { topics as duelTopics, questionsFor as duelQuestions, duelQuestionsReady };

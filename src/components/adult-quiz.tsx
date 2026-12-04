@@ -2364,3 +2364,53 @@ export function trIn(lang: string, en: string, vars: Record<string, string | num
   for (const [k, v] of Object.entries(vars)) out = out.replace(`{${k}}`, String(v));
   return out;
 }
+
+/* ---------- Challenge & Halaqah: plain pick-one questions from the Games & quizzes subjects ---------- */
+export const DUEL_PACKS = PACKS.filter((p) => p.live).map((p) => ({ id: p.id, title: p.title }));
+function duelModes(pack: string): string[] {
+  const ids = (ms: Mode[]) => ms.map((m) => m.id).filter((id) => !/match|chain/.test(id));
+  if (pack === "quran") return ids(QURAN_GROUPS.flatMap(([, ms]) => ms));
+  return ids(({ hadith: HADITH_MODES, qiraah: QIRAAH_MODES, arabiyyah: ARABIYYAH_MODES, seerah: SEERAH_MODES, fiqh: FIQH_MODES, dua: DUA_MODES } as Record<string, Mode[]>)[pack] ?? []);
+}
+function duelSessionFor(pack: string, mode: string): Promise<Session> {
+  if (pack === "quran") return quranSession(mode, { level: "easy", reciter: "mixed", maxWords: 20 });
+  if (pack === "hadith") return hadithSession(mode);
+  if (pack === "qiraah") return qiraahSession(mode, "easy");
+  if (pack === "arabiyyah") return arabiyyahSession(mode);
+  if (pack === "seerah") return seerahSession(mode);
+  if (pack === "fiqh") return fiqhSession(mode);
+  return duaSession(mode);
+}
+const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("slow")), ms))]);
+export async function duelSet(packTitle: string, n: number): Promise<{ q: string; options: string[]; a: number; why: string }[]> {
+  const pack = DUEL_PACKS.find((p) => p.title === packTitle)?.id;
+  const modes = pack ? duelModes(pack) : [];
+  const out: { q: string; options: string[]; a: number; why: string }[] = [];
+  if (!pack || !modes.length) return out;
+  const sessions = new Map<string, Session>();
+  const seen = new Set<string>();
+  for (let tries = 0; out.length < n && tries < n * 6; tries++) {
+    const mode = modes[Math.floor(Math.random() * modes.length)]!;
+    try {
+      let ses = sessions.get(mode);
+      if (!ses) { ses = await within(duelSessionFor(pack, mode), 8000); sessions.set(mode, ses); }
+      const q = await within(ses.next(), 8000);
+      if (q.kind !== "choice" || q.rec || q.preRec || q.preAudio || (q.optRecs && q.optRecs.length)) continue;
+      const opts = q.options.map((o) => [o.emoji, o.label].filter(Boolean).join(" ").trim());
+      if (opts.length < 2 || opts.some((o) => !o)) continue;
+      let text = q.prompt;
+      if (q.verse && q.verse.length) {
+        const words = [...q.verse];
+        if (q.blank !== undefined) {
+          const first = (q.blankWord ?? "").split(/\s+/)[0];
+          if (first && words[q.blank] === first) words.splice(q.blank, q.blankLen ?? 1, "_____"); else words.splice(q.blank, 0, "_____");
+        }
+        text += "\n" + words.join(" ");
+      }
+      const key = text + "|" + opts.join("|");
+      if (seen.has(key)) continue; seen.add(key);
+      out.push({ q: text, options: opts, a: q.answer, why: [q.meaning, q.ref].filter(Boolean).join(" · ") });
+    } catch { /* try another */ }
+  }
+  return out;
+}
