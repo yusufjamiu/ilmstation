@@ -101,10 +101,12 @@ const presenceDot: Record<Presence, string> = { online: "fill-secondary text-sec
 const topics = DUEL_PACKS.map((p) => p.title);
 const duelCache = new Map<string, Q[]>();
 const duelLoading = new Map<string, Promise<void>>();
+const dk = (x: string) => `${x}|${(() => { try { return document.documentElement.lang || "en"; } catch { return "en"; } })()}`;
 function prefetchDuel(topic: string): Promise<void> {
-  if ((duelCache.get(topic)?.length ?? 0) >= 10) return Promise.resolve();
-  if (!duelLoading.has(topic)) duelLoading.set(topic, duelSet(topic, 15).then((qs) => { if (qs.length) duelCache.set(topic, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(topic); }));
-  return duelLoading.get(topic)!;
+  const key = dk(topic);
+  if ((duelCache.get(key)?.length ?? 0) >= 10) return Promise.resolve();
+  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 15).then((qs) => { if (qs.length) duelCache.set(key, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
+  return duelLoading.get(key)!;
 }
 async function duelQuestionsReady(topic: string, rounds: number): Promise<Q[]> { await prefetchDuel(topic); return questionsFor(topic, rounds); }
 const levels = [
@@ -152,7 +154,7 @@ const fallback: Q[] = [
 ];
 
 function questionsFor(topic: string, rounds: number): Q[] {
-  const cached = duelCache.get(topic);
+  const cached = duelCache.get(dk(topic));
   if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!); }
   const pool = bank[topic] ?? fallback;
   const visual = (visualQuestions as Record<string, import("@/components/quiz-visual").VisualQuestion>)[topic];

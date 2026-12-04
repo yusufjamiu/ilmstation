@@ -2396,9 +2396,10 @@ export async function duelSet(packTitle: string, n: number): Promise<{ q: string
       if (!ses) { ses = await within(duelSessionFor(pack, mode), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
       if (q.kind !== "choice" || q.rec || q.preRec || q.preAudio || (q.optRecs && q.optRecs.length)) continue;
-      const opts = q.options.map((o) => [o.emoji, o.label].filter(Boolean).join(" ").trim());
+      const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();
+      const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label)].filter(Boolean).join(" ").trim());
       if (opts.length < 2 || opts.some((o) => !o)) continue;
-      let text = q.prompt;
+      let text = q.pt ? (q.pt[lang] ?? q.prompt) : trIn(lang, q.prompt);
       if (q.verse && q.verse.length) {
         const words = [...q.verse];
         if (q.blank !== undefined) {
