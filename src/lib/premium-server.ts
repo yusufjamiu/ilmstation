@@ -249,7 +249,7 @@ export async function handlePremium(request: Request): Promise<Response> {
     const zone = (await a.db.doc(`profiles/${uid}`).get()).get("zone");
     const e = await ref.get();
     const isPrem = Math.max(Number(e.get("premiumUntil") ?? 0), Number(e.get("familyUntil") ?? 0)) > now;
-    const mins = pc.on === false ? 0 : zone === "kids" ? Number(pc.kidsMinutes ?? 30) : isPrem ? Number(pc.premiumMinutes ?? 0) : Number(pc.freeMinutes ?? 15);
+    const mins = pc.on === false ? 0 : isPrem ? Number(pc.premiumMinutes ?? 0) : zone === "kids" ? Number(pc.kidsMinutes ?? 30) : Number(pc.freeMinutes ?? 15);
     if (!mins) return json({ ok: true, left: -1 });
     const add = int(data.add, 0, 60);
     const pref = a.db.doc(`playtime/${uid}`);
