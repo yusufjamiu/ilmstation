@@ -178,6 +178,8 @@ export function priceLabel(p: PlanDef, country: string, cfg: PremiumConfig) {
 export async function consumeFeature(feature: string): Promise<boolean> {
   const r = (await callPremium("use", { feature })) as { ok?: boolean; error?: string; premium?: boolean };
   if (r.ok !== false || !r.error) return true;
+  let kidMode = false; try { kidMode = localStorage.getItem("ilm:kid") === "1"; } catch { /* ignore */ }
+  if (kidMode && !r.premium) { window.dispatchEvent(new CustomEvent("ilm:askGrownup", { detail: { uid: auth.currentUser?.uid ?? "" } })); return false; }
   if (r.premium) toast.error(`${r.error} Please come back tomorrow.`);
   else toast.error(`${r.error} Get Premium for more.`, { action: { label: "Go Premium", onClick: () => { window.location.href = "/app?s=rewards"; } }, duration: 8000 });
   return false;

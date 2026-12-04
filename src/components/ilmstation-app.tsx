@@ -1,4 +1,5 @@
 import { callPremium as refCall } from "@/components/premium";
+import { AskGrownUp } from "./ask-grownup";
 import { KidHifz } from "./kid-hifz";
 import { PromoBox } from "@/components/promo-box";
 import { IlmBot } from "@/components/ilmbot";
@@ -243,6 +244,7 @@ export function IlmStationApp() {
         {screen === "you" && <YouScreen go={selectScreen} />}
         {screen === "kidprogress" && <KidProgressScreen />}
         {screen === "kidquran" && <KidHifz />}
+        {isKid && <AskGrownUp />}
         {screen === "progress" && <ProgressScreen onShare={openShare} />}
         {screen === "rewards" && <RewardsScreen />}
         {screen === "ramadan" && <RamadanScreen />}

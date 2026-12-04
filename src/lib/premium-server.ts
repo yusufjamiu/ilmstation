@@ -66,6 +66,36 @@ export async function handlePremium(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "POST only" }, 405);
   const a = await admin();
   if (!a) return json({ error: "Server not set up" }, 500);
+  // Kids: a grown-up pays the child plan from the child's own app (after a grown-up check). It can only pay.
+  const peek = (await request.clone().json().catch(() => ({}))) as { action?: string; data?: Record<string, unknown> };
+  if (peek.action === "guestInfo" || peek.action === "guestCheckout") {
+    const gd = peek.data ?? {};
+    const child = String(gd.child ?? "");
+    if (!/^[A-Za-z0-9]{10,128}$/.test(child)) return json({ ok: false, error: "Please log in again." });
+    const prof = await a.db.doc(`profiles/${child}`).get();
+    if (!prof.exists || prof.get("zone") !== "kids") return json({ ok: false, error: "This is only for kids' accounts." });
+    const gcfg = mergePremium((await a.db.doc("siteConfig/premium").get()).data());
+    const plan = (gcfg.plans.find((p) => p.id === "child") ?? PREMIUM_DEFAULTS.plans.find((p: { id: string }) => p.id === "child")) as typeof gcfg.plans[number] | undefined;
+    if (!plan) return json({ ok: false, error: "Not available right now." });
+    const month = finalPrice(gcfg, plan, "month", false, "").final;
+    const year = finalPrice(gcfg, plan, "year", false, "").final;
+    if (peek.action === "guestInfo") return json({ ok: true, month, year, points: (plan as { points?: string[] }).points ?? [] });
+    const gEmail = String(gd.email ?? "").trim().slice(0, 200);
+    if (!/^\S+@\S+\.\S+$/.test(gEmail)) return json({ ok: false, error: "Enter a valid email for your receipt." });
+    if (!process.env.PAYSTACK_SECRET_KEY) return json({ ok: false, error: "Payments aren't set up yet." });
+    const gPeriod: Period = gd.period === "year" ? "year" : "month";
+    const gFinal = gPeriod === "year" ? year : month;
+    if (gFinal <= 0) return json({ ok: false, error: "This option isn't available." });
+    const gAmount = Math.round(gFinal * 100); const gDays = gPeriod === "year" ? 365 : 30;
+    const gr = await paystack("/transaction/initialize", { method: "POST", body: JSON.stringify({
+      email: gEmail, amount: gAmount, currency: "NGN", callback_url: `${new URL(request.url).origin}/app`,
+      metadata: { kind: "premium", uid: child, planId: plan.id, days: gDays, custom_fields: [{ display_name: "Plan", variable_name: "plan", value: plan.name }] },
+    }) });
+    const gUrl = gr.data?.authorization_url as string | undefined; const gRef = gr.data?.reference as string | undefined;
+    if (!gr.status || !gUrl || !gRef) return json({ ok: false, error: "Couldn't start the payment. Try again." });
+    await a.db.doc(`entitlements/${child}`).set({ pending: { ref: gRef, amount: gAmount, currency: "NGN", planId: plan.id, days: gDays, at: Date.now() } satisfies Pending }, { merge: true });
+    return json({ ok: true, url: gUrl });
+  }
   let uid: string; let email: string | undefined;
   try { const t = await a.auth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "")); uid = t.uid; email = t.email; } catch { return json({ error: "Not signed in" }, 401); }
   const { action, data = {} } = (await request.json().catch(() => ({}))) as { action?: string; data?: Record<string, unknown> };
