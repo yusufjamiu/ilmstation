@@ -173,6 +173,7 @@ export function KidHifz() {
     resolver.current = null; setAsk(null); setCountdown(null); setActive(null); setAyahs(null); setCur(null); setHide(null); setMsg("");
   }
 
+  const todayN = (() => { try { const x = JSON.parse(localStorage.getItem("kidDaily") || "{}"); return x.day === new Date().toISOString().slice(0, 10) ? Number(x.n) || 0 : 0; } catch { return 0; } })();
   if (active) {
     const controls = (
       <div className="fixed inset-x-3 bottom-[92px] z-[55] mx-auto max-w-md rounded-3xl border-2 border-foreground bg-background p-3 shadow-lg lg:bottom-6">
@@ -184,7 +185,7 @@ export function KidHifz() {
       </div>
     );
     return <div className="pb-48">
-      <div className="flex items-center gap-3"><button type="button" aria-label="Back" onClick={exit} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground"><ArrowLeft className="size-5"/></button><div className="min-w-0"><h1 className="truncate font-serif text-3xl leading-none">{active.englishName}</h1><p className="text-sm text-muted-foreground">{stars.includes(active.number) ? "Say it along ⭐" : "Learning step by step"}</p></div><span className="ml-auto font-arabic text-3xl" lang="ar" dir="rtl">{active.name}</span></div>
+      <div className="flex items-center gap-3"><button type="button" aria-label="Back" onClick={exit} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground"><ArrowLeft className="size-5"/></button><div className="min-w-0"><h1 className="truncate font-serif text-3xl leading-none">{active.englishName}</h1><p className="text-sm text-muted-foreground">{stars.includes(active.number) ? "Say it along ⭐" : `Today: ${Math.min(todayN, 3)} of 3 new verses${todayN >= 3 ? " ✅" : ""}`}</p></div><span className="ml-auto font-arabic text-3xl" lang="ar" dir="rtl">{active.name}</span></div>
       <label className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border-2 border-foreground px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
       <div className="mt-4 space-y-3 rounded-3xl border-2 border-foreground bg-background p-4" dir="rtl" lang="ar">
         {!ayahs ? <p className="text-center text-sm" dir="ltr">Loading…</p> : ayahs.map((x, i) => {
@@ -202,6 +203,7 @@ export function KidHifz() {
       <p className="text-xs font-bold uppercase">My Qur'an</p>
       <h1 className="mt-1 font-serif text-3xl leading-tight">Learn a surah, one step at a time 📖</h1>
       <p className="mt-1 text-sm">You have {stars.length} ⭐ {stars.length === 1 ? "surah" : "surahs"}</p>
+      <p className="mt-2 text-sm font-bold">Today: {Math.min(todayN, 3)} of 3 new verses {todayN >= 3 ? "✅" : ""}</p><div className="mt-1 flex max-w-40 gap-1">{[0, 1, 2].map(i => <span key={i} className={cx("h-2.5 flex-1 rounded-full border border-foreground", i < todayN ? "bg-foreground" : "bg-background")}/>)}</div>
       <div className="mt-3 flex flex-wrap gap-2"><label className="flex max-w-full items-center gap-2 rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label><button type="button" onClick={() => setKnowOpen(true)} className="rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">✅ I already know some</button></div>
     </div>
     <div className="mt-4 grid grid-cols-2 gap-3">
