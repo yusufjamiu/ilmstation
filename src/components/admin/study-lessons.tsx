@@ -167,6 +167,26 @@ export function LessonsManager({ cat, subject, onBack }: { cat: Category | undef
   };
 
   const inStage = rows.filter((l) => (l as { stage?: string }).stage === stage);
+  const setTierInStage = async (from: number | null) => {
+    if (!inStage.length) return;
+    const sorted = [...inStage].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    try {
+      for (let i = 0; i < sorted.length; i += 400) {
+        const b = writeBatch(db);
+        sorted.slice(i, i + 400).forEach((l, j) => { const idx = i + j; b.update(doc(db, "studyLessons", l.id), { tier: from !== null && idx >= from - 1 ? "premium" : "free" }); });
+        await b.commit();
+      }
+      const prem = from === null ? 0 : Math.max(0, sorted.length - (from - 1));
+      toast.success(from === null ? `All ${sorted.length} lessons are free` : `${prem} lessons are Premium, ${sorted.length - prem} free`);
+    } catch (e) { toast.error((e as Error).message || "Couldn't update."); }
+  };
+  const askPremium = () => {
+    const v = window.prompt(`This level has ${inStage.length} lessons.\nFrom which lesson number should they be Premium?\n(1 = all Premium, 3 = lessons 1–2 free, the rest Premium)`, "1");
+    if (v === null) return;
+    const n = Math.floor(Number(v));
+    if (!n || n < 1 || n > inStage.length) { toast.error(`Enter a number from 1 to ${inStage.length}`); return; }
+    void setTierInStage(n);
+  };
   const deleteAllInStage = async () => {
     if (!inStage.length) return;
     if (!window.confirm(`Delete all ${inStage.length} lessons in this level? This can't be undone.`)) return;
@@ -181,6 +201,8 @@ export function LessonsManager({ cat, subject, onBack }: { cat: Category | undef
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <h2 className="mr-auto font-serif text-3xl">{subject.name} · lessons</h2>
       <Button variant="outline" onClick={() => void publishAll()} disabled={!rows.length}>Publish all</Button>
+      <Button variant="outline" disabled={!inStage.length} onClick={askPremium}>👑 Make Premium…</Button>
+      <Button variant="outline" disabled={!inStage.length} onClick={() => { if (window.confirm(`Make all ${inStage.length} lessons in this level free?`)) void setTierInStage(null); }}>Make all free</Button>
       <Button variant="outline" className="border-[#d11a2a] text-[#d11a2a]" disabled={!inStage.length} onClick={() => void deleteAllInStage()}><LTrash /> Delete all</Button>
       <Button onClick={() => open()} disabled={!stage}><Plus /> Add lesson</Button>
     </div>
