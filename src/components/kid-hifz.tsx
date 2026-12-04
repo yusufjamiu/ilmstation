@@ -35,6 +35,11 @@ const UI: Record<string, Record<string, string>> = {
   ur: { myQuran: "میرا قرآن", title: "سورت قدم بہ قدم یاد کرو 📖", have: "تمہارے پاس {n} ⭐ سورتیں ہیں", have1: "تمہارے پاس 1 ⭐ سورت ہے", today: "آج: {b} میں سے {a} نئی آیات", goal: "روزانہ ہدف:", know: "✅ کچھ سورتیں مجھے یاد ہیں", playAll: "▶ میری سب ⭐ سورتیں سناؤ", sayAlong: "ساتھ پڑھو", learnNext: "اگلی یاد کرو", ayat: "{n} آیات", learning: "قدم بہ قدم یاد کر رہے ہیں", listen: "سنو {a} / {b}", listenAgain: "چلو دوبارہ سنتے ہیں", showMe: "👀 دکھاؤ", didYou: "کیا یاد ہو گئی؟", yes: "👍 ہاں", again: "🔁 دوبارہ", back: "میری سورتوں پر واپس", finish: "آج کے لیے بس", keep: "جاری رکھو", great: "آج بہت اچھا کیا! ⭐", tomorrow: "کل ملتے ہیں! 👋", learned: "ماشاءاللہ! تم نے یاد کر لی! ⭐", masha: "ماشاءاللہ! ⭐", tryLater: "اچھی کوشش! اگلی بار پھر مشق کریں گے۔", loading: "لوڈ ہو رہا ہے…", playing: "چل رہی ہے {a} / {b}", sayAlongN: "ساتھ پڑھو · {a} / {b}", whichKnow: "تمہیں کون سی سورتیں یاد ہیں؟ ⭐", tapKnow: "جو سورتیں زبانی یاد ہیں ان پر ٹیپ کرو۔", done: "ہو گیا", noNet: "لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کرو۔" },
   id: { myQuran: "Al-Qur'anku", title: "Hafalkan surah, selangkah demi selangkah 📖", have: "Kamu punya {n} ⭐ surah", have1: "Kamu punya 1 ⭐ surah", today: "Hari ini: {a} dari {b} ayat baru", goal: "Target harian:", know: "✅ Aku sudah hafal beberapa", playAll: "▶ Putar semua ⭐ ku", sayAlong: "Baca bersama", learnNext: "Hafalkan berikutnya", ayat: "{n} ayat", learning: "Belajar selangkah demi selangkah", listen: "Dengar {a} dari {b}", listenAgain: "Ayo dengarkan lagi", showMe: "👀 Tunjukkan", didYou: "Sudah hafal?", yes: "👍 Ya", again: "🔁 Lagi", back: "Kembali ke surahku", finish: "Selesai hari ini", keep: "Lanjut", great: "Hebat hari ini! ⭐", tomorrow: "Sampai besok! 👋", learned: "Masya Allah! Kamu sudah hafal! ⭐", masha: "Masya Allah! ⭐", tryLater: "Bagus! Kita latihan lagi nanti ya.", loading: "Memuat…", playing: "Memutar {a} dari {b}", sayAlongN: "Baca bersama · {a} dari {b}", whichKnow: "Surah mana yang sudah kamu hafal? ⭐", tapKnow: "Ketuk surah yang sudah kamu hafal.", done: "Selesai", noNet: "Gagal memuat. Periksa internetmu." },
   ha: { myQuran: "Alƙur'anina", title: "Haddace sura, mataki-mataki 📖", have: "Kana da sura {n} ⭐", have1: "Kana da sura 1 ⭐", today: "Yau: {a} cikin {b} sababbin ayoyi", goal: "Burin yau:", know: "✅ Na riga na haddace wasu", playAll: "▶ Kunna duk surorina ⭐", sayAlong: "Karanta tare", learnNext: "Haddace na gaba", ayat: "ayoyi {n}", learning: "Muna haddacewa mataki-mataki", listen: "Saurara {a} cikin {b}", listenAgain: "Mu sake saurara", showMe: "👀 Nuna min", didYou: "Ka iya?", yes: "👍 Eh", again: "🔁 Sake", back: "Koma surorina", finish: "Na gama na yau", keep: "Ci gaba", great: "Madalla da aikin yau! ⭐", tomorrow: "Sai gobe! 👋", learned: "Masha Allah! Ka haddace ta! ⭐", masha: "Masha Allah! ⭐", tryLater: "Kyakkyawan ƙoƙari! Za mu sake yi nan gaba.", loading: "Ana lodawa…", playing: "Ana kunnawa {a} cikin {b}", sayAlongN: "Karanta tare · {a} cikin {b}", whichKnow: "Wadanne surori ka haddace? ⭐", tapKnow: "Taɓa waɗanda ka riga ka haddace.", done: "Shi ke nan", noNet: "Ba a iya lodawa ba. Duba intanet ɗinka." },
+  tl: { myQuran: "Aking Qur'an", title: "Isaulo ang isang surah, hakbang-hakbang 📖", have: "Mayroon kang {n} ⭐ na surah", have1: "Mayroon kang 1 ⭐ na surah", today: "Ngayon: {a} sa {b} bagong talata", goal: "Layunin araw-araw:", know: "✅ May alam na ako", playAll: "▶ Patugtugin lahat ng ⭐ ko", sayAlong: "Sabayan mo", learnNext: "Susunod na isaulo", ayat: "{n} talata", learning: "Paisa-isang hakbang", listen: "Makinig {a} sa {b}", listenAgain: "Makinig tayo ulit", showMe: "👀 Ipakita", didYou: "Nakuha mo ba?", yes: "👍 Oo", again: "🔁 Ulit", back: "Bumalik sa mga surah ko", finish: "Tapos na ngayong araw", keep: "Ituloy", great: "Magaling ngayong araw! ⭐", tomorrow: "Hanggang bukas! 👋", learned: "Masha Allah! Naisaulo mo na! ⭐", masha: "Masha Allah! ⭐", tryLater: "Magaling ang pagsubok mo! Magsanay tayo ulit sa susunod.", loading: "Naglo-load…", playing: "Tumutugtog {a} sa {b}", sayAlongN: "Sabayan mo · {a} sa {b}", whichKnow: "Aling mga surah ang alam mo na? ⭐", tapKnow: "Pindutin ang mga alam mo na nang saulado.", done: "Tapos", noNet: "Hindi ma-load. Tingnan ang internet mo." },
+  yo: { myQuran: "Kùránì mi", title: "Há sùúrà sórí, díẹ̀díẹ̀ 📖", have: "O ní sùúrà {n} ⭐", have1: "O ní sùúrà 1 ⭐", today: "Lónìí: {a} nínú {b} àyá tuntun", goal: "Àfojúsùn ojoojúmọ́:", know: "✅ Mo ti mọ díẹ̀ sórí", playAll: "▶ Gbọ́ gbogbo ⭐ mi", sayAlong: "Kà á pẹ̀lú rẹ̀", learnNext: "Kọ́ èyí tó kàn", ayat: "àyá {n}", learning: "À ń kọ́ ọ díẹ̀díẹ̀", listen: "Gbọ́ {a} nínú {b}", listenAgain: "Jẹ́ ká tún gbọ́ ọ", showMe: "👀 Fi hàn mí", didYou: "Ṣé o mọ̀ ọ́n?", yes: "👍 Bẹ́ẹ̀ni", again: "🔁 Lẹ́ẹ̀kan sí i", back: "Padà sí sùúrà mi", finish: "Ó tó fún òní", keep: "Máa bá a lọ", great: "O ṣe dáadáa lónìí! ⭐", tomorrow: "Ó dìgbà ọ̀la! 👋", learned: "Masha Allah! O ti há a sórí! ⭐", masha: "Masha Allah! ⭐", tryLater: "O gbìyànjú dáadáa! A ó tún kọ́ ọ nígbà míì.", loading: "Ó ń bọ̀…", playing: "Ó ń ká {a} nínú {b}", sayAlongN: "Kà á pẹ̀lú rẹ̀ · {a} nínú {b}", whichKnow: "Àwọn sùúrà wo lo ti mọ̀ sórí? ⭐", tapKnow: "Tẹ àwọn tí o ti mọ̀ sórí.", done: "Ó parí", noNet: "Kò lè ṣí. Ṣàyẹ̀wò íńtánẹ́ẹ̀tì rẹ." },
+  ig: { myQuran: "Kur'an m", title: "Mụta surah, nwayọ nwayọ 📖", have: "Ị nwere surah {n} ⭐", have1: "Ị nwere surah 1 ⭐", today: "Taa: {a} n'ime {b} amaokwu ọhụrụ", goal: "Ebumnuche kwa ụbọchị:", know: "✅ Amaarala m ụfọdụ", playAll: "▶ Kpọọ ⭐ m niile", sayAlong: "Gụkọta ya", learnNext: "Mụta nke na-esote", ayat: "amaokwu {n}", learning: "Anyị na-amụ nwayọ nwayọ", listen: "Gee ntị {a} n'ime {b}", listenAgain: "Ka anyị gee ntị ọzọ", showMe: "👀 Gosi m", didYou: "Ị maara ya?", yes: "👍 Ee", again: "🔁 Ọzọ", back: "Laghachi na surah m", finish: "Ezuola maka taa", keep: "Gaa n'ihu", great: "Ị mere nke ọma taa! ⭐", tomorrow: "Ka ọ dị echi! 👋", learned: "Masha Allah! Ị mụtala ya! ⭐", masha: "Masha Allah! ⭐", tryLater: "Ị nwara nke ọma! Anyị ga-amụ ya ọzọ oge ọzọ.", loading: "Ọ na-ebu…", playing: "Ọ na-akpọ {a} n'ime {b}", sayAlongN: "Gụkọta ya · {a} n'ime {b}", whichKnow: "Kedu surah ị maara n'isi? ⭐", tapKnow: "Pịa ndị ị maara n'isi.", done: "Emechaala", noNet: "Enweghị ike ibu. Lelee ịntanetị gị." },
+  bn: { myQuran: "আমার কুরআন", title: "ধাপে ধাপে একটি সূরা মুখস্থ করো 📖", have: "তোমার {n}টি ⭐ সূরা আছে", have1: "তোমার ১টি ⭐ সূরা আছে", today: "আজ: {b}টির মধ্যে {a}টি নতুন আয়াত", goal: "দৈনিক লক্ষ্য:", know: "✅ কিছু সূরা আমি জানি", playAll: "▶ আমার সব ⭐ চালাও", sayAlong: "সাথে পড়ো", learnNext: "পরেরটা শেখো", ayat: "{n}টি আয়াত", learning: "ধাপে ধাপে শিখছি", listen: "শোনো {a}/{b}", listenAgain: "চলো আবার শুনি", showMe: "👀 দেখাও", didYou: "তুমি কি পেরেছ?", yes: "👍 হ্যাঁ", again: "🔁 আবার", back: "আমার সূরাগুলোতে ফিরে যাও", finish: "আজকের মতো শেষ", keep: "চালিয়ে যাও", great: "আজ খুব ভালো করেছ! ⭐", tomorrow: "কাল দেখা হবে! 👋", learned: "মাশাআল্লাহ! তুমি মুখস্থ করেছ! ⭐", masha: "মাশাআল্লাহ! ⭐", tryLater: "ভালো চেষ্টা! পরের বার আবার অনুশীলন করব।", loading: "লোড হচ্ছে…", playing: "চলছে {a}/{b}", sayAlongN: "সাথে পড়ো · {a}/{b}", whichKnow: "কোন সূরাগুলো তুমি জানো? ⭐", tapKnow: "যেগুলো মুখস্থ আছে সেগুলোতে চাপ দাও।", done: "হয়েছে", noNet: "লোড করা যায়নি। ইন্টারনেট দেখো।" },
+  ms: { myQuran: "Al-Quran saya", title: "Hafal surah, langkah demi langkah 📖", have: "Kamu ada {n} ⭐ surah", have1: "Kamu ada 1 ⭐ surah", today: "Hari ini: {a} daripada {b} ayat baharu", goal: "Sasaran harian:", know: "✅ Saya sudah hafal beberapa", playAll: "▶ Main semua ⭐ saya", sayAlong: "Baca bersama", learnNext: "Hafal seterusnya", ayat: "{n} ayat", learning: "Belajar langkah demi langkah", listen: "Dengar {a} daripada {b}", listenAgain: "Jom dengar lagi", showMe: "👀 Tunjukkan", didYou: "Sudah hafal?", yes: "👍 Ya", again: "🔁 Lagi", back: "Kembali ke surah saya", finish: "Cukup untuk hari ini", keep: "Teruskan", great: "Hebat hari ini! ⭐", tomorrow: "Jumpa esok! 👋", learned: "Masya-Allah! Kamu sudah hafal! ⭐", masha: "Masya-Allah! ⭐", tryLater: "Cubaan yang bagus! Kita berlatih lagi nanti.", loading: "Memuatkan…", playing: "Memainkan {a} daripada {b}", sayAlongN: "Baca bersama · {a} daripada {b}", whichKnow: "Surah mana yang kamu sudah hafal? ⭐", tapKnow: "Ketik surah yang kamu sudah hafal.", done: "Selesai", noNet: "Gagal dimuatkan. Semak internet kamu." },
 };
 
 export function KidHifz() {
@@ -139,27 +144,37 @@ export function KidHifz() {
     }
     return null;
   }
+  function readDaily(): { day: string; n: number; asked?: number } {
+    const today = new Date().toISOString().slice(0, 10);
+    try { const x = JSON.parse(localStorage.getItem("kidDaily") || "{}"); if (x.day === today) return x; } catch { /* ignore */ }
+    return { day: today, n: 0 };
+  }
+  function writeDaily(d: { day: string; n: number; asked?: number }) { try { localStorage.setItem("kidDaily", JSON.stringify(d)); } catch { /* ignore */ } }
+  /** True when the child chose to stop for today. */
+  async function goalPause(id: number): Promise<boolean> {
+    const d = readDaily();
+    if (d.n < goalRef.current || d.asked === goalRef.current) return false;
+    d.asked = goalRef.current; writeDaily(d);
+    setHide(null); setMsg(t("great")); await cue("well", id);
+    if (runId.current !== id) return true;
+    const c = await askFor("goal");
+    if (runId.current !== id) return true;
+    if (c === "stop") { setMsg(t("tomorrow")); setAsk("end"); return true; }
+    return false;
+  }
   async function learn(n: number, A: Ayah[], id: number) {
     const key = `kidHifzPos_${n}`;
     let start = 0; try { start = Math.min(A.length - 1, Number(localStorage.getItem(key)) || 0); } catch { /* ignore */ }
     const long = A.length > 10;
     for (let i = start; i < A.length; i++) {
+      if (await goalPause(id)) return;
       if (await drill(i, i, 5, 3, id, A) === null) return;
       const g0 = long ? Math.floor(i / 5) * 5 : 0;
       const gEnd = long ? Math.min(A.length - 1, g0 + 4) : A.length - 1;
       if (i > g0 && i < gEnd) { if (await drill(g0, i, 3, 3, id, A) === null) return; }
       if (long && i === gEnd && i > g0) { if (await drill(g0, gEnd, 5, 3, id, A) === null) return; }
       try { localStorage.setItem(key, String(i + 1)); } catch { /* ignore */ }
-      const today = new Date().toISOString().slice(0, 10);
-      let d = { day: today, n: 0 }; try { const x = JSON.parse(localStorage.getItem("kidDaily") || "{}"); if (x.day === today) d = x; } catch { /* ignore */ }
-      d.n++; try { localStorage.setItem("kidDaily", JSON.stringify(d)); } catch { /* ignore */ }
-      if (d.n === goalRef.current && i < A.length - 1) {
-        setHide(null); setMsg(t("great")); await cue("well", id);
-        if (runId.current !== id) return;
-        const c = await askFor("goal");
-        if (runId.current !== id) return;
-        if (c === "stop") { setMsg(t("tomorrow")); setAsk("end"); return; }
-      }
+      { const d = readDaily(); d.n++; writeDaily(d); }
     }
     if (A.length > 1) {
       if (!long) {
