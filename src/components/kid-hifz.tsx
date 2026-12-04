@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft } from "lucide-react";
-import { loadKidStars, addKidStar } from "./hifz";
+import { loadKidStars, addKidStar, removeKidStar, reciters } from "./hifz";
 
 type SMeta = { number: number; englishName: string; name: string; numberOfAyahs: number };
 type Ayah = { text: string; g: number };
@@ -32,6 +32,11 @@ export function KidHifz() {
   const runId = useRef(0);
   const resolver = useRef<((v: string) => void) | null>(null);
   const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+  const [qari, setQari] = useState<string>(() => { try { return localStorage.getItem("kidQari") || reciters[0]!.id; } catch { return reciters[0]!.id; } });
+  const [knowOpen, setKnowOpen] = useState(false);
+  const qariUrl = (g: number) => { const r = reciters.find(x => x.id === qari) ?? reciters[0]!; return `https://cdn.islamic.network/quran/audio/${r.bitrate}/${r.id}/${g}.mp3`; };
+  function pickQari(id: string) { setQari(id); try { localStorage.setItem("kidQari", id); } catch { /* ignore */ } }
+  function toggleKnown(n: number) { if (stars.includes(n)) { setStars(s => s.filter(x => x !== n)); void removeKidStar(n); } else { setStars(s => [...s, n]); void addKidStar(n); } }
 
   useEffect(() => {
     try { const c = sessionStorage.getItem("kidSurahList"); if (c) setList(JSON.parse(c)); } catch { /* ignore */ }
@@ -62,7 +67,7 @@ export function KidHifz() {
   function askFor(kind: "show" | "check"): Promise<string> { return new Promise(r => { resolver.current = r; setAsk(kind); }); }
   function answer(v: string) { const r = resolver.current; resolver.current = null; setAsk(null); setCountdown(null); r?.(v); }
   async function playRange(a: number, b: number, id: number, A: Ayah[]) {
-    for (let i = a; i <= b; i++) { if (runId.current !== id) return; setCur(i); await play(AUDIO(A[i]!.g), id); await wait(300); }
+    for (let i = a; i <= b; i++) { if (runId.current !== id) return; setCur(i); await play(qariUrl(A[i]!.g), id); await wait(300); }
     setCur(null);
   }
   async function check(a: number, b: number, id: number, A: Ayah[], first: boolean): Promise<boolean | null> {
@@ -175,6 +180,7 @@ export function KidHifz() {
       <p className="text-xs font-bold uppercase">My Qur'an</p>
       <h1 className="mt-1 font-serif text-3xl leading-tight">Learn a surah, one step at a time 📖</h1>
       <p className="mt-1 text-sm">You have {stars.length} ⭐ {stars.length === 1 ? "surah" : "surahs"}</p>
+      <div className="mt-3 flex flex-wrap gap-2"><label className="flex max-w-full items-center gap-2 rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label><button type="button" onClick={() => setKnowOpen(true)} className="rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">✅ I already know some</button></div>
     </div>
     <div className="mt-4 grid grid-cols-2 gap-3">
       {ORDER.map((n, k) => {
@@ -188,5 +194,6 @@ export function KidHifz() {
         </button>;
       })}
     </div>
+    {knowOpen && typeof document !== "undefined" && createPortal(<div className="fixed inset-0 z-[70] flex items-end justify-center bg-foreground/40 p-3 sm:items-center" onClick={() => setKnowOpen(false)}><div className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-foreground bg-background p-5" onClick={e => e.stopPropagation()}><h3 className="font-serif text-2xl">Which surahs do you know? ⭐</h3><p className="mt-1 text-sm text-muted-foreground">Tap the ones you can already say by heart.</p><div className="mt-3 grid grid-cols-2 gap-2">{ORDER.map(n => { const s = byNum.get(n); if (!s) return null; const on = stars.includes(n); return <button key={n} type="button" onClick={() => toggleKnown(n)} className={cx("rounded-2xl border-2 border-foreground p-2 text-left text-sm font-bold", on ? "bg-secondary text-secondary-foreground" : "bg-background")}>{on ? "⭐ " : ""}{s.englishName}</button>; })}</div><button type="button" onClick={() => setKnowOpen(false)} className="mt-4 h-12 w-full rounded-2xl bg-primary text-base font-bold">Done</button></div></div>, document.body)}
   </div>;
 }

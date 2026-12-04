@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { auth as hAuth, db as hDb } from "@/lib/firebase";
-import { getDoc as hGet, arrayUnion as hUnion, doc as hDoc, setDoc as hSet, updateDoc as hUpdate, deleteField as hDel, FieldPath as hPath } from "firebase/firestore";
+import { getDoc as hGet, arrayUnion as hUnion, arrayRemove as hRemove, doc as hDoc, setDoc as hSet, updateDoc as hUpdate, deleteField as hDel, FieldPath as hPath } from "firebase/firestore";
 import "@/lib/cloud-speech";
 import { quranEdition } from "@/components/language";
 import { LockableSelect } from "@/components/premium";
@@ -1417,4 +1417,8 @@ export async function loadKidStars(): Promise<number[]> {
 export async function addKidStar(n: number) {
   const u = hAuth.currentUser; if (!u) return;
   try { await hSet(hDoc(hDb, "hifz", u.uid), { kidStars: hUnion(n) }, { merge: true }); } catch { /* ignore */ }
+}
+export async function removeKidStar(n: number) {
+  const u = hAuth.currentUser; if (!u) return;
+  try { await hSet(hDoc(hDb, "hifz", u.uid), { kidStars: hRemove(n) }, { merge: true }); } catch { /* ignore */ }
 }
