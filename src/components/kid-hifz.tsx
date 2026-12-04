@@ -122,7 +122,9 @@ export function KidHifz() {
     let start = 0; try { start = Math.min(A.length - 1, Number(localStorage.getItem(key)) || 0); } catch { /* ignore */ }
     for (let i = start; i < A.length; i++) {
       if (await drill(i, i, 5, 3, id, A) === null) return;
-      if (i > 0 && i < A.length - 1) { if (await drill(0, i, 3, 3, id, A) === null) return; }
+      { const long = A.length > 10; const g0 = long ? Math.floor(i / 5) * 5 : 0; const gEnd = long ? Math.min(A.length - 1, g0 + 4) : A.length - 1;
+        if (i > g0 && i < gEnd) { if (await drill(g0, i, 3, 3, id, A) === null) return; }
+        if (long && i === gEnd && i > g0) { if (await drill(g0, gEnd, 5, 3, id, A) === null) return; } }
       try { localStorage.setItem(key, String(i + 1)); } catch { /* ignore */ }
       const today = new Date().toISOString().slice(0, 10);
       let d = { day: today, n: 0 }; try { const x = JSON.parse(localStorage.getItem("kidDaily") || "{}"); if (x.day === today) d = x; } catch { /* ignore */ }
@@ -136,7 +138,7 @@ export function KidHifz() {
       }
     }
     if (A.length > 1) {
-      if (true) {
+      if (A.length <= 10) {
         const r = await drill(0, A.length - 1, 5, 3, id, A, 3);
         if (r === null) return;
         if (r === "fail") { try { localStorage.removeItem(key); } catch { /* ignore */ } setMsg("Good try! Let's practise again next time."); await cue("tryLater", id); setAsk("end"); return; }
