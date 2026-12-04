@@ -41,6 +41,9 @@ export function KidHifz() {
   const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
   const [qari, setQari] = useState<string>(() => { try { return localStorage.getItem("kidQari") || reciters[0]!.id; } catch { return reciters[0]!.id; } });
   const [knowOpen, setKnowOpen] = useState(false);
+  const [goal, setGoal] = useState<number>(() => { try { return Number(localStorage.getItem("kidGoal")) || 3; } catch { return 3; } });
+  const goalRef = useRef(goal); goalRef.current = goal;
+  function pickGoal(n: number) { setGoal(n); try { localStorage.setItem("kidGoal", String(n)); } catch { /* ignore */ } }
   const qariRef = useRef(qari); qariRef.current = qari;
   const qariUrl = (g: number) => { const r = reciters.find(x => x.id === qariRef.current) ?? reciters[0]!; return `https://cdn.islamic.network/quran/audio/${r.bitrate}/${r.id}/${g}.mp3`; };
   function pickQari(id: string) { setQari(id); try { localStorage.setItem("kidQari", id); } catch { /* ignore */ } }
@@ -129,8 +132,8 @@ export function KidHifz() {
       const today = new Date().toISOString().slice(0, 10);
       let d = { day: today, n: 0 }; try { const x = JSON.parse(localStorage.getItem("kidDaily") || "{}"); if (x.day === today) d = x; } catch { /* ignore */ }
       d.n++; try { localStorage.setItem("kidDaily", JSON.stringify(d)); } catch { /* ignore */ }
-      if (d.n === 3 && i < A.length - 1) {
-        setHide(null); setMsg("Great job today! You learned 3 new verses ⭐"); await cue("well", id);
+      if (d.n === goalRef.current && i < A.length - 1) {
+        setHide(null); setMsg(`Great job today! You learned ${goalRef.current} new ${goalRef.current === 1 ? "verse" : "verses"} ⭐`); await cue("well", id);
         if (runId.current !== id) return;
         const c = await askFor("goal");
         if (runId.current !== id) return;
@@ -185,7 +188,7 @@ export function KidHifz() {
       </div>
     );
     return <div className="pb-48">
-      <div className="flex items-center gap-3"><button type="button" aria-label="Back" onClick={exit} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground"><ArrowLeft className="size-5"/></button><div className="min-w-0"><h1 className="truncate font-serif text-3xl leading-none">{active.englishName}</h1><p className="text-sm text-muted-foreground">{stars.includes(active.number) ? "Say it along ⭐" : `Today: ${Math.min(todayN, 3)} of 3 new verses${todayN >= 3 ? " ✅" : ""}`}</p></div><span className="ml-auto font-arabic text-3xl" lang="ar" dir="rtl">{active.name}</span></div>
+      <div className="flex items-center gap-3"><button type="button" aria-label="Back" onClick={exit} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground"><ArrowLeft className="size-5"/></button><div className="min-w-0"><h1 className="truncate font-serif text-3xl leading-none">{active.englishName}</h1><p className="text-sm text-muted-foreground">{stars.includes(active.number) ? "Say it along ⭐" : `Today: ${Math.min(todayN, goal)} of ${goal} new ${goal === 1 ? "verse" : "verses"}${todayN >= goal ? " ✅" : ""}`}</p></div><span className="ml-auto font-arabic text-3xl" lang="ar" dir="rtl">{active.name}</span></div>
       <label className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border-2 border-foreground px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
       <div className="mt-4 space-y-3 rounded-3xl border-2 border-foreground bg-background p-4" dir="rtl" lang="ar">
         {!ayahs ? <p className="text-center text-sm" dir="ltr">Loading…</p> : ayahs.map((x, i) => {
@@ -203,7 +206,7 @@ export function KidHifz() {
       <p className="text-xs font-bold uppercase">My Qur'an</p>
       <h1 className="mt-1 font-serif text-3xl leading-tight">Learn a surah, one step at a time 📖</h1>
       <p className="mt-1 text-sm">You have {stars.length} ⭐ {stars.length === 1 ? "surah" : "surahs"}</p>
-      <p className="mt-2 text-sm font-bold">Today: {Math.min(todayN, 3)} of 3 new verses {todayN >= 3 ? "✅" : ""}</p><div className="mt-1 flex max-w-40 gap-1">{[0, 1, 2].map(i => <span key={i} className={cx("h-2.5 flex-1 rounded-full border border-foreground", i < todayN ? "bg-foreground" : "bg-background")}/>)}</div>
+      <p className="mt-2 text-sm font-bold">Today: {Math.min(todayN, goal)} of {goal} new {goal === 1 ? "verse" : "verses"} {todayN >= goal ? "✅" : ""}</p><div className="mt-1 flex max-w-48 gap-1">{Array.from({ length: goal }, (_, i) => <span key={i} className={cx("h-2.5 flex-1 rounded-full border border-foreground", i < todayN ? "bg-foreground" : "bg-background")}/>)}</div><div className="mt-2 flex flex-wrap items-center gap-1 text-xs font-bold">Daily goal:{[1, 2, 3, 5].map(n => <button key={n} type="button" onClick={() => pickGoal(n)} className={cx("rounded-full border-2 border-foreground px-2.5 py-0.5", goal === n ? "bg-foreground text-background" : "bg-background")}>{n}</button>)}</div>
       <div className="mt-3 flex flex-wrap gap-2"><label className="flex max-w-full items-center gap-2 rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label><button type="button" onClick={() => setKnowOpen(true)} className="rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">✅ I already know some</button></div>
     </div>
     <div className="mt-4 grid grid-cols-2 gap-3">
