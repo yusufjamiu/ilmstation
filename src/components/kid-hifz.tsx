@@ -171,6 +171,31 @@ export function KidHifz() {
       if (stars.includes(s.number)) await along(A, id); else await learn(s.number, A, id);
     } catch { setMsg("Could not load. Check your internet."); setAsk("end"); }
   }
+  async function fetchAyahs(n: number): Promise<Ayah[]> {
+    const j = await fetch(`https://api.alquran.cloud/v1/surah/${n}/quran-uthmani`).then(r => r.json());
+    return (j?.data?.ayahs ?? []).map((x: any, i: number) => {
+      let t = String(x.text);
+      if (i === 0 && n !== 1 && n !== 9) { const w = t.split(/\s+/); if (w.length > 4 && w[0]!.startsWith("بِسْمِ")) t = w.slice(4).join(" "); }
+      return { text: t, g: Number(x.number) };
+    });
+  }
+  async function playAll() {
+    const id = ++runId.current;
+    const queue = ORDER.filter(n => stars.includes(n)).map(n => list.find(x => x.number === n)).filter(Boolean) as SMeta[];
+    if (!queue.length) return;
+    setAsk(null); setHide(null); setCur(null);
+    for (let q = 0; q < queue.length; q++) {
+      const sm = queue[q]!;
+      setActive(sm); setAyahs(null); setMsg(`Playing ${q + 1} of ${queue.length}`);
+      let A: Ayah[] = []; try { A = await fetchAyahs(sm.number); } catch { continue; }
+      if (runId.current !== id) return;
+      setAyahs(A);
+      await playRange(0, A.length - 1, id, A);
+      if (runId.current !== id) return;
+      await wait(800);
+    }
+    setMsg("MashaAllah! ⭐"); await cue("well", id); setAsk("end");
+  }
   function exit() {
     runId.current++; try { audioRef.current?.pause(); } catch { /* ignore */ }
     resolver.current = null; setAsk(null); setCountdown(null); setActive(null); setAyahs(null); setCur(null); setHide(null); setMsg("");
@@ -207,7 +232,7 @@ export function KidHifz() {
       <h1 className="mt-1 font-serif text-3xl leading-tight">Learn a surah, one step at a time 📖</h1>
       <p className="mt-1 text-sm">You have {stars.length} ⭐ {stars.length === 1 ? "surah" : "surahs"}</p>
       <p className="mt-2 text-sm font-bold">Today: {Math.min(todayN, goal)} of {goal} new {goal === 1 ? "verse" : "verses"} {todayN >= goal ? "✅" : ""}</p><div className="mt-1 flex max-w-48 gap-1">{Array.from({ length: goal }, (_, i) => <span key={i} className={cx("h-2.5 flex-1 rounded-full border border-foreground", i < todayN ? "bg-foreground" : "bg-background")}/>)}</div><div className="mt-2 flex flex-wrap items-center gap-1 text-xs font-bold">Daily goal:{[1, 2, 3, 5, 7, 10].map(n => <button key={n} type="button" onClick={() => pickGoal(n)} className={cx("rounded-full border-2 border-foreground px-2.5 py-0.5", goal === n ? "bg-foreground text-background" : "bg-background")}>{n}</button>)}</div>
-      <div className="mt-3 flex flex-wrap gap-2"><label className="flex max-w-full items-center gap-2 rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label><button type="button" onClick={() => setKnowOpen(true)} className="rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">✅ I already know some</button></div>
+      <div className="mt-3 flex flex-wrap gap-2"><label className="flex max-w-full items-center gap-2 rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label><button type="button" onClick={() => setKnowOpen(true)} className="rounded-full border-2 border-foreground bg-background px-3 py-1 text-sm font-bold">✅ I already know some</button>{stars.length > 0 && <button type="button" onClick={() => void playAll()} className="rounded-full border-2 border-foreground bg-foreground px-3 py-1 text-sm font-bold text-background">▶ Play all my ⭐</button>}</div>
     </div>
     <div className="mt-4 grid grid-cols-2 gap-3">
       {ORDER.map((n, k) => {
