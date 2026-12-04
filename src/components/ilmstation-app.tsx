@@ -347,14 +347,6 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
         <p className="mt-2 text-sm">Aqeedah, Hadith, Seerah, Fiqh, Arabic, Qur’an and more. Short quizzes, XP for every right answer, and challenges with friends.</p>
         <span className="mt-5 inline-flex items-center gap-1 text-sm font-bold">Choose a topic <ChevronRight className="size-4" /></span>
       </button>}
-      <a href="/world" className="group relative block overflow-hidden border-2 border-foreground bg-[#10201e] text-left text-[#fdf8ec] shadow-brutal transition hover:-translate-y-0.5">
-        <video src="/ilmworld-preview.mp4" poster="/ilmworld-poster.jpg" autoPlay muted loop playsInline preload="metadata" aria-label="IlmWorld preview" className="aspect-[9/5] w-full object-cover transition group-hover:scale-[1.02]" />
-        <span className="absolute left-3 top-3 bg-[#e6b84a] px-2 py-1 text-[11px] font-bold uppercase text-[#2a1c05]">New · 3D world</span>
-        <div className="flex flex-wrap items-end justify-between gap-3 p-4">
-          <span><strong className="block font-serif text-3xl font-normal leading-none">IlmWorld</strong><span className="mt-1 block text-sm opacity-85">Live in Madinah, the city of the Prophet ﷺ, on real prayer times. Pray in Al-Masjid An-Nabawi, study at the Islamic University, own a home, and travel to Makkah for Umrah.</span></span>
-          <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#e6b84a]">Enter IlmWorld <ChevronRight className="size-4" /></span>
-        </div>
-      </a>
       <button onClick={() => go("games")} className="group relative block overflow-hidden border-2 border-foreground bg-[#123528] text-left text-[#fdf8ec] shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
         <div className="relative grid aspect-[9/5] w-full grid-cols-3 items-center gap-2 overflow-hidden bg-[radial-gradient(circle_at_30%_20%,#1f5a43,#0f2b22)] px-3 pb-3 pt-10 sm:gap-4 sm:px-8">
           <div className="rotate-[-5deg] rounded-xl bg-[#fdf8ec] p-2 text-[#10201e] shadow-lg transition group-hover:rotate-[-2deg] sm:p-3">
@@ -378,6 +370,14 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
           <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#e6b84a]">Play now <ChevronRight className="size-4" /></span>
         </div>
       </button>
+      <a href="/world" className="group relative block overflow-hidden border-2 border-foreground bg-[#10201e] text-left text-[#fdf8ec] shadow-brutal transition hover:-translate-y-0.5">
+        <video src="/ilmworld-preview.mp4" poster="/ilmworld-poster.jpg" autoPlay muted loop playsInline preload="metadata" aria-label="IlmWorld preview" className="aspect-[9/5] w-full object-cover transition group-hover:scale-[1.02]" />
+        <span className="absolute left-3 top-3 bg-[#e6b84a] px-2 py-1 text-[11px] font-bold uppercase text-[#2a1c05]">New · 3D world</span>
+        <div className="flex flex-wrap items-end justify-between gap-3 p-4">
+          <span><strong className="block font-serif text-3xl font-normal leading-none">IlmWorld</strong><span className="mt-1 block text-sm opacity-85">Live in Madinah, the city of the Prophet ﷺ, on real prayer times. Pray in Al-Masjid An-Nabawi, study at the Islamic University, own a home, and travel to Makkah for Umrah.</span></span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#e6b84a]">Enter IlmWorld <ChevronRight className="size-4" /></span>
+        </div>
+      </a>
     </div>
   </Frame>;
   return <Frame eyebrow="Play & learn" title="Quick Quiz" actions={step !== "topics" ? <Button variant="outline" onClick={reset}>Exit quiz</Button> : <><Button variant="outline" onClick={() => setStep("choose")}>Back</Button><Button onClick={() => go("challenge")}><Swords /> Challenge a friend</Button></>}>
