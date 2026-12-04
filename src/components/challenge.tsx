@@ -104,8 +104,8 @@ const duelLoading = new Map<string, Promise<void>>();
 const dk = (x: string) => `${x}|${(() => { try { return document.documentElement.lang || "en"; } catch { return "en"; } })()}`;
 function prefetchDuel(topic: string): Promise<void> {
   const key = dk(topic);
-  if ((duelCache.get(key)?.length ?? 0) >= 10) return Promise.resolve();
-  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 15).then((qs) => { if (qs.length) duelCache.set(key, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
+  if ((duelCache.get(key)?.length ?? 0) >= 20) return Promise.resolve();
+  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 25).then((qs) => { if (qs.length) duelCache.set(key, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
   return duelLoading.get(key)!;
 }
 async function duelQuestionsReady(topic: string, rounds: number): Promise<Q[]> { await prefetchDuel(topic); return questionsFor(topic, rounds); }
