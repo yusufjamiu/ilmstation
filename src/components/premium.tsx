@@ -127,6 +127,9 @@ export function LockedTag({ cost }: { cost: number }) {
 /** Two ways in: Premium, or spend points on this one item. */
 export function UnlockDialog({ item, onOpenChange }: { item?: { id: string; title: string; cost: number } | undefined; onOpenChange: (open: boolean) => void }) {
   const { points, unlockWithPoints, activatePremium, config } = usePremium();
+  const kidMode = (() => { try { return localStorage.getItem("ilm:kid") === "1"; } catch { return false; } })();
+  useFxEffect(() => { if (kidMode && item) { window.dispatchEvent(new CustomEvent("ilm:askGrownup", { detail: { uid: auth.currentUser?.uid ?? "" } })); onOpenChange(false); } }, [kidMode, item]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (kidMode) return null;
   const cheapest = config.redeem.filter((o) => o.on).sort((a, b) => a.points - b.points)[0];
   const cost = item?.cost ?? 0;
   const row = "flex w-full items-center gap-3 rounded-2xl border-[1.5px] border-foreground p-4 text-left disabled:opacity-50";
