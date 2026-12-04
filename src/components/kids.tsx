@@ -2,7 +2,7 @@ import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "
 import { doc as gpDoc, onSnapshot as gpSnap, setDoc as gpSet } from "firebase/firestore";
 import { auth as gpAuth, db as gpDb } from "@/lib/firebase";
 import { doc as fsDoc } from "firebase/firestore";
-import { callPremium, UnlockDialog, usePremium } from "@/components/premium";
+import { askGrownUp, callPremium, UnlockDialog, usePremium } from "@/components/premium";
 import { levelFor, useLevels, useMyXp } from "@/components/today";
 import { useEffect, useRef, useState } from "react";
 import { useLessonBridge } from "@/lib/lesson-bridge";
@@ -80,7 +80,7 @@ export function KidGames({ audience = "kids" }: { audience?: "kids" | "all" }) {
   const start = (g: KidGame) => { if (!open(g)) { setLocked({ id: `game-${g.id}`, title: g.title, cost: g.cost ?? 0 }); return; } setGame(g); setI(0); setPick(null); setScore(0); setDone(false); };
   const pt = usePlaytime((!!game && !done) || medina);
 
-  if (medina) return pt.locked ? <TimeUp resetsAt={pt.resetsAt} kid onBack={() => setMedina(false)} /> : <MedinaPlayer onExit={() => setMedina(false)} onUpgrade={() => {}} />;
+  if (medina) return pt.locked ? <TimeUp resetsAt={pt.resetsAt} kid onBack={() => setMedina(false)} /> : <MedinaPlayer onExit={() => setMedina(false)} onUpgrade={() => askGrownUp()} />;
   if (!game && audience === "kids") return <KidGameHub games={games} open={open} start={start} locked={locked} setLocked={setLocked} onMedina={() => setMedina(true)} />;
   if (!game) return <div className="iq-rise">
     <p className="text-xs font-bold uppercase text-muted-foreground">Play and learn</p>
@@ -188,7 +188,7 @@ export function TimeUp({ resetsAt, kid, onBack }: { resetsAt: number; kid: boole
     <p className="mt-2 text-muted-foreground">You’ve used today’s play time. Come back {at}.</p>
     <div className="mt-6 flex flex-wrap justify-center gap-3">
       <Button variant="outline" onClick={onBack}>← Back</Button>
-      {!kid && !premium && <Button onClick={() => activatePremium()}>Get Premium for more time</Button>}
+      {!kid && !premium && <Button onClick={() => activatePremium()}>Get Premium for more time</Button>}{kid && !premium && <Button onClick={() => askGrownUp()}>🌟 Show your mum or dad</Button>}
     </div>
   </div>;
 }

@@ -327,3 +327,6 @@ export function useFx(country: string) {
     },
   };
 }
+
+/** Kids: open "Show your mum or dad". */
+export function askGrownUp() { window.dispatchEvent(new CustomEvent("ilm:askGrownup", { detail: { uid: auth.currentUser?.uid ?? "" } })); }
