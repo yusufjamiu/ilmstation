@@ -355,11 +355,28 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
           <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#e6b84a]">Enter IlmWorld <ChevronRight className="size-4" /></span>
         </div>
       </a>
-      <button onClick={() => go("games")} className="border-2 border-foreground bg-secondary p-6 text-left text-secondary-foreground shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
-        <small className="text-xs font-bold uppercase">New</small>
-        <strong className="mt-2 block font-serif text-4xl font-normal">Games &amp; quizzes</strong>
-        <p className="mt-2 text-sm opacity-90">Qur’an quizzes with real reciters: name the surah, complete the verse, arrange the verse. Hadith, Qira’ah and Arabiyyah next.</p>
-        <span className="mt-5 inline-flex items-center gap-1 text-sm font-bold">Play now <ChevronRight className="size-4" /></span>
+      <button onClick={() => go("games")} className="group relative block overflow-hidden border-2 border-foreground bg-[#123528] text-left text-[#fdf8ec] shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
+        <div className="relative grid aspect-[9/5] w-full grid-cols-3 items-center gap-2 overflow-hidden bg-[radial-gradient(circle_at_30%_20%,#1f5a43,#0f2b22)] px-3 pb-3 pt-10 sm:gap-4 sm:px-8">
+          <div className="rotate-[-5deg] rounded-xl bg-[#fdf8ec] p-2 text-[#10201e] shadow-lg transition group-hover:rotate-[-2deg] sm:p-3">
+            <p className="text-[9px] font-bold uppercase opacity-60 sm:text-[11px]">Name the surah</p>
+            <p dir="rtl" lang="ar" className="mt-1 font-arabic text-sm leading-snug sm:text-xl">قُلْ هُوَ ٱللَّهُ أَحَدٌ</p>
+            <div className="mt-1.5 grid gap-1 text-[9px] font-bold sm:text-xs"><span className="rounded bg-[#e6b84a] px-1.5 py-0.5">Al-Ikhlas ✓</span><span className="rounded bg-black/10 px-1.5 py-0.5">An-Nas</span></div>
+          </div>
+          <div className="translate-y-2 rotate-[2deg] rounded-xl bg-[#fdf8ec] p-2 text-[#10201e] shadow-lg transition group-hover:rotate-0 sm:p-3">
+            <p className="text-[9px] font-bold uppercase opacity-60 sm:text-[11px]">Complete the verse</p>
+            <p dir="rtl" lang="ar" className="mt-1 font-arabic text-sm leading-snug sm:text-xl">ٱلْحَمْدُ لِلَّهِ رَبِّ …</p>
+            <span dir="rtl" lang="ar" className="mt-1.5 inline-block rounded bg-[#e6b84a] px-1.5 py-0.5 font-arabic text-xs sm:text-base">ٱلْعَٰلَمِينَ</span>
+          </div>
+          <div className="rotate-[6deg] rounded-xl bg-[#fdf8ec] p-2 text-[#10201e] shadow-lg transition group-hover:rotate-[3deg] sm:p-3">
+            <p className="text-[9px] font-bold uppercase opacity-60 sm:text-[11px]">Arrange the words</p>
+            <div dir="rtl" lang="ar" className="mt-1.5 flex flex-wrap gap-1 font-arabic text-xs sm:text-base"><span className="rounded border border-[#10201e]/30 px-1.5">يَوْمِ</span><span className="rounded border border-[#10201e]/30 px-1.5">مَٰلِكِ</span><span className="rounded border border-[#10201e]/30 px-1.5">ٱلدِّينِ</span></div>
+          </div>
+          <span className="absolute left-3 top-3 bg-[#e6b84a] px-2 py-1 text-[11px] font-bold uppercase text-[#2a1c05]">New · Qur’an games</span>
+        </div>
+        <div className="flex flex-wrap items-end justify-between gap-3 p-4">
+          <span><strong className="block font-serif text-3xl font-normal leading-none">Games &amp; quizzes</strong><span className="mt-1 block text-sm opacity-85">Qur’an games with real reciters: name the surah, complete the verse, put the words in order. New games added often.</span></span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#e6b84a]">Play now <ChevronRight className="size-4" /></span>
+        </div>
       </button>
     </div>
   </Frame>;
