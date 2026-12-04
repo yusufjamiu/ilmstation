@@ -34,7 +34,8 @@ export function KidHifz() {
   const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
   const [qari, setQari] = useState<string>(() => { try { return localStorage.getItem("kidQari") || reciters[0]!.id; } catch { return reciters[0]!.id; } });
   const [knowOpen, setKnowOpen] = useState(false);
-  const qariUrl = (g: number) => { const r = reciters.find(x => x.id === qari) ?? reciters[0]!; return `https://cdn.islamic.network/quran/audio/${r.bitrate}/${r.id}/${g}.mp3`; };
+  const qariRef = useRef(qari); qariRef.current = qari;
+  const qariUrl = (g: number) => { const r = reciters.find(x => x.id === qariRef.current) ?? reciters[0]!; return `https://cdn.islamic.network/quran/audio/${r.bitrate}/${r.id}/${g}.mp3`; };
   function pickQari(id: string) { setQari(id); try { localStorage.setItem("kidQari", id); } catch { /* ignore */ } }
   function toggleKnown(n: number) { if (stars.includes(n)) { setStars(s => s.filter(x => x !== n)); void removeKidStar(n); } else { setStars(s => [...s, n]); void addKidStar(n); } }
 
@@ -164,6 +165,7 @@ export function KidHifz() {
     );
     return <div className="pb-48">
       <div className="flex items-center gap-3"><button type="button" aria-label="Back" onClick={exit} className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-foreground"><ArrowLeft className="size-5"/></button><div className="min-w-0"><h1 className="truncate font-serif text-3xl leading-none">{active.englishName}</h1><p className="text-sm text-muted-foreground">{stars.includes(active.number) ? "Say it along ⭐" : "Learning step by step"}</p></div><span className="ml-auto font-arabic text-3xl" lang="ar" dir="rtl">{active.name}</span></div>
+      <label className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border-2 border-foreground px-3 py-1 text-sm font-bold">🎙️ <select value={qari} onChange={e => pickQari(e.target.value)} className="min-w-0 bg-transparent outline-none">{reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
       <div className="mt-4 space-y-3 rounded-3xl border-2 border-foreground bg-background p-4" dir="rtl" lang="ar">
         {!ayahs ? <p className="text-center text-sm" dir="ltr">Loading…</p> : ayahs.map((x, i) => {
           const hidden = hide && i >= hide[0] && i <= hide[1];
