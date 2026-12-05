@@ -1,6 +1,6 @@
 import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
 import { DUEL_PACKS, duelSet } from "@/components/adult-quiz";
-import { consumeFeature } from "@/components/premium";
+import { callPremium, consumeFeature } from "@/components/premium";
 import { awardXp } from "@/lib/xp";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Circle, Clock, Search, Send, Share2, Swords, Trophy, UserPlus, Users } from "lucide-react";
@@ -272,6 +272,7 @@ export function ChallengeScreen() {
       if (!(await consumeFeature("duels"))) return;
       await setDoc(doc(db, "challenges", id), { from: myId, to: rival.id, fromName: account?.name ?? "A learner", toName: rival.name, topic, level, seconds, rounds, status: "pending", createdAt: Date.now(), scores: {}, done: {} });
       setChallengeId(id); setPhase("invite");
+      void callPremium("challengeNotify", { id });
     } catch { toast("We couldn't send that challenge. Try again."); }
   }
   async function acceptInvite(inv: ChallengeDoc) {

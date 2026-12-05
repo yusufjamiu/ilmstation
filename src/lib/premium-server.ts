@@ -180,6 +180,30 @@ export async function handlePremium(request: Request): Promise<Response> {
 
   // notifications: this device, location for prayer times, and which ones are on
   // send a test notification to this user's devices
+  if (action === "challengeNotify") {                  // tell the invited player about a new duel (push + bell list)
+    const cid = String(data.id ?? "").slice(0, 200);
+    if (!cid) return json({ ok: false });
+    const cref = a.db.doc(`challenges/${cid}`);
+    const ch = await cref.get();
+    if (!ch.exists || ch.get("from") !== uid || ch.get("status") !== "pending" || ch.get("notified") || now - Number(ch.get("createdAt") ?? 0) > 5 * 60_000) return json({ ok: false });
+    await cref.set({ notified: true }, { merge: true });
+    const to = String(ch.get("to") ?? "");
+    const fromName = String(ch.get("fromName") ?? "A friend").split(" ")[0];
+    const title = `⚔️ ${fromName} challenged you`;
+    const body = `${ch.get("topic") ?? "Quiz"} duel · ${ch.get("rounds") ?? 5} rounds. Tap to accept.`;
+    const url = "/app?s=challenge";
+    await a.db.collection(`notifs/${to}/items`).add({ key: `duel-${cid}`, title, body, url, at: now, read: false }).catch(() => null);
+    const tokens = (((await a.db.doc(`push/${to}`).get()).get("tokens") as string[]) ?? []).filter(Boolean);
+    if (tokens.length) {
+      try {
+        const { getApps } = await import("firebase-admin/app");
+        const { getMessaging } = await import("firebase-admin/messaging");
+        await getMessaging(getApps()[0]).sendEachForMulticast({ tokens, data: { title, body, url, tag: `duel-${cid}` }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+      } catch { /* not fatal */ }
+    }
+    return json({ ok: true });
+  }
+
   if (action === "pushTest") {
     const tokens = (((await a.db.doc(`push/${uid}`).get()).get("tokens") as string[]) ?? []).filter(Boolean);
     if (!tokens.length) return json({ ok: false, error: "Turn on notifications first." });
