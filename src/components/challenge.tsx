@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ShareActions } from "@/components/share-actions";
 import { QuizVisual, visualQuestions, type VisualKind } from "@/components/quiz-visual";
 import { onAuthStateChanged } from "firebase/auth";
-import { arrayUnion, collection, doc, getDoc, limit, onSnapshot, orderBy, query as fsQuery, setDoc, updateDoc, where } from "firebase/firestore";
+import { arrayUnion, collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query as fsQuery, setDoc, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/auth";
 import { useFriendIds } from "@/components/friends";
@@ -83,20 +83,37 @@ export function useLeaderboard(kid = false) {
 }
 
 /** One finished duel, kept in the player's private profile so they can see who they played and get the card again. */
-type DuelRecord = { at: number; themId: string; them: string; me: string; you: number; theirs: number; youC?: number; themC?: number; topic: string; level: string; rounds: number };
+type DuelRecord = { id?: string; at: number; themId: string; them: string; me: string; you: number; theirs: number; youC?: number; themC?: number; topic: string; level: string; rounds: number };
 const HIST_KEY = "iq_duel_history";
+/** one entry per duel (the same duel can come from the saved list and from the challenge document) */
+function dedupe(list: DuelRecord[]): DuelRecord[] {
+  const byId = new Map<string, DuelRecord>(); const loose: DuelRecord[] = [];
+  for (const r of list) { if (r.id) byId.set(r.id, { ...byId.get(r.id), ...r }); else loose.push(r); }
+  const withId = [...byId.values()];
+  const rest = loose.filter((r, i) => !withId.some((w) => w.themId === r.themId && w.you === r.you && w.theirs === r.theirs && Math.abs(w.at - r.at) < 3 * 3600_000)
+    && loose.findIndex((o) => o.themId === r.themId && o.at === r.at) === i);
+  return [...withId, ...rest].sort((a, b) => b.at - a.at).slice(0, 30);
+}
 function useDuelHistory(myId: string | null): [DuelRecord[], (r: DuelRecord) => void] {
   const [list, setList] = useState<DuelRecord[]>(() => { try { return JSON.parse(localStorage.getItem(HIST_KEY) ?? "[]") as DuelRecord[]; } catch { return []; } });
   useEffect(() => {
     if (!myId) return;
+    // duels played before the list existed: rebuilt from the challenge documents (both players' scores are kept there)
+    const fromDocs = (docs: ChallengeDoc[]) => docs.filter((c) => c.status === "accepted" && c.scores && Object.keys(c.scores).length).map((c): DuelRecord => {
+      const mineFrom = c.from === myId; const themId = mineFrom ? c.to : c.from; const corr = (c as ChallengeDoc & { correct?: Record<string, number> }).correct ?? {};
+      return { id: c.id, at: c.createdAt, themId, them: (mineFrom ? c.toName : c.fromName) || "Player", me: (mineFrom ? c.fromName : c.toName) || "You", you: c.scores?.[myId] ?? 0, theirs: c.scores?.[themId] ?? 0, youC: corr[myId], themC: corr[themId], topic: c.topic, level: c.level, rounds: c.rounds };
+    });
+    const merge = (more: DuelRecord[]) => setList((cur) => { const merged = dedupe([...more, ...cur]); try { localStorage.setItem(HIST_KEY, JSON.stringify(merged)); } catch { /* ignore */ } return merged; });
+    for (const field of ["from", "to"] as const) void getDocs(fsQuery(collection(db, "challenges"), where(field, "==", myId), limit(60)))
+      .then((snap) => merge(fromDocs(snap.docs.map((d) => ({ ...(d.data() as Omit<ChallengeDoc, "id">), id: d.id }))))).catch(() => {});
     void getDoc(doc(db, "profiles", myId)).then((snap) => {
       const remote = ((snap.data() as { duelHistory?: DuelRecord[] } | undefined)?.duelHistory ?? []);
-      setList((cur) => { const all = new Map([...cur, ...remote].map((r) => [`${r.at}:${r.themId}`, r])); const merged = [...all.values()].sort((a, b) => b.at - a.at).slice(0, 30); try { localStorage.setItem(HIST_KEY, JSON.stringify(merged)); } catch { /* ignore */ } return merged; });
+      setList((cur) => { const merged = dedupe([...cur, ...remote]); try { localStorage.setItem(HIST_KEY, JSON.stringify(merged)); } catch { /* ignore */ } return merged; });
       if (remote.length > 40) void setDoc(doc(db, "profiles", myId), { duelHistory: [...remote].sort((a, b) => b.at - a.at).slice(0, 30) }, { merge: true }).catch(() => {}); // keep it small
     }).catch(() => {});
   }, [myId]);
   const add = (r: DuelRecord) => {
-    setList((cur) => { const next = [r, ...cur].slice(0, 30); try { localStorage.setItem(HIST_KEY, JSON.stringify(next)); } catch { /* ignore */ } return next; });
+    setList((cur) => { const next = dedupe([r, ...cur]); try { localStorage.setItem(HIST_KEY, JSON.stringify(next)); } catch { /* ignore */ } return next; });
     if (myId) void setDoc(doc(db, "profiles", myId), { duelHistory: arrayUnion(r) }, { merge: true }).catch(() => {});
   };
   return [list, add];
@@ -278,7 +295,7 @@ export function ChallengeScreen() {
     const mine = youRef.current;
     const theirs = liveNow?.scores?.[rival.id] ?? 0;
     const gained = Math.round(mine / 10) + (mine > theirs ? Math.round((20 + 2 * rounds) * levelMult(level) * clockMult(seconds)) : mine === theirs ? 10 : 0); setEarned(gained); void awardXp("duel", { xp: gained });
-    addHistory({ at: Date.now(), themId: rival.id, them: rival.name, me: account?.name ?? "You", you: mine, theirs, youC: correctRef.current, themC: ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival.id], topic, level, rounds });
+    addHistory({ id: challengeId ?? undefined, at: Date.now(), themId: rival.id, them: rival.name, me: account?.name ?? "You", you: mine, theirs, youC: correctRef.current, themC: ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival.id], topic, level, rounds });
     if (mine > theirs) { const s = m.streak + 1; void setDoc(doc(db, "players", myId), { wins: m.wins + 1, streak: s, bestRun: Math.max(m.bestRun, s) }, { merge: true }).catch(() => {}); }
     else if (mine === theirs) void 0;
     else if (mine < theirs) void setDoc(doc(db, "players", myId), { losses: m.losses + 1, streak: 0 }, { merge: true }).catch(() => {});
