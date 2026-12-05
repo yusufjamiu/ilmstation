@@ -2397,6 +2397,7 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
   const histKey = `iq_duel_seen_${pack}`; let hist: string[] = []; try { hist = JSON.parse(localStorage.getItem(histKey) ?? "[]") as string[]; } catch { /* ignore */ }
   const old = new Set(hist); const spare: typeof out = [];
   const hk = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
+  const skipped: Record<string, number> = {};
   for (let tries = 0; out.length < n && tries < n * 8; tries++) {
     const mode = modes[Math.floor(Math.random() * modes.length)]!;
     try {
@@ -2404,11 +2405,12 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
       if (!ses) { ses = await within(duelSessionFor(pack, mode, level), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
       const qv = "verse" in q ? q.verse : undefined; const hasText = !!((qv && qv.length) || (q.context && q.context.length) || q.fullArabic);
-      // audio isn't played in a duel: skip only questions that need listening (no text on screen to read instead)
-      if (q.kind !== "choice" || (q.preAudio && !hasText) || (q.optRecs && q.optRecs.length) || (!hasText && (q.rec || q.preRec)) || (pack !== "quran" && /\b(hear|listen)\b/i.test(q.prompt))) continue;
+      const why = q.kind !== "choice" ? `kind:${q.kind}` : (q.optRecs && q.optRecs.length) ? "audio options" : (!hasText && (q.rec || q.preRec)) ? "audio only" : (pack !== "quran" && (q.preAudio || /\b(hear|listen)\b/i.test(q.prompt))) ? "listening" : "";
+      if (why) { skipped[why] = (skipped[why] ?? 0) + 1; continue; }
+      if (q.kind !== "choice") continue; // (already counted above; tells TypeScript it's a choice question)
       const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();
-      const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label)].filter(Boolean).join(" ").trim());
-      if (opts.length < 2 || opts.some((o) => !o)) continue;
+      const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label || o.ar || o.sub || "")].filter(Boolean).join(" ").trim());
+      if (opts.length < 2 || opts.some((o) => !o)) { skipped["empty option"] = (skipped["empty option"] ?? 0) + 1; continue; }
       let text = q.pt ? (q.pt[lang] ?? q.prompt) : trIn(lang, q.prompt);
       if (q.verse && q.verse.length) {
         const words = [...q.verse];
@@ -2428,7 +2430,7 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
   }
   for (const x of spare) { if (out.length >= n) break; out.push(x); } // not enough new ones: some from before
   try { localStorage.setItem(histKey, JSON.stringify([...hist, ...out.map((x) => hk(x.q))].slice(-400))); } catch { /* ignore */ }
-  if (!out.length) console.warn("[duel] no questions for", packTitle, level);
+  if (!out.length || Object.keys(skipped).length) console.warn("[duel]", packTitle, level, "made", out.length, "skipped", skipped);
   return out;
 }
 if (typeof window !== "undefined") (window as unknown as { __duelTest?: typeof duelSet }).__duelTest = duelSet;
