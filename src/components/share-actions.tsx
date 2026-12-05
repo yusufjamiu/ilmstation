@@ -95,108 +95,89 @@ function star8(x: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
 }
 async function duelImage(d: DuelInfo): Promise<Blob | null> {
   try {
+    // IlmStation's own look: cream paper, ink outlines, flat colours and hard offset shadows (like the app's cards)
     const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
-    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-    const SERIF = "Georgia, 'Times New Roman', serif";
-    const GOLD = "#e6b84a", CREAM = "#fdf8ec", INK = "#2a1c05";
+    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#123528";
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const x = cv.getContext("2d"); if (!x) return null;
     try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
     x.direction = rtl ? "rtl" : "ltr";
-    // winner first (most correct answers, then points)
     const byCorrect = d.me.correct != null && d.them.correct != null && d.me.correct !== d.them.correct;
     const win = byCorrect ? (d.me.correct! > d.them.correct! ? d.me : d.them) : d.me.score > d.them.score ? d.me : d.them.score > d.me.score ? d.them : null;
+    /** a box with an ink outline and a hard shadow */
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 12) => {
+      rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill();
+      rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+    };
 
-    // background: deep emerald, a soft gold glow, a geometric star lattice and a big rosette
-    const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1d5c44"); g.addColorStop(0.55, "#123d2e"); g.addColorStop(1, "#08180f");
-    x.fillStyle = g; x.fillRect(0, 0, W, H);
-    const glow = x.createRadialGradient(W / 2, 700, 40, W / 2, 700, 620); glow.addColorStop(0, "rgba(230,184,74,0.28)"); glow.addColorStop(1, "rgba(230,184,74,0)");
-    x.fillStyle = glow; x.fillRect(0, 0, W, H);
-    x.strokeStyle = "rgba(230,184,74,0.10)"; x.lineWidth = 2;
-    for (let yy = 0; yy < H + 120; yy += 120) for (let xx = (yy / 120) % 2 ? 60 : 0; xx < W + 120; xx += 120) { star8(x, xx, yy, 34); x.stroke(); }
-    x.save(); x.translate(W / 2, 700); x.strokeStyle = "rgba(230,184,74,0.13)"; x.lineWidth = 2.5;
-    for (let k = 0; k < 12; k++) { x.rotate(Math.PI / 12); star8(x, 0, 0, 470); x.stroke(); }
-    x.restore();
-    // gold double frame with corner stars
-    x.strokeStyle = GOLD; x.lineWidth = 4; rr(x, 30, 30, W - 60, H - 60, 38); x.stroke();
-    x.strokeStyle = "rgba(230,184,74,0.45)"; x.lineWidth = 2; rr(x, 44, 44, W - 88, H - 88, 30); x.stroke();
-    for (const [cx, cy] of [[30, 30], [W - 30, 30], [30, H - 30], [W - 30, H - 30]] as const) { star8(x, cx, cy, 20); x.fillStyle = GOLD; x.fill(); star8(x, cx, cy, 9); x.fillStyle = "#123d2e"; x.fill(); }
+    // paper with a faint dot grid
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)";
+    for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
     x.textBaseline = "middle"; x.textAlign = "center";
 
-    // header: logo and the duel pill
-    rr(x, 90, 90, 92, 92, 22); x.fillStyle = CREAM; x.fill();
-    x.fillStyle = "#123528"; x.font = `bold 60px ${SERIF}`; x.fillText("I", 136, 138);
-    x.textAlign = "left"; x.direction = "ltr"; x.fillStyle = CREAM; x.font = `600 50px ${SERIF}`; x.fillText("IlmStation", 202, 138); x.direction = rtl ? "rtl" : "ltr";
-    x.textAlign = "center"; x.font = `bold 26px ${SANS}`; const pill = dt("duel", lang); const pw = x.measureText(pill).width + 52;
-    rr(x, W - 90 - pw, 112, pw, 52, 26); x.fillStyle = "rgba(230,184,74,0.14)"; x.fill(); x.strokeStyle = GOLD; x.lineWidth = 3; x.stroke();
-    x.fillStyle = GOLD; x.fillText(pill, W - 90 - pw / 2, 139);
+    // header: logo tile + name, and a sticker for the mode
+    box(70, 70, 96, 96, 18, INK, 0);
+    x.fillStyle = CREAM; x.font = `bold 62px ${SERIF}`; x.fillText("I", 118, 120);
+    x.fillStyle = GOLD; x.fillRect(100, 146, 36, 6);
+    x.direction = "ltr"; x.textAlign = "left"; x.fillStyle = INK; x.font = `52px ${SERIF}`; x.fillText("IlmStation", 188, 118); x.direction = rtl ? "rtl" : "ltr";
+    x.textAlign = "center"; x.font = `bold 26px ${SANS}`; const pill = dt("duel", lang); const pw = x.measureText(pill).width + 50;
+    x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(-0.04); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore();
 
-    // title in gold, with sparkles
+    // big title, ink on paper, underlined in gold
     const title = win ? dt("wins", lang, { name: firstName(win.name).split(" ")[0]! }) : dt("draw", lang);
-    const fsT = fitFont(x, title, W - 260, 92, "800", SANS);
-    const tg = x.createLinearGradient(0, 240, 0, 320); tg.addColorStop(0, "#fff3c4"); tg.addColorStop(0.5, GOLD); tg.addColorStop(1, "#b8861f");
-    x.save(); x.shadowColor = "rgba(0,0,0,0.45)"; x.shadowBlur = 18; x.shadowOffsetY = 6; x.fillStyle = tg; x.font = `800 ${fsT}px ${SANS}`; x.fillText(title, W / 2, 285); x.restore();
-    const tw = x.measureText(title).width; x.font = `${Math.round(fsT * 0.8)}px ${SANS}`;
-    x.fillText(win ? "🏆" : "🤝", W / 2 + (rtl ? -1 : 1) * (tw / 2 + fsT * 0.6), 285);
-    for (const [sx, sy, sr] of [[W / 2 - tw / 2 - 40, 240, 9], [W / 2 + tw / 2 + 90, 236, 7], [W / 2 - tw / 2 - 10, 330, 6]] as const) { star8(x, sx, sy, sr); x.fillStyle = "#fff3c4"; x.fill(); }
+    const fsT = fitFont(x, title, W - 200, 104, "normal", rtl ? SANS : SERIF);
+    x.fillStyle = INK; x.font = `${rtl ? "bold " : ""}${fsT}px ${rtl ? SANS : SERIF}`; x.fillText(title, W / 2, 290);
+    const tw = Math.min(W - 200, x.measureText(title).width); x.fillStyle = GOLD; x.fillRect(W / 2 - tw / 2, 345, tw, 10);
     const meta = [win ? dt("by", lang, { n: Math.abs(d.me.score - d.them.score) }) : "", DT[d.topic]?.[lang] ?? d.topic, DT[d.level]?.[lang] ?? d.level, dt("rounds", lang, { n: d.rounds })].filter(Boolean).join("  ·  ");
-    x.fillStyle = "rgba(253,248,236,0.85)"; fitFont(x, meta, W - 200, 32, "500", SANS); x.fillText(meta, W / 2, 362);
+    x.fillStyle = "rgba(28,26,23,0.72)"; fitFont(x, meta, W - 180, 32, "600", SANS); x.fillText(meta, W / 2, 400);
 
     // the two players
-    const cardW = 412, cardH = 560, top = 432;
+    const cardW = 420, cardH = 560, top = 470;
     const side = (p: DuelSide, X: number) => {
       const isWin = win === p; const cx = X + cardW / 2;
-      x.save();
-      if (isWin) { x.shadowColor = "rgba(230,184,74,0.85)"; x.shadowBlur = 80; }
-      else { x.shadowColor = "rgba(0,0,0,0.35)"; x.shadowBlur = 30; x.shadowOffsetY = 10; }
-      rr(x, X, top, cardW, cardH, 46);
-      if (isWin) { const cg = x.createLinearGradient(X, top, X + cardW, top + cardH); cg.addColorStop(0, "#f7d77a"); cg.addColorStop(0.5, GOLD); cg.addColorStop(1, "#c9952a"); x.fillStyle = cg; }
-      else x.fillStyle = CREAM;
-      x.fill(); x.restore();
-      // shine and an inner line
-      x.save(); rr(x, X, top, cardW, cardH, 46); x.clip();
-      const sh = x.createLinearGradient(X, top, X + cardW * 0.7, top + cardH * 0.5); sh.addColorStop(0, "rgba(255,255,255,0.35)"); sh.addColorStop(0.45, "rgba(255,255,255,0)"); x.fillStyle = sh; x.fillRect(X, top, cardW, cardH);
-      x.restore();
-      x.strokeStyle = isWin ? "rgba(42,28,5,0.35)" : "rgba(201,162,39,0.6)"; x.lineWidth = 2; rr(x, X + 12, top + 12, cardW - 24, cardH - 24, 36); x.stroke();
-      if (isWin) { x.font = `62px ${SANS}`; x.fillText("👑", cx, top + 58); }
-      // avatar with a gold ring
-      x.beginPath(); x.arc(cx, top + 178, 82, 0, Math.PI * 2); x.fillStyle = isWin ? INK : GOLD; x.fill();
-      x.beginPath(); x.arc(cx, top + 178, 72, 0, Math.PI * 2); x.fillStyle = "#123528"; x.fill();
-      x.fillStyle = CREAM; x.font = `bold 74px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, top + 182);
-      // name (two lines when long)
+      box(X, top, cardW, cardH, 34, isWin ? GOLD : CREAM, 14);
+      if (isWin) { // a "winner" ribbon across the top
+        x.font = `bold 24px ${SANS}`; const lw = x.measureText(dt("winner", lang)).width + 44;
+        x.save(); x.translate(cx, top); box(-lw / 2, -24, lw, 48, 24, INK, 0); x.fillStyle = GOLD; x.fillText(dt("winner", lang), 0, 1); x.restore();
+      }
+      // avatar
+      x.beginPath(); x.arc(cx, top + 150, 78, 0, Math.PI * 2); x.fillStyle = DEEP; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+      x.fillStyle = CREAM; x.font = `76px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, top + 154);
+      // name
       const words = p.name.trim().split(/\s+/).filter(Boolean); x.fillStyle = INK;
       let lines = [words.join(" ") || "Player"];
-      if (fitFont(x, lines[0]!, cardW - 60, 42, "bold", SANS) < 32 && words.length > 1) { const h = Math.ceil(words.length / 2); lines = [words.slice(0, h).join(" "), words.slice(h).join(" ")]; }
-      const fs = Math.min(...lines.map((l) => fitFont(x, l, cardW - 60, lines.length > 1 ? 36 : 42, "bold", SANS)));
+      if (fitFont(x, lines[0]!, cardW - 60, 40, "bold", SANS) < 32 && words.length > 1) { const h = Math.ceil(words.length / 2); lines = [words.slice(0, h).join(" "), words.slice(h).join(" ")]; }
+      const fs = Math.min(...lines.map((l) => fitFont(x, l, cardW - 60, lines.length > 1 ? 34 : 40, "bold", SANS)));
       x.font = `bold ${fs}px ${SANS}`;
-      if (lines.length > 1) { x.fillText(lines[0]!, cx, top + 292); x.fillText(lines[1]!, cx, top + 298 + fs); } else x.fillText(lines[0]!, cx, top + 305);
+      if (lines.length > 1) { x.fillText(lines[0]!, cx, top + 266); x.fillText(lines[1]!, cx, top + 272 + fs); } else x.fillText(lines[0]!, cx, top + 280);
       // score
-      const sc = String(p.score); const fsS = fitFont(x, sc, cardW - 70, lines.length > 1 ? 112 : 132, "normal", SERIF);
-      x.font = `${fsS}px ${SERIF}`; x.fillStyle = INK; x.fillText(sc, cx, lines.length > 1 ? top + 425 : top + 418);
-      // correct answers as dots
+      const sc = String(p.score); const fsS = fitFont(x, sc, cardW - 70, lines.length > 1 ? 126 : 144, "normal", SERIF);
+      x.font = `${fsS}px ${SERIF}`; x.fillText(sc, cx, lines.length > 1 ? top + 400 : top + 392);
+      // a thin rule, then the correct answers as squares
+      x.fillStyle = "rgba(28,26,23,0.25)"; x.fillRect(X + 50, top + 462, cardW - 100, 2);
       if (p.correct != null && d.rounds <= 12) {
-        const r = 11, gap = 30, w0 = (d.rounds - 1) * gap;
-        for (let i = 0; i < d.rounds; i++) { x.beginPath(); x.arc(cx - w0 / 2 + i * gap, top + 490, r, 0, Math.PI * 2); x.fillStyle = i < p.correct ? (isWin ? "#123528" : "#2f7352") : "rgba(42,28,5,0.15)"; x.fill(); }
-      }
-      x.font = `bold 23px ${SANS}`; x.fillStyle = "rgba(42,28,5,0.75)";
-      x.fillText(p.correct != null ? `${isWin ? `${dt("winner", lang)} · ` : ""}${dt("correct", lang, { c: p.correct, n: d.rounds })}` : isWin ? dt("winner", lang) : dt("points", lang), cx, top + 528);
+        const s = 22, gap = 32, w0 = (d.rounds - 1) * gap;
+        for (let i = 0; i < d.rounds; i++) { const bx = cx - w0 / 2 + i * gap - s / 2; rr(x, bx, top + 482, s, s, 5); x.fillStyle = i < p.correct ? (isWin ? INK : GREEN) : "transparent"; x.fill(); x.lineWidth = 2.5; x.strokeStyle = INK; x.stroke(); }
+        x.fillStyle = INK; x.font = `600 24px ${SANS}`; x.fillText(dt("correct", lang, { c: p.correct, n: d.rounds }), cx, top + 532);
+      } else { x.fillStyle = INK; x.font = `600 24px ${SANS}`; x.fillText(dt("points", lang), cx, top + 505); }
     };
     const [left, right] = rtl ? [d.them, d.me] : [d.me, d.them];
-    side(left, 90); side(right, W - 90 - cardW);
-    // VS medallion: gold star with a dark core
+    side(left, 70); side(right, W - 70 - cardW - 14);
+    // VS badge
     const my = top + cardH / 2;
-    x.save(); x.shadowColor = "rgba(0,0,0,0.5)"; x.shadowBlur = 20; star8(x, W / 2, my, 74); x.fillStyle = GOLD; x.fill(); x.restore();
-    x.beginPath(); x.arc(W / 2, my, 50, 0, Math.PI * 2); x.fillStyle = "#0f2b22"; x.fill(); x.strokeStyle = "#fff3c4"; x.lineWidth = 3; x.stroke();
-    x.fillStyle = GOLD; x.font = `900 38px ${"system-ui, sans-serif"}`; x.fillText("VS", W / 2, my + 2);
+    x.beginPath(); x.arc(W / 2 + 6, my + 6, 52, 0, Math.PI * 2); x.fillStyle = INK; x.fill();
+    x.beginPath(); x.arc(W / 2, my, 52, 0, Math.PI * 2); x.fillStyle = CREAM; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+    x.fillStyle = INK; x.font = `italic 46px ${SERIF}`; x.fillText("vs", W / 2, my - 2);
 
-    // footer: the question, a gold button, the tagline
-    x.fillStyle = CREAM; const beat = dt("beat", lang); fitFont(x, beat, W - 220, 52, "800", SANS); x.fillText(beat, W / 2, 1082);
-    const play = dt("play", lang); x.font = `bold 36px ${SANS}`; const bw = Math.min(W - 200, x.measureText(play).width + 90);
-    x.save(); x.shadowColor = "rgba(230,184,74,0.55)"; x.shadowBlur = 30; rr(x, W / 2 - bw / 2, 1132, bw, 78, 39);
-    const bg = x.createLinearGradient(0, 1132, 0, 1210); bg.addColorStop(0, "#f7d77a"); bg.addColorStop(1, "#c9952a"); x.fillStyle = bg; x.fill(); x.restore();
-    x.fillStyle = INK; fitFont(x, play, bw - 50, 36, "bold", SANS); x.fillText(play, W / 2, 1172);
-    x.fillStyle = "rgba(253,248,236,0.7)"; x.font = `28px ${SANS}`; x.fillText(dt("tag", lang), W / 2, 1258);
+    // footer: the challenge and a button in the app's style
+    x.fillStyle = INK; const beat = dt("beat", lang); fitFont(x, beat, W - 200, 58, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1125);
+    const play = dt("play", lang); x.font = `bold 34px ${SANS}`; const bw = Math.min(W - 200, x.measureText(play).width + 90);
+    box(W / 2 - bw / 2, 1170, bw, 80, 40, GOLD, 8); x.fillStyle = INK; fitFont(x, play, bw - 50, 34, "bold", SANS); x.fillText(play, W / 2, 1211);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toUpperCase(), W / 2, 1300);
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
