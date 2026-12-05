@@ -1,16 +1,21 @@
-import { Copy, Link2, Share2 } from "lucide-react";
+import { useState } from "react";
+import { Copy, Image as ImageIcon, Link2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { auth } from "@/lib/firebase";
 
-export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string };
+/** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
+export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string };
 
 export function shareText(c: ShareCard) {
-  return [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
+  return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
 }
 
+/** The site link, with the sharer's referral code so new sign-ups count as their invites. */
 export function shareUrl() {
-  if (typeof window === "undefined") return "https://ilmstation.app";
-  return window.location.origin;
+  if (typeof window === "undefined") return "https://www.ilmstation.com";
+  const uid = auth.currentUser?.uid;
+  return uid ? `${window.location.origin}/?ref=${uid}` : window.location.origin;
 }
 
 type Net = { id: string; label: string; brand: string; path: string; href: (text: string, url: string) => string };
@@ -39,9 +44,48 @@ async function copy(text: string, what: string) {
   catch { toast.error("Could not copy — select the text and copy manually"); }
 }
 
+/* ---------- the picture card ---------- */
+function rr(x: CanvasRenderingContext2D, X: number, Y: number, w: number, h: number, r: number) {
+  x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
+}
+function wrap(x: CanvasRenderingContext2D, text: string, cx: number, y: number, max: number, lh: number) {
+  const words = text.split(/\s+/); let line = "";
+  for (const w of words) { const t = line ? `${line} ${w}` : w; if (x.measureText(t).width > max && line) { x.fillText(line, cx, y); y += lh; line = w; } else line = t; }
+  if (line) { x.fillText(line, cx, y); y += lh; }
+  return y;
+}
+export async function cardImage(c: ShareCard): Promise<Blob | null> {
+  try {
+    const W = 1080, H = 1350;
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    const g = x.createRadialGradient(300, 220, 40, 300, 220, 1100); g.addColorStop(0, "#1f5a43"); g.addColorStop(1, "#0f2b22");
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.textBaseline = "middle";
+    rr(x, 80, 96, 104, 104, 22); x.fillStyle = "#fdf8ec"; x.fill();
+    x.fillStyle = "#123528"; x.font = "bold 68px Georgia, serif"; x.textAlign = "center"; x.fillText("I", 132, 150);
+    x.textAlign = "left"; x.fillStyle = "#fdf8ec"; x.font = "600 56px Georgia, serif"; x.fillText("IlmStation", 210, 150);
+    rr(x, 80, 270, W - 160, 760, 48); x.fillStyle = "#e6b84a"; x.fill();
+    x.fillStyle = "#2a1c05"; x.textAlign = "center";
+    x.font = "bold 34px system-ui, -apple-system, sans-serif"; x.fillText(c.eyebrow.toUpperCase(), W / 2, 350);
+    let y = 450;
+    if (c.title) { x.font = "bold 76px system-ui, -apple-system, sans-serif"; y = wrap(x, c.title, W / 2, y, W - 260, 90) + 20; }
+    if (c.arabic) { x.font = "64px serif"; y = wrap(x, c.arabic, W / 2, y + 20, W - 260, 84) + 10; }
+    const big = c.headline.length <= 14;
+    x.font = `${big ? 150 : 84}px Georgia, serif`; y = wrap(x, c.headline, W / 2, y + (big ? 80 : 50), W - 260, big ? 160 : 100);
+    x.font = "40px system-ui, -apple-system, sans-serif"; wrap(x, c.sub, W / 2, Math.min(y + 30, 960), W - 280, 54);
+    x.fillStyle = "#fdf8ec"; x.font = "bold 46px system-ui, -apple-system, sans-serif"; x.fillText(c.cta ?? "Learn with me on IlmStation", W / 2, 1120);
+    x.fillStyle = "#e6b84a"; x.font = "bold 40px system-ui, -apple-system, sans-serif"; x.fillText("ilmstation.com", W / 2, 1190);
+    x.globalAlpha = 0.7; x.fillStyle = "#fdf8ec"; x.font = "30px system-ui, -apple-system, sans-serif"; x.fillText("Seek · Learn · Grow", W / 2, 1250); x.globalAlpha = 1;
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
+
 export function ShareActions({ card, onDone }: { card: ShareCard; onDone?: () => void }) {
   const text = shareText(card);
   const url = shareUrl();
+  const [busy, setBusy] = useState(false);
   const open = (n: Net) => {
     window.open(n.href(text, url), "_blank", "noopener,noreferrer,width=640,height=640");
     toast.success(`Opening ${n.label}`);
@@ -51,8 +95,23 @@ export function ShareActions({ card, onDone }: { card: ShareCard; onDone?: () =>
     if (nav.share) { try { await nav.share({ title: "IlmStation", text, url }); onDone?.(); } catch { /* dismissed */ } }
     else await copy(`${text}\n${url}`, "Share card");
   };
+  const picture = async () => {
+    setBusy(true);
+    const blob = await cardImage(card);
+    setBusy(false);
+    if (!blob) { await native(); return; }
+    const file = new File([blob], "ilmstation.png", { type: "image/png" });
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean; share?: (d: ShareData) => Promise<void> };
+    if (nav.share && nav.canShare?.({ files: [file] })) {
+      try { await nav.share({ files: [file], text: `${text}\n${url}`, title: "IlmStation" }); onDone?.(); } catch { /* dismissed */ }
+      return;
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "ilmstation.png"; a.click();
+    void copy(`${text}\n${url}`, "Picture saved. Text and link");
+  };
   return <div className="space-y-3">
-    <p className="text-xs font-bold uppercase text-muted-foreground">Share to</p>
+    <Button className="h-12 w-full text-base" disabled={busy} onClick={() => void picture()}><ImageIcon /> {busy ? "Making the picture…" : "📸 Share as picture"}</Button>
+    <p className="text-xs font-bold uppercase text-muted-foreground">Or share as text</p>
     <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
       {networks.map(n => <button key={n.id} type="button" aria-label={`Share on ${n.label}`} onClick={() => open(n)}
         className="flex flex-col items-center gap-1 border-2 border-foreground bg-background p-2 text-[10px] font-bold shadow-brutal-sm transition hover:-translate-y-0.5">
@@ -63,7 +122,7 @@ export function ShareActions({ card, onDone }: { card: ShareCard; onDone?: () =>
     <div className="grid gap-2 sm:grid-cols-3">
       <Button variant="outline" onClick={() => copy(text, "Share card")}><Copy /> Copy text</Button>
       <Button variant="outline" onClick={() => copy(url, "Link")}><Link2 /> Copy link</Button>
-      <Button onClick={native}><Share2 /> More apps</Button>
+      <Button variant="outline" onClick={native}><Share2 /> More apps</Button>
     </div>
   </div>;
 }
