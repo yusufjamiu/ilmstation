@@ -2389,6 +2389,7 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
   if (!pack || !modes.length) return out;
   const sessions = new Map<string, Session>();
   const seen = new Set<string>();
+  const skipped: Record<string, number> = {};
   for (let tries = 0; out.length < n && tries < n * 6; tries++) {
     const mode = modes[Math.floor(Math.random() * modes.length)]!;
     try {
@@ -2396,10 +2397,11 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
       if (!ses) { ses = await within(duelSessionFor(pack, mode, level), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
       const hasText = !!((q.verse && q.verse.length) || (q.context && q.context.length) || q.fullArabic);
-      if (q.kind !== "choice" || q.preAudio || (q.optRecs && q.optRecs.length) || (!hasText && (q.rec || q.preRec)) || (pack !== "quran" && /\b(hear|listen)\b/i.test(q.prompt))) continue;
+      const why = q.kind !== "choice" ? `kind:${q.kind}` : (q.optRecs && q.optRecs.length) ? "audio options" : (!hasText && (q.rec || q.preRec)) ? "audio only" : (pack !== "quran" && (q.preAudio || /\b(hear|listen)\b/i.test(q.prompt))) ? "listening" : "";
+      if (why) { skipped[why] = (skipped[why] ?? 0) + 1; continue; }
       const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();
-      const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label)].filter(Boolean).join(" ").trim());
-      if (opts.length < 2 || opts.some((o) => !o)) continue;
+      const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label || o.ar || o.sub || "")].filter(Boolean).join(" ").trim());
+      if (opts.length < 2 || opts.some((o) => !o)) { skipped["empty option"] = (skipped["empty option"] ?? 0) + 1; continue; }
       let text = q.pt ? (q.pt[lang] ?? q.prompt) : trIn(lang, q.prompt);
       if (q.verse && q.verse.length) {
         const words = [...q.verse];
@@ -2415,7 +2417,7 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
       out.push({ q: text, options: opts, a: q.answer, why: [q.meaning, q.ref].filter(Boolean).join(" · ") });
     } catch (e) { console.warn("[duel]", pack, mode, e); }
   }
-  if (!out.length) console.warn("[duel] no questions for", packTitle, level);
+  if (!out.length || Object.keys(skipped).length) console.warn("[duel]", packTitle, level, "made", out.length, "skipped", skipped);
   return out;
 }
 if (typeof window !== "undefined") (window as unknown as { __duelTest?: typeof duelSet }).__duelTest = duelSet;
