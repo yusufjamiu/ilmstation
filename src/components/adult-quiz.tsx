@@ -2372,8 +2372,8 @@ function duelModes(pack: string): string[] {
   if (pack === "quran") return ids(QURAN_GROUPS.flatMap(([, ms]) => ms));
   return ids(({ hadith: HADITH_MODES, qiraah: QIRAAH_MODES, arabiyyah: ARABIYYAH_MODES, seerah: SEERAH_MODES, fiqh: FIQH_MODES, dua: DUA_MODES } as Record<string, Mode[]>)[pack] ?? []);
 }
-function duelSessionFor(pack: string, mode: string): Promise<Session> {
-  if (pack === "quran") return quranSession(mode, { level: "easy", reciter: "mixed", maxWords: 20 });
+function duelSessionFor(pack: string, mode: string, level = "easy"): Promise<Session> {
+  if (pack === "quran") return quranSession(mode, { level, reciter: "mixed", maxWords: 20 });
   if (pack === "hadith") return hadithSession(mode);
   if (pack === "qiraah") return qiraahSession(mode, "easy");
   if (pack === "arabiyyah") return arabiyyahSession(mode);
@@ -2382,7 +2382,7 @@ function duelSessionFor(pack: string, mode: string): Promise<Session> {
   return duaSession(mode);
 }
 const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("slow")), ms))]);
-export async function duelSet(packTitle: string, n: number): Promise<{ q: string; options: string[]; a: number; why: string }[]> {
+export async function duelSet(packTitle: string, n: number, level = "easy"): Promise<{ q: string; options: string[]; a: number; why: string }[]> {
   const pack = DUEL_PACKS.find((p) => p.title === packTitle)?.id;
   const modes = pack ? duelModes(pack) : [];
   const out: { q: string; options: string[]; a: number; why: string }[] = [];
@@ -2393,7 +2393,7 @@ export async function duelSet(packTitle: string, n: number): Promise<{ q: string
     const mode = modes[Math.floor(Math.random() * modes.length)]!;
     try {
       let ses = sessions.get(mode);
-      if (!ses) { ses = await within(duelSessionFor(pack, mode), 8000); sessions.set(mode, ses); }
+      if (!ses) { ses = await within(duelSessionFor(pack, mode, level), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
       if (q.kind !== "choice" || q.rec || q.preRec || q.preAudio || (q.optRecs && q.optRecs.length)) continue;
       const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();

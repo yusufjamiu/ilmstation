@@ -101,14 +101,15 @@ const presenceDot: Record<Presence, string> = { online: "fill-secondary text-sec
 const topics = DUEL_PACKS.map((p) => p.title);
 const duelCache = new Map<string, Q[]>();
 const duelLoading = new Map<string, Promise<void>>();
-const dk = (x: string) => `${x}|${(() => { try { return document.documentElement.lang || "en"; } catch { return "en"; } })()}`;
-function prefetchDuel(topic: string): Promise<void> {
-  const key = dk(topic);
+const LV: Record<string, string> = { Beginner: "easy", Intermediate: "medium", Advanced: "hard" };
+const dk = (x: string, lv = "easy") => `${x}|${lv}|${(() => { try { return document.documentElement.lang || "en"; } catch { return "en"; } })()}`;
+function prefetchDuel(topic: string, lv = "easy"): Promise<void> {
+  const key = dk(topic, lv);
   if ((duelCache.get(key)?.length ?? 0) >= 20) return Promise.resolve();
-  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 25).then((qs) => { if (qs.length) duelCache.set(key, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
+  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 25, lv).then((qs) => { if (qs.length) duelCache.set(key, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
   return duelLoading.get(key)!;
 }
-async function duelQuestionsReady(topic: string, rounds: number): Promise<Q[]> { await prefetchDuel(topic); return questionsFor(topic, rounds); }
+async function duelQuestionsReady(topic: string, rounds: number, lv = "easy"): Promise<Q[]> { await prefetchDuel(topic, lv); return questionsFor(topic, rounds, lv); }
 const levels = [
   { id: "Beginner", note: "1× points" },
   { id: "Intermediate", note: "1.5× points" },
@@ -153,8 +154,8 @@ const fallback: Q[] = [
   { q: "“Bismillah” means?", options: ["Praise be to Allah", "In the name of Allah", "Allah is greatest", "There is no god but Allah"], a: 1 },
 ];
 
-function questionsFor(topic: string, rounds: number): Q[] {
-  const cached = duelCache.get(dk(topic));
+function questionsFor(topic: string, rounds: number, lv = "easy"): Q[] {
+  const cached = duelCache.get(dk(topic, lv));
   if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!); }
   const pool = bank[topic] ?? fallback;
   const visual = (visualQuestions as Record<string, import("@/components/quiz-visual").VisualQuestion>)[topic];
@@ -186,8 +187,8 @@ export function ChallengeScreen() {
 
   const [bankTick, setBankTick] = useState(0);
   const phaseRef = useRef(phase); phaseRef.current = phase;
-  useEffect(() => { void prefetchDuel(topic).then(() => { if (phaseRef.current !== "duel") setBankTick((x) => x + 1); }); }, [topic]);
-  const questions = useMemo(() => questionsFor(topic, rounds), [topic, rounds, bankTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void prefetchDuel(topic, LV[level] ?? "easy").then(() => { if (phaseRef.current !== "duel") setBankTick((x) => x + 1); }); }, [topic, level]); // eslint-disable-line react-hooks/exhaustive-deps
+  const questions = useMemo(() => questionsFor(topic, rounds, LV[level] ?? "easy"), [topic, rounds, bankTick, level]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = questions[round];
   const { players, me, myId } = usePlayers();
   const { account } = useAuth();
