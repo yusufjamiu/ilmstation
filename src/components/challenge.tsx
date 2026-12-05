@@ -207,7 +207,10 @@ export function ChallengeScreen() {
   const questionsLen = useRef(0);
   useEffect(() => { topics.forEach((tp) => { if (tp !== topic) void prefetchDuel(tp, LV[level] ?? "easy"); }); }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void prefetchDuel(topic, LV[level] ?? "easy").then(() => { if (phaseRef.current !== "duel" || !questionsLen.current) setBankTick((x) => x + 1); }); }, [topic, level]); // eslint-disable-line react-hooks/exhaustive-deps
-  const questions = useMemo(() => questionsFor(topic, rounds, LV[level] ?? "easy"), [topic, rounds, bankTick, level]);
+  const [fixedQs, setFixedQs] = useState<Q[] | null>(null);
+  const [sending, setSending] = useState(false);
+  const autoQuestions = useMemo(() => questionsFor(topic, rounds, LV[level] ?? "easy"), [topic, rounds, bankTick, level]);
+  const questions = fixedQs && fixedQs.length ? fixedQs : autoQuestions;
   questionsLen.current = questions.length;
   useEffect(() => { if (phase === "duel" && !questions.length) void prefetchDuel(topic, LV[level] ?? "easy").then(() => setBankTick((x) => x + 1)); }, [phase, questions.length]); // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
   const current = questions[round];
@@ -292,15 +295,21 @@ export function ChallengeScreen() {
     if (!myId || !rival) return;
     const id = `${myId}_${rival.id}_${Date.now()}`;
     try {
+      setSending(true);
+      const qs = await duelQuestionsReady(topic, rounds, LV[level] ?? "easy");
+      setSending(false);
+      if (!qs.length) { toast("Couldn't prepare questions for this subject. Try another subject."); return; }
       if (!(await consumeFeature("duels"))) return;
-      await setDoc(doc(db, "challenges", id), { from: myId, to: rival.id, fromName: account?.name ?? "A learner", toName: rival.name, topic, level, seconds, rounds, status: "pending", createdAt: Date.now(), scores: {}, done: {} });
+      setFixedQs(qs);
+      await setDoc(doc(db, "challenges", id), { from: myId, to: rival.id, fromName: account?.name ?? "A learner", toName: rival.name, topic, level, seconds, rounds, status: "pending", createdAt: Date.now(), scores: {}, done: {}, questions: qs.map((q) => ({ q: q.q, options: q.options, a: q.a, why: q.why ?? "" })) });
       setChallengeId(id); setPhase("invite");
       void callPremium("challengeNotify", { id });
-    } catch { toast("We couldn't send that challenge. Try again."); }
+    } catch { setSending(false); toast("We couldn't send that challenge. Try again."); }
   }
   async function acceptInvite(inv: ChallengeDoc) {
     try {
       await updateDoc(doc(db, "challenges", inv.id), { status: "accepted" });
+      setFixedQs(((inv as unknown as { questions?: Q[] }).questions) ?? null);
       setRival(players.find((p) => p.id === inv.from) ?? { id: inv.from, name: inv.fromName, handle: "", level: "Beginner", xp: 0, presence: "online", record: "New" });
       setTopic(inv.topic); setLevel(inv.level); setSeconds(inv.seconds); setRounds(inv.rounds);
       setChallengeId(inv.id); setPhase("invite");
@@ -315,7 +324,7 @@ export function ChallengeScreen() {
         <p className="text-xs font-semibold uppercase text-muted-foreground">Head-to-head · 1 vs 1</p>
         <h1 className="font-serif text-4xl leading-none sm:text-5xl">Challenge</h1>
       </div>
-      {phase !== "lobby" && <Button variant="outline" onClick={() => { if ((phase === "duel" || phase === "invite") && challengeId) void updateDoc(doc(db, "challenges", challengeId), { status: "cancelled" }).catch(() => {}); setChallengeId(null); setPhase("lobby"); resetDuel(); }}>Leave duel</Button>}
+      {phase !== "lobby" && <Button variant="outline" onClick={() => { if ((phase === "duel" || phase === "invite") && challengeId) void updateDoc(doc(db, "challenges", challengeId), { status: "cancelled" }).catch(() => {}); setChallengeId(null); setPhase("lobby"); resetDuel(); setFixedQs(null); }}>Leave duel</Button>}
     </header>
 
     <div className="mt-6">
@@ -406,7 +415,7 @@ export function ChallengeScreen() {
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button onClick={() => void sendChallenge()}><Send /> Send challenge</Button>
+            <Button disabled={sending} onClick={() => void sendChallenge()}><Send /> {sending ? "Preparing questions…" : "Send challenge"}</Button>
             <Button variant="outline" onClick={() => setPhase("lobby")}>Back</Button>
           </div>
         </div>
@@ -420,14 +429,13 @@ export function ChallengeScreen() {
         <div className="mt-6 flex flex-wrap justify-center gap-3"><Button variant="outline" onClick={() => { if (challengeId) void updateDoc(doc(db, "challenges", challengeId), { status: "cancelled" }).catch(() => {}); setChallengeId(null); setPhase("lobby"); toast("Challenge withdrawn"); }}>Withdraw</Button></div>
       </section>}
 
-      {phase === "duel" && intro !== null && intro < INTRO.length && typeof document !== "undefined" && createPortal(<div onClick={() => setIntro(null)} className="fixed inset-0 z-[80] grid place-items-center bg-[#0b2219]/95 p-6 text-center text-[#fdf8ec]">
+      {phase === "duel" && intro !== null && intro < INTRO.length && typeof document !== "undefined" && createPortal(<div className="fixed inset-0 z-[80] grid place-items-center bg-[#0b2219]/95 p-6 text-center text-[#fdf8ec]">
         <div key={intro} className="iq-rise max-w-sm">
           {intro < 3 ? <>
             <div className="text-7xl">{INTRO[intro]!.icon}</div>
             <p className="mt-5 font-serif text-3xl leading-tight">{INTRO[intro]!.text}</p>
             <div className="mt-6 flex justify-center gap-2">{[0, 1, 2].map((i) => <span key={i} className={cn("h-2 w-8 rounded-full", i <= intro ? "bg-[#e6b84a]" : "bg-white/20")} />)}</div>
           </> : <p className="font-serif text-[9rem] leading-none text-[#e6b84a]">{INTRO[intro]!.icon}</p>}
-          <p className="mt-10 text-xs uppercase tracking-widest opacity-60">Tap to skip</p>
         </div>
       </div>, document.body)}
       {phase === "duel" && rival && !current && <section className="border-2 border-foreground bg-background p-8 text-center shadow-brutal"><p className="font-serif text-2xl">Preparing questions…</p><p className="mt-1 text-sm text-muted-foreground">Just a moment. If it takes long, leave the duel and pick another subject.</p></section>}
