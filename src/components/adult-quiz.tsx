@@ -2395,7 +2395,7 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
       let ses = sessions.get(mode);
       if (!ses) { ses = await within(duelSessionFor(pack, mode, level), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
-      if (q.kind !== "choice" || q.rec || q.preRec || q.preAudio || (q.optRecs && q.optRecs.length)) continue;
+      if (q.kind !== "choice" || q.preAudio || (q.optRecs && q.optRecs.length) || (!(q.verse && q.verse.length) && (q.rec || q.preRec)) || /\b(hear|listen)\b/i.test(q.prompt)) continue;
       const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();
       const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label)].filter(Boolean).join(" ").trim());
       if (opts.length < 2 || opts.some((o) => !o)) continue;
