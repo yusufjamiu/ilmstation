@@ -102,6 +102,8 @@ const topics = DUEL_PACKS.map((p) => p.title);
 const duelCache = new Map<string, Q[]>();
 const duelLoading = new Map<string, Promise<void>>();
 const LV: Record<string, string> = { Beginner: "easy", Intermediate: "medium", Advanced: "hard" };
+/** Beginner: remove one wrong answer (3 choices instead of 4). */
+const thin = (q: Q): Q => { const wrong = q.options.map((_, i) => i).filter((i) => i !== q.a); if (q.options.length < 4 || !wrong.length) return q; const drop = wrong[Math.floor(Math.random() * wrong.length)]!; return { ...q, options: q.options.filter((_, i) => i !== drop), a: drop < q.a ? q.a - 1 : q.a }; };
 const dk = (x: string, lv = "easy") => `${x}|${lv}|${(() => { try { return document.documentElement.lang || "en"; } catch { return "en"; } })()}`;
 function prefetchDuel(topic: string, lv = "easy"): Promise<void> {
   const key = dk(topic, lv);
@@ -156,7 +158,7 @@ const fallback: Q[] = [
 
 function questionsFor(topic: string, rounds: number, lv = "easy"): Q[] {
   const cached = duelCache.get(dk(topic, lv));
-  if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!); }
+  if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!).map((q) => (lv === "easy" ? thin(q) : q)); }
   const pool = bank[topic] ?? fallback;
   const visual = (visualQuestions as Record<string, import("@/components/quiz-visual").VisualQuestion>)[topic];
   return Array.from({ length: rounds }, (_, i) => i === 0 && visual ? { q: visual.q, options: visual.options, a: visual.answer, visual: visual.visual, why: visual.why } : pool[(i - (visual ? 1 : 0)) % pool.length] ?? fallback[0]!);
