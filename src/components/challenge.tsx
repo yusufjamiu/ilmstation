@@ -4,7 +4,7 @@ import { DUEL_PACKS, duelSet } from "@/components/adult-quiz";
 import { callPremium, consumeFeature } from "@/components/premium";
 import { awardXp } from "@/lib/xp";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Circle, Clock, Search, Send, Share2, Swords, Trophy, UserPlus, Users } from "lucide-react";
+import { Circle, Clock, Download, Search, Send, Share2, Swords, Trophy, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ShareActions } from "@/components/share-actions";
 import { QuizVisual, visualQuestions, type VisualKind } from "@/components/quiz-visual";
 import { onAuthStateChanged } from "firebase/auth";
-import { collection, doc, limit, onSnapshot, orderBy, query as fsQuery, setDoc, updateDoc, where } from "firebase/firestore";
+import { arrayUnion, collection, doc, getDoc, limit, onSnapshot, orderBy, query as fsQuery, setDoc, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/auth";
 import { useFriendIds } from "@/components/friends";
@@ -82,6 +82,26 @@ export function useLeaderboard(kid = false) {
   return { rows };
 }
 
+/** One finished duel, kept in the player's private profile so they can see who they played and get the card again. */
+type DuelRecord = { at: number; themId: string; them: string; me: string; you: number; theirs: number; youC?: number; themC?: number; topic: string; level: string; rounds: number };
+const HIST_KEY = "iq_duel_history";
+function useDuelHistory(myId: string | null): [DuelRecord[], (r: DuelRecord) => void] {
+  const [list, setList] = useState<DuelRecord[]>(() => { try { return JSON.parse(localStorage.getItem(HIST_KEY) ?? "[]") as DuelRecord[]; } catch { return []; } });
+  useEffect(() => {
+    if (!myId) return;
+    void getDoc(doc(db, "profiles", myId)).then((snap) => {
+      const remote = ((snap.data() as { duelHistory?: DuelRecord[] } | undefined)?.duelHistory ?? []);
+      setList((cur) => { const all = new Map([...cur, ...remote].map((r) => [`${r.at}:${r.themId}`, r])); const merged = [...all.values()].sort((a, b) => b.at - a.at).slice(0, 30); try { localStorage.setItem(HIST_KEY, JSON.stringify(merged)); } catch { /* ignore */ } return merged; });
+      if (remote.length > 40) void setDoc(doc(db, "profiles", myId), { duelHistory: [...remote].sort((a, b) => b.at - a.at).slice(0, 30) }, { merge: true }).catch(() => {}); // keep it small
+    }).catch(() => {});
+  }, [myId]);
+  const add = (r: DuelRecord) => {
+    setList((cur) => { const next = [r, ...cur].slice(0, 30); try { localStorage.setItem(HIST_KEY, JSON.stringify(next)); } catch { /* ignore */ } return next; });
+    if (myId) void setDoc(doc(db, "profiles", myId), { duelHistory: arrayUnion(r) }, { merge: true }).catch(() => {});
+  };
+  return [list, add];
+}
+const DUEL_LV_NAME: Record<string, string> = { easy: "Beginner", medium: "Intermediate", hard: "Advanced" };
 type ChallengeDoc = { id: string; from: string; to: string; fromName: string; toName: string; topic: string; level: string; seconds: number; rounds: number; status: "pending" | "accepted" | "declined" | "cancelled"; createdAt: number; scores?: Record<string, number>; done?: Record<string, boolean> };
 
 function useIncoming(myId: string | null) {
@@ -228,6 +248,8 @@ export function ChallengeScreen() {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [live, setLive] = useState<ChallengeDoc | null>(null);
   const meRef = useRef(me); meRef.current = me;
+  const [history, addHistory] = useDuelHistory(myId);
+  const [cardOf, setCardOf] = useState<DuelRecord | null>(null);
   const youRef = useRef(0);
   const correctRef = useRef(0);
   const recorded = useRef(false);
@@ -256,6 +278,7 @@ export function ChallengeScreen() {
     const mine = youRef.current;
     const theirs = liveNow?.scores?.[rival.id] ?? 0;
     const gained = Math.round(mine / 10) + (mine > theirs ? Math.round((20 + 2 * rounds) * levelMult(level) * clockMult(seconds)) : mine === theirs ? 10 : 0); setEarned(gained); void awardXp("duel", { xp: gained });
+    addHistory({ at: Date.now(), themId: rival.id, them: rival.name, me: account?.name ?? "You", you: mine, theirs, youC: correctRef.current, themC: ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival.id], topic, level, rounds });
     if (mine > theirs) { const s = m.streak + 1; void setDoc(doc(db, "players", myId), { wins: m.wins + 1, streak: s, bestRun: Math.max(m.bestRun, s) }, { merge: true }).catch(() => {}); }
     else if (mine === theirs) void 0;
     else if (mine < theirs) void setDoc(doc(db, "players", myId), { losses: m.losses + 1, streak: 0 }, { merge: true }).catch(() => {});
@@ -393,6 +416,22 @@ export function ChallengeScreen() {
                 <p className="font-serif text-3xl">{v}</p><small className="text-muted-foreground">{l}</small>
               </div>)}
             </div>
+            {/* recent duels: who, what, the score, and the card again */}
+            <h3 className="mt-4 text-xs font-bold uppercase text-muted-foreground">Recent duels</h3>
+            {history.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">Your finished duels will show here.</p> : <ul className="mt-2 grid max-h-80 gap-2 overflow-y-auto">{history.map((h) => {
+              const w = h.youC != null && h.themC != null && h.youC !== h.themC ? Math.sign(h.youC - h.themC) : Math.sign(h.you - h.theirs);
+              return <li key={`${h.at}:${h.themId}`} className="flex items-center gap-2 border-2 border-foreground p-2">
+                <span className={cn("grid size-8 shrink-0 place-items-center border-2 border-foreground text-xs font-extrabold", w > 0 ? "bg-primary" : w < 0 ? "bg-[#fdecef]" : "bg-muted")}>{w > 0 ? "W" : w < 0 ? "L" : "D"}</span>
+                <span className="min-w-0 flex-1"><b className="block truncate text-sm">vs {h.them}</b><small className="block truncate text-muted-foreground">{h.topic} · {DUEL_LV_NAME[h.level] ?? h.level} · {new Date(h.at).toLocaleDateString()}</small></span>
+                <span className="font-mono text-sm font-bold">{h.you}–{h.theirs}</span>
+                <Button size="sm" variant="outline" aria-label="Get the card" onClick={() => setCardOf(h)}><Download /></Button>
+              </li>; })}</ul>}
+            <Dialog open={!!cardOf} onOpenChange={(o) => !o && setCardOf(null)}><DialogContent className="border-2 border-foreground bg-background shadow-brutal sm:rounded-none">
+              <DialogHeader><DialogTitle className="font-serif text-3xl">Duel card</DialogTitle><DialogDescription>{cardOf ? `vs ${cardOf.them} · ${cardOf.topic}` : ""}</DialogDescription></DialogHeader>
+              {cardOf && <ShareActions card={{ eyebrow: "IlmStation · 1 vs 1 duel", headline: `${cardOf.you} – ${cardOf.theirs}`, sub: `${cardOf.topic} · vs ${cardOf.them}`, cta: "Can you beat us?",
+                text: `I played ${cardOf.them.split(" ")[0]} in a ${cardOf.topic} duel on IlmStation: ${cardOf.you}–${cardOf.theirs}. Can you beat us? 👉`,
+                duel: { me: { name: cardOf.me, score: cardOf.you, correct: cardOf.youC }, them: { name: cardOf.them, score: cardOf.theirs, correct: cardOf.themC }, topic: cardOf.topic, level: DUEL_LV_NAME[cardOf.level] ?? cardOf.level, rounds: cardOf.rounds } }} onDone={() => setCardOf(null)} />}
+            </DialogContent></Dialog>
           </section>
         </div>
       </div>}
