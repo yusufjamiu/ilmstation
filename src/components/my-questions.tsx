@@ -11,7 +11,7 @@ import { consumeFeature } from "@/components/premium";
 import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
 
 /** A question the user made (or the AI made from their document and they checked). */
-export type MyQ = { q: string; options: string[]; a: number; why?: string; src?: string };
+export type MyQ = { q: string; options: string[]; a: number; why?: string; src?: string; topic?: string };
 export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" | "import" };
 
 /* ---------- the user's sets: kept in their private profile ---------- */
@@ -53,6 +53,8 @@ async function readDocx(f: File): Promise<string> {
 }
 const b64 = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = () => rej(new Error("Couldn't read the file.")); r.readAsDataURL(f); });
 
+/** the set's topics with how many questions each (in the order they first appear) */
+const topicsOf = (s: QSet): [string, number][] => { const m = new Map<string, number>(); for (const q of s.questions) { const t = q.topic?.trim(); if (t) m.set(t, (m.get(t) ?? 0) + 1); } return [...m]; };
 const blank = (): MyQ => ({ q: "", options: ["", "", "", ""], a: 0 });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const L = "ABCDEF";
@@ -86,6 +88,7 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
         <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg">{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions · {s.from === "doc" ? "made from notes" : s.from === "import" ? "uploaded questions" : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
           <span className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setView({ k: "edit", set: s })}><PencilLine /></Button>
             <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${s.title || "this set"}”?`)) void remove(s.id); }}><Trash2 /></Button></span></div>
+        {(() => { const t = topicsOf(s); return t.length > 1 ? <div className="mt-2 flex flex-wrap gap-1.5">{t.map(([name, n]) => <span key={name} className="rounded-full border border-foreground/40 px-2 py-0.5 text-xs font-semibold">{name} · {n}</span>)}</div> : null; })()}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setView({ k: "play", set: s })}><Play /> Practise</Button>
           {onChallenge && <Button size="sm" variant="outline" onClick={() => onChallenge(setTopic(s))}><Swords /> Challenge a friend</Button>}
@@ -95,26 +98,59 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
   </div>;
 }
 
+/** A photo made smaller in the browser (max 1600px, JPEG) so several fit in one upload. */
+async function shrink(f: File): Promise<{ name: string; type: string; data: string; url: string }> {
+  const url = URL.createObjectURL(f);
+  const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(`Couldn't open ${f.name}.`)); i.src = url; });
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+  cv.getContext("2d")!.drawImage(img, 0, 0, cv.width, cv.height);
+  const data = cv.toDataURL("image/jpeg", 0.78).split(",")[1] ?? "";
+  return { name: f.name, type: "image/jpeg", data, url };
+}
+const MAX_PICS = 10;
+
 function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: () => void; onMade: (s: QSet) => void }) {
   const ex = mode === "extract";
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFile] = useState<File | null>(null); // one document (PDF / Word / text)
+  const [pics, setPics] = useState<{ name: string; type: string; data: string; url: string }[]>([]); // or several photos / screenshots
   const [text, setText] = useState("");
+  const [focus, setFocus] = useState("");
   const [count, setCount] = useState(10);
   const [busy, setBusy] = useState(false);
+  const picked = async (list: FileList | null) => {
+    if (!list?.length) return;
+    const all = [...list];
+    const images = all.filter((f) => f.type.startsWith("image/")), docs = all.filter((f) => !f.type.startsWith("image/"));
+    if (docs.length) { // a document: just one, and no photos with it
+      if (docs.length > 1 || images.length) { toast.error("Choose one document, or several photos — not both."); return; }
+      if (docs[0]!.size > MAX) { toast.error("That file is too big. Use one under 3 MB."); return; }
+      setFile(docs[0]!); setPics([]); return;
+    }
+    setFile(null);
+    try {
+      const room = MAX_PICS - pics.length; if (room <= 0) { toast.error(`Up to ${MAX_PICS} photos.`); return; }
+      if (images.length > room) toast(`Only the first ${room} photo${room > 1 ? "s" : ""} were added (up to ${MAX_PICS}).`);
+      const add = await Promise.all(images.slice(0, room).map(shrink));
+      const next = [...pics, ...add];
+      if (next.reduce((t, p) => t + p.data.length, 0) > 4_200_000) { toast.error("Those photos are too big together. Use fewer photos."); return; }
+      setPics(next);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't open a photo."); }
+  };
   const make = async () => {
-    if (!file && text.trim().length < (ex ? 20 : 80)) { toast.error(ex ? "Add the file with your questions, or paste them." : "Add a document, or paste at least a few sentences."); return; }
-    if (file && file.size > MAX) { toast.error("That file is too big. Use one under 3 MB."); return; }
+    if (!file && !pics.length && text.trim().length < (ex ? 20 : 80)) { toast.error(ex ? "Add the file or photos with your questions, or paste them." : "Add a document or photos, or paste at least a few sentences."); return; }
     const u = auth.currentUser; if (!u) { toast.error("Log in first."); return; }
     setBusy(true);
     try {
       if (!(await consumeFeature("myquiz"))) { setBusy(false); return; }
-      let body: Record<string, unknown> = { count, lang: document.documentElement.lang || "en", mode: ex ? "extract" : "make" };
+      let body: Record<string, unknown> = { count, lang: document.documentElement.lang || "en", mode: ex ? "extract" : "make", focus: focus.trim() };
       if (file) {
         const name = file.name.toLowerCase();
         if (name.endsWith(".docx")) body = { ...body, text: (await readDocx(file)).slice(0, 60000) };
         else if (name.endsWith(".txt") || name.endsWith(".md")) body = { ...body, text: (await file.text()).slice(0, 60000) };
         else body = { ...body, file: { name: file.name, type: file.type || (name.endsWith(".pdf") ? "application/pdf" : ""), data: await b64(file) } };
       }
+      if (pics.length) body.files = pics.map(({ name, type, data }) => ({ name, type, data }));
       if (text.trim()) body.text = [body.text, text.trim()].filter(Boolean).join("\n\n");
       const r = await fetch("/api/my-questions", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify(body) });
       const j = (await r.json().catch(() => ({}))) as { title?: string; questions?: MyQ[]; error?: string };
@@ -127,16 +163,23 @@ function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: ()
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
       <h2 className="font-serif text-3xl">{ex ? "Upload your questions" : "Make from notes"}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{ex ? "Your questions and choices are copied exactly as written. If the file marks the right answers (an answer key, ticks, “Answer: b”), they're kept — otherwise you tick them before saving." : "Questions come only from what your document says. You can check and edit every question before saving."}</p>
-      <label className={cn("mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-foreground p-6 text-center transition hover:bg-muted", file && "bg-primary/20")}>
+      <p className="mt-1 text-sm text-muted-foreground">{ex ? "Your questions and choices are copied exactly as written. If the file marks the right answers (an answer key, ticks, “Answer: b”), they're kept — otherwise you tick them before saving." : "Questions come only from what your document says, spread across its topics. You can check and edit every question before saving."}</p>
+      <label className={cn("mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-foreground p-6 text-center transition hover:bg-muted", (file || pics.length) && "bg-primary/20")}>
         <FileUp className="size-8" />
-        <b>{file ? file.name : "Choose a file"}</b>
-        <span className="text-xs text-muted-foreground">PDF, Word (.docx), text, or a photo of your notes · up to 3 MB</span>
-        <input type="file" className="sr-only" accept=".pdf,.docx,.txt,.md,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={busy} />
+        <b>{file ? file.name : pics.length ? `${pics.length} photo${pics.length > 1 ? "s" : ""} — tap to add more` : "Choose a file or photos"}</b>
+        <span className="text-xs text-muted-foreground">One PDF, Word (.docx) or text file · or up to {MAX_PICS} photos / screenshots of pages</span>
+        <input type="file" multiple className="sr-only" accept=".pdf,.docx,.txt,.md,image/*" onChange={(e) => { void picked(e.target.files); e.target.value = ""; }} disabled={busy} />
       </label>
       {file && <button className="mt-2 text-xs underline" onClick={() => setFile(null)} disabled={busy}>Remove file</button>}
+      {pics.length > 0 && <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-5">{pics.map((p, k) => <div key={p.url} className="relative overflow-hidden rounded-lg border-[1.5px] border-foreground">
+        <img src={p.url} alt={`Page ${k + 1}`} className="aspect-[3/4] w-full object-cover" />
+        <span className="absolute left-1 top-1 rounded bg-foreground px-1 text-[10px] font-bold text-background">{k + 1}</span>
+        <button type="button" aria-label="Remove this photo" disabled={busy} onClick={() => setPics((cur) => cur.filter((_, i) => i !== k))} className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-background text-xs font-bold">×</button>
+      </div>)}</div>}
       <p className="mt-4 text-sm font-semibold">…or paste text</p>
- <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} disabled={busy} placeholder={ex ? "1. How many pillars of Islam are there?\na) 3  b) 4  c) 5  d) 6\nAnswer: c" : "Paste your notes, a lesson, a khutbah…"} className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-3 text-sm" dir="auto" />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} disabled={busy} placeholder={ex ? "1. How many pillars of Islam are there?\na) 3  b) 4  c) 5  d) 6\nAnswer: c" : "Paste your notes, a lesson, a khutbah…"} className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-3 text-sm" dir="auto" />
+      <p className="mt-4 text-sm font-semibold">Focus on <span className="font-normal text-muted-foreground">(optional)</span></p>
+      <input value={focus} onChange={(e) => setFocus(e.target.value)} disabled={busy} dir="auto" placeholder={ex ? "e.g. Section B only" : "e.g. Chapter 3, pages 40–55, or Zakat"} className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-2.5 text-sm" />
       {!ex && <><p className="mt-4 text-sm font-semibold">How many questions?</p>
       <div className="mt-2 flex gap-2">{[5, 10, 15, 20].map((n) => <button key={n} onClick={() => setCount(n)} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background")}>{n}</button>)}</div></>}
       <Button className="mt-5 w-full" disabled={busy} onClick={() => void make()}>{busy ? <><Loader2 className="animate-spin" /> Reading your document…</> : ex ? <><ListChecks /> Get my questions</> : <><Wand2 /> Make questions</>}</Button>
@@ -176,7 +219,10 @@ function EditSet({ set, onBack, onSave }: { set: QSet; onBack: () => void; onSav
       </label>)}</div>
       {q.a < 0 && <p className="mt-1 text-xs font-semibold">Tick the right answer.</p>}
       {q.options.length < 6 && <button type="button" className="mt-2 flex items-center gap-1 text-xs font-semibold underline" onClick={() => upd(i, (x) => ({ ...x, options: [...x.options, ""] }))}><Plus className="size-3.5" /> Add a choice</button>}
-      <input value={q.why ?? ""} onChange={(e) => upd(i, (x) => ({ ...x, why: e.target.value }))} dir="auto" placeholder="Why (optional, shown after answering)" className="mt-2 w-full rounded-xl border-[1.5px] border-foreground/50 bg-background p-2 text-xs" />
+      <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr]">
+        <input value={q.topic ?? ""} onChange={(e) => upd(i, (x) => ({ ...x, topic: e.target.value }))} dir="auto" placeholder="Topic (optional)" className="w-full rounded-xl border-[1.5px] border-foreground/50 bg-background p-2 text-xs" />
+        <input value={q.why ?? ""} onChange={(e) => upd(i, (x) => ({ ...x, why: e.target.value }))} dir="auto" placeholder="Why (optional, shown after answering)" className="w-full rounded-xl border-[1.5px] border-foreground/50 bg-background p-2 text-xs" />
+      </div>
       {q.src && <p className="mt-1 text-xs text-muted-foreground" dir="auto">From your document: “{q.src}”</p>}
     </section>)}
     <div className="flex flex-wrap gap-2">
@@ -187,6 +233,21 @@ function EditSet({ set, onBack, onSave }: { set: QSet; onBack: () => void; onSav
 }
 
 function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
+  const topics = topicsOf(set);
+  const [topic, setTopicPick] = useState<string | null>(topics.length > 1 ? null : "");
+  if (topic === null) return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
+      <h2 className="font-serif text-3xl">Which topic?</h2>
+      <div className="mt-4 grid gap-2">
+        <Button onClick={() => setTopicPick("")}>All topics · {set.questions.length} questions</Button>
+        {topics.map(([t, n]) => <Button key={t} variant="outline" onClick={() => setTopicPick(t)}>{t} · {n}</Button>)}
+      </div>
+    </section>
+  </div>;
+  return <PractiseRun set={topic ? { ...set, title: `${set.title} · ${topic}`, questions: set.questions.filter((q) => q.topic?.trim() === topic) } : set} onBack={onBack} />;
+}
+function PractiseRun({ set, onBack }: { set: QSet; onBack: () => void }) {
   const [order] = useState(() => [...set.questions].sort(() => Math.random() - 0.5));
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number>();
@@ -202,7 +263,7 @@ function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
   return <div className="grid gap-4">
     <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> {set.title}</button><b>{i + 1} / {order.length}</b></div>
     <QuizProgress value={(i / order.length) * 100} />
-    <QuizQuestion topic="My questions" text={q.q} />
+    <QuizQuestion topic={q.topic || "My questions"} text={q.q} />
     <div className="grid gap-3">{q.options.map((o, k) => <QuizOption key={k} letter={L[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
     {picked !== undefined && <><QuizFeedback ok={picked === q.a} text={q.why || (picked === q.a ? undefined : `The answer is: ${q.options[q.a]}`)} source={q.src ? `“${q.src}”` : undefined} />
       <QuizNext label={i + 1 < order.length ? "Next question" : "See your score"} onClick={() => { setI(i + 1); setPicked(undefined); }} /></>}

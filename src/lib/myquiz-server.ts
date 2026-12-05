@@ -8,13 +8,15 @@ const SYSTEM = (n: number, lang: string) => `You write quiz questions for IlmSta
 Rules:
 - Use ONLY what the document says. Never add facts, verses, hadith, rulings or numbers that are not in it. If the document does not say it, do not ask it.
 - Write up to ${n} multiple-choice questions that test understanding of the main points, not trivia like page numbers. Fewer is fine if the document is short.
+- If the document covers several topics or chapters, spread the questions across them fairly (not all from the start), and give each question a short "topic" (1–3 words, e.g. "Wudu", "Zakat", "Battle of Badr"), using the document's own headings where it has them. If it is all one topic, use that one topic for every question.
+- If the user names a FOCUS (a chapter, pages, or a subject), ask only about that part of the document.
 - Each question has exactly 4 short options, one correct. Wrong options must be plausible (same kind of answer) but clearly wrong according to the document.
 - Write the questions in the language the document is written in. If the document mixes languages, use ${lang}. Keep Qur'an and hadith text in Arabic exactly as written in the document.
 - Be respectful: write "Prophet Muhammad ﷺ", "Allah", and use the honorifics the document uses.
 - "why": one short sentence explaining the answer from the document. "src": a short quote (under 20 words) from the document that supports the answer.
 - "title": a short title for the set (under 6 words) from the document's topic.
 - If the document has no usable content (blank, unreadable, or not study material), return {"title":"","questions":[]}.
-Reply with JSON only: {"title":"...","questions":[{"q":"...","options":["...","...","...","..."],"a":0,"why":"...","src":"..."}]}`;
+Reply with JSON only: {"title":"...","questions":[{"q":"...","options":["...","...","...","..."],"a":0,"why":"...","src":"...","topic":"..."}]}`;
 
 /** "Upload your questions": the document already has the questions and choices — copy them as they are, invent nothing. */
 const EXTRACT = (lang: string) => `You read a document that ALREADY contains multiple-choice questions (a worksheet, an exam, a teacher's question list) and copy them out for IlmStation, an Islamic learning app.
@@ -23,10 +25,13 @@ Rules:
 - Keep questions that have 2 to 6 choices. Skip anything that is not a multiple-choice question.
 - "a" is the index of the correct choice ONLY if the document marks it (an answer key, a tick, bold, "Answer: b", etc.). If the document does not show the answer, set "a" to -1. Never guess.
 - Keep Arabic text exactly. If the document gives an explanation, put it in "why" (short); otherwise leave "why" empty.
+- "topic": the section heading the question sits under in the document (1–3 words), or "" if there are no sections.
+- If the user names a FOCUS (a section, pages, or a subject), copy only the questions from that part.
 - "title": a short title for the set from the document (under 6 words), in the document's language (or ${lang}).
-Reply with JSON only: {"title":"...","questions":[{"q":"...","options":["...","..."],"a":0,"why":""}]}`;
+Reply with JSON only: {"title":"...","questions":[{"q":"...","options":["...","..."],"a":0,"why":"","topic":""}]}`;
 
-type OutQ = { q: string; options: string[]; a: number; why?: string; src?: string };
+type OutQ = { q: string; options: string[]; a: number; why?: string; src?: string; topic?: string };
+type InFile = { name?: string; type?: string; data?: string };
 
 export async function handleMyQuiz(request: Request): Promise<Response> {
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -38,25 +43,28 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
   const fbAuth: any = typeof a.auth === "function" ? a.auth() : a.auth;
   try { await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); } catch { return json({ error: "Please log in again." }, 401); }
 
-  const body = (await request.json().catch(() => ({}))) as { text?: string; file?: { name?: string; type?: string; data?: string }; count?: number; lang?: string; mode?: string };
+  const body = (await request.json().catch(() => ({}))) as { text?: string; file?: InFile; files?: InFile[]; count?: number; lang?: string; mode?: string; focus?: string };
+  const focus = String(body.focus ?? "").trim().slice(0, 200);
   const extract = body.mode === "extract";
   const n = Math.max(3, Math.min(20, Math.round(Number(body.count) || 10)));
   const lang = LANGS[String(body.lang ?? "en").slice(0, 2)] ?? "English";
   const text = String(body.text ?? "").trim().slice(0, 60_000);
-  const f = body.file;
-  if (!text && !f?.data) return json({ error: "Add a document or paste some text." }, 400);
-  if (f?.data && f.data.length > 4_300_000) return json({ error: "That file is too big. Use one under 3 MB." }, 413);
+  // one document, or several pictures (screenshots / photos of pages, in order)
+  const files = [...(body.file?.data ? [body.file] : []), ...(Array.isArray(body.files) ? body.files : [])].filter((x) => x?.data).slice(0, 12);
+  if (!text && !files.length) return json({ error: "Add a document or paste some text." }, 400);
+  if (files.reduce((t, x) => t + String(x.data).length, 0) > 4_300_000) return json({ error: "That's too big. Use files under 3 MB in total." }, 413);
 
   // the document: text, a PDF, or a picture of notes
   const parts: unknown[] = [];
   if (text) parts.push({ type: "text", text: `Document:\n"""\n${text}\n"""` });
-  if (f?.data) {
+  if (files.length > 1) parts.push({ type: "text", text: `The document is ${files.length} pictures, in page order.` });
+  for (const f of files) {
     const type = String(f.type ?? "");
     if (type === "application/pdf") parts.push({ type: "file", file: { filename: String(f.name ?? "document.pdf").slice(0, 80), file_data: `data:application/pdf;base64,${f.data}` } });
-    else if (/^image\/(png|jpe?g|webp|gif)$/.test(type)) parts.push({ type: "image_url", image_url: { url: `data:${type};base64,${f.data}` } });
-    else return json({ error: "Use a PDF, a Word file, a photo, or paste the text." }, 400);
+    else if (/^image\/(png|jpe?g|webp|gif)$/.test(type)) parts.push({ type: "image_url", image_url: { url: `data:${type};base64,${f.data}`, detail: "high" } });
+    else return json({ error: "Use a PDF, a Word file, photos, or paste the text." }, 400);
   }
-  parts.push({ type: "text", text: extract ? "Copy out the multiple-choice questions in this document." : `Write up to ${n} questions from this document.` });
+  parts.push({ type: "text", text: (extract ? "Copy out the multiple-choice questions in this document." : `Write up to ${n} questions from this document.`) + (focus ? ` FOCUS: ${focus}` : "") });
 
   try {
     const r = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -67,7 +75,7 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
     if (!r.ok) return json({ error: j.error?.message?.slice(0, 200) ?? "Couldn't read the document." }, 502);
     const got = JSON.parse(j.choices?.[0]?.message?.content ?? "{}") as { title?: string; questions?: OutQ[] };
     // keep only well-formed questions: 4 different options, a valid answer
-    const qs = (got.questions ?? []).map((q) => ({ q: String(q.q ?? "").trim(), options: (q.options ?? []).map((o) => String(o ?? "").trim()), a: Number(q.a), why: String(q.why ?? "").trim(), src: String(q.src ?? "").trim() }))
+    const qs = (got.questions ?? []).map((q) => ({ q: String(q.q ?? "").trim(), options: (q.options ?? []).map((o) => String(o ?? "").trim()), a: Number(q.a), why: String(q.why ?? "").trim(), src: String(q.src ?? "").trim(), topic: String(q.topic ?? "").trim().slice(0, 40) }))
       .filter((q) => extract
         // copied questions: 2–6 choices; the answer may be unknown (-1) — the user ticks it before saving
         ? q.q && q.options.length >= 2 && q.options.length <= 6 && q.options.every(Boolean) && new Set(q.options).size === q.options.length && Number.isInteger(q.a) && q.a >= -1 && q.a < q.options.length
