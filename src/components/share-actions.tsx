@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/firebase";
 
 /** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
-export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number }; them: { name: string; score: number }; topic: string; level: string; rounds: number } };
+export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
 
 export function shareText(c: ShareCard) {
   return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
@@ -54,7 +54,7 @@ function wrap(x: CanvasRenderingContext2D, text: string, cx: number, y: number, 
   if (line) { x.fillText(line, cx, y); y += lh; }
   return y;
 }
-type DuelSide = { name: string; score: number };
+type DuelSide = { name: string; score: number; correct?: number };
 export type DuelInfo = { me: DuelSide; them: DuelSide; topic: string; level: string; rounds: number };
 const firstName = (n: string) => n.trim().split(/\s+/).slice(0, 2).join(" ") || "Player";
 function fitFont(x: CanvasRenderingContext2D, text: string, maxW: number, size: number, weight: string, family: string) {
@@ -86,19 +86,24 @@ async function duelImage(d: DuelInfo): Promise<Blob | null> {
     const win = d.me.score > d.them.score ? d.me : d.them.score > d.me.score ? d.them : null;
     const title = win ? `${firstName(win.name).split(" ")[0]} wins! 🏆` : "It's a draw! 🤝";
     x.fillStyle = "#fdf8ec"; fitFont(x, title, W - 160, 84, "bold", SANS); x.fillText(title, W / 2, 290);
-    x.globalAlpha = 0.85; x.font = `34px ${SANS}`; x.fillText(`${d.topic} · ${d.level} · ${d.rounds} rounds`, W / 2, 362); x.globalAlpha = 1;
+    x.globalAlpha = 0.85; { const sub = `${win ? `Won by ${Math.abs(d.me.score - d.them.score)} points · ` : ""}${d.topic} · ${d.level} · ${d.rounds} rounds`; fitFont(x, sub, W - 160, 34, "normal", SANS); x.fillText(sub, W / 2, 362); } x.globalAlpha = 1;
     // player cards
     const cardW = 410, cardH = 540, top = 440;
     const side = (p: DuelSide, X: number) => {
       const isWin = win === p;
-      rr(x, X, top, cardW, cardH, 44); x.fillStyle = isWin ? "#e6b84a" : "#fdf8ec"; x.fill();
+      x.save(); if (isWin) { x.shadowColor = "rgba(230,184,74,0.75)"; x.shadowBlur = 70; } rr(x, X, top, cardW, cardH, 44); x.fillStyle = isWin ? "#e6b84a" : "#fdf8ec"; x.fill(); x.restore();
       const cx = X + cardW / 2;
       if (isWin) { x.font = `56px ${SANS}`; x.fillText("👑", cx, top + 62); }
       x.beginPath(); x.arc(cx, top + 175, 74, 0, Math.PI * 2); x.fillStyle = "#123528"; x.fill();
       x.fillStyle = "#fdf8ec"; x.font = `bold 72px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, top + 178);
-      const nm = firstName(p.name); x.fillStyle = "#2a1c05"; fitFont(x, nm, cardW - 50, 44, "bold", SANS); x.fillText(nm, cx, top + 300);
-      const sc = String(p.score); fitFont(x, sc, cardW - 60, 128, "normal", SERIF); x.fillText(sc, cx, top + 410);
-      x.font = `bold 26px ${SANS}`; x.globalAlpha = 0.75; x.fillText(isWin ? "WINNER" : "POINTS", cx, top + 495); x.globalAlpha = 1;
+      const words = p.name.trim().split(/\s+/).filter(Boolean); x.fillStyle = "#2a1c05";
+      let lines = [words.join(" ") || "Player"];
+      if (fitFont(x, lines[0]!, cardW - 50, 44, "bold", SANS) < 34 && words.length > 1) { const h = Math.ceil(words.length / 2); lines = [words.slice(0, h).join(" "), words.slice(h).join(" ")]; }
+      const fs = Math.min(...lines.map((l) => fitFont(x, l, cardW - 50, lines.length > 1 ? 38 : 44, "bold", SANS)));
+      x.font = `bold ${fs}px ${SANS}`;
+      if (lines.length > 1) { x.fillText(lines[0]!, cx, top + 280); x.fillText(lines[1]!, cx, top + 286 + fs); } else x.fillText(lines[0]!, cx, top + 300);
+      const sc = String(p.score); fitFont(x, sc, cardW - 60, lines.length > 1 ? 108 : 128, "normal", SERIF); x.fillText(sc, cx, lines.length > 1 ? top + 420 : top + 410);
+      x.font = `bold 26px ${SANS}`; x.globalAlpha = 0.75; x.fillText(p.correct != null ? `${isWin ? "WINNER · " : ""}${p.correct}/${d.rounds} correct` : isWin ? "WINNER" : "POINTS", cx, top + 500); x.globalAlpha = 1;
     };
     side(d.me, 80); side(d.them, W - 80 - cardW);
     x.beginPath(); x.arc(W / 2, top + cardH / 2, 58, 0, Math.PI * 2); x.fillStyle = "#0f2b22"; x.fill(); x.strokeStyle = "#e6b84a"; x.lineWidth = 5; x.stroke();

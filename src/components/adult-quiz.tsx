@@ -2395,7 +2395,8 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
       let ses = sessions.get(mode);
       if (!ses) { ses = await within(duelSessionFor(pack, mode, level), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
-      if (q.kind !== "choice" || q.preAudio || (q.optRecs && q.optRecs.length) || (!(q.verse && q.verse.length) && (q.rec || q.preRec)) || /\b(hear|listen)\b/i.test(q.prompt)) continue;
+      const hasText = !!((q.verse && q.verse.length) || (q.context && q.context.length) || q.fullArabic);
+      if (q.kind !== "choice" || q.preAudio || (q.optRecs && q.optRecs.length) || (!hasText && (q.rec || q.preRec)) || /\b(hear|listen)\b/i.test(q.prompt)) continue;
       const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();
       const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label)].filter(Boolean).join(" ").trim());
       if (opts.length < 2 || opts.some((o) => !o)) continue;
@@ -2408,6 +2409,7 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
         }
         text += "\n" + words.join(" ");
       }
+      else if (q.context && q.context.length) text += "\n" + q.context.join(" ");
       const key = text + "|" + opts.join("|");
       if (seen.has(key)) continue; seen.add(key);
       out.push({ q: text, options: opts, a: q.answer, why: [q.meaning, q.ref].filter(Boolean).join(" · ") });

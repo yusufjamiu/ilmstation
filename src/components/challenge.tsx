@@ -159,6 +159,7 @@ const fallback: Q[] = [
 function questionsFor(topic: string, rounds: number, lv = "easy"): Q[] {
   const cached = duelCache.get(dk(topic, lv));
   if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!).map((q) => (lv === "easy" ? thin(q) : q)); }
+  return [];
   const pool = bank[topic] ?? fallback;
   const visual = (visualQuestions as Record<string, import("@/components/quiz-visual").VisualQuestion>)[topic];
   return Array.from({ length: rounds }, (_, i) => i === 0 && visual ? { q: visual.q, options: visual.options, a: visual.answer, visual: visual.visual, why: visual.why } : pool[(i - (visual ? 1 : 0)) % pool.length] ?? fallback[0]!);
@@ -189,8 +190,12 @@ export function ChallengeScreen() {
 
   const [bankTick, setBankTick] = useState(0);
   const phaseRef = useRef(phase); phaseRef.current = phase;
-  useEffect(() => { void prefetchDuel(topic, LV[level] ?? "easy").then(() => { if (phaseRef.current !== "duel") setBankTick((x) => x + 1); }); }, [topic, level]); // eslint-disable-line react-hooks/exhaustive-deps
-  const questions = useMemo(() => questionsFor(topic, rounds, LV[level] ?? "easy"), [topic, rounds, bankTick, level]); // eslint-disable-line react-hooks/exhaustive-deps
+  const questionsLen = useRef(0);
+  useEffect(() => { topics.forEach((tp) => { if (tp !== topic) void prefetchDuel(tp, LV[level] ?? "easy"); }); }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void prefetchDuel(topic, LV[level] ?? "easy").then(() => { if (phaseRef.current !== "duel" || !questionsLen.current) setBankTick((x) => x + 1); }); }, [topic, level]); // eslint-disable-line react-hooks/exhaustive-deps
+  const questions = useMemo(() => questionsFor(topic, rounds, LV[level] ?? "easy"), [topic, rounds, bankTick, level]);
+  questionsLen.current = questions.length;
+  useEffect(() => { if (phase === "duel" && !questions.length) void prefetchDuel(topic, LV[level] ?? "easy").then(() => setBankTick((x) => x + 1)); }, [phase, questions.length]); // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
   const current = questions[round];
   const { players, me, myId } = usePlayers();
   const { account } = useAuth();
@@ -200,6 +205,7 @@ export function ChallengeScreen() {
   const [live, setLive] = useState<ChallengeDoc | null>(null);
   const meRef = useRef(me); meRef.current = me;
   const youRef = useRef(0);
+  const correctRef = useRef(0);
   const recorded = useRef(false);
   const [earned, setEarned] = useState(0);
   useEffect(() => {
@@ -239,13 +245,13 @@ export function ChallengeScreen() {
 
   // Question countdown: a missed clock scores nothing and moves on.
   useEffect(() => {
-    if (phase !== "duel" || picked !== undefined) return;
+    if (phase !== "duel" || picked !== undefined || !current) return;
     if (left <= 0) { lockIn(-1); return; }
     const t = setTimeout(() => setLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [phase, left, picked]);
 
-  const resetDuel = () => { setRound(0); setPicked(undefined); setLeft(seconds); setYou(0); youRef.current = 0; setThem(0); setCorrectCount(0); };
+  const resetDuel = () => { setRound(0); setPicked(undefined); setLeft(seconds); setYou(0); youRef.current = 0; setThem(0); setCorrectCount(0); correctRef.current = 0; };
 
   const startDuel = () => { resetDuel(); setPhase("duel"); };
 
@@ -255,7 +261,7 @@ export function ChallengeScreen() {
     const right = choice === current.a;
     const speedBonus = Math.round((left / seconds) * 30);
     const mult = levelMult(level) * clockMult(seconds);
-    if (right) { const total = youRef.current + Math.round((50 + speedBonus) * mult); youRef.current = total; setYou(total); setCorrectCount((c) => c + 1); if (challengeId && myId) void updateDoc(doc(db, "challenges", challengeId), { [`scores.${myId}`]: total }).catch(() => {}); }
+    if (right) { const total = youRef.current + Math.round((50 + speedBonus) * mult); youRef.current = total; setYou(total); correctRef.current += 1; setCorrectCount(correctRef.current); if (challengeId && myId) void updateDoc(doc(db, "challenges", challengeId), { [`scores.${myId}`]: total, [`correct.${myId}`]: correctRef.current }).catch(() => {}); }
     // Opponent plays with a topic-weighted chance so results vary.
     
     
@@ -397,6 +403,7 @@ export function ChallengeScreen() {
         <div className="mt-6 flex flex-wrap justify-center gap-3"><Button variant="outline" onClick={() => { if (challengeId) void updateDoc(doc(db, "challenges", challengeId), { status: "cancelled" }).catch(() => {}); setChallengeId(null); setPhase("lobby"); toast("Challenge withdrawn"); }}>Withdraw</Button></div>
       </section>}
 
+      {phase === "duel" && rival && !current && <section className="border-2 border-foreground bg-background p-8 text-center shadow-brutal"><p className="font-serif text-2xl">Preparing questions…</p><p className="mt-1 text-sm text-muted-foreground">Just a moment. If it takes long, leave the duel and pick another subject.</p></section>}
       {phase === "duel" && rival && current && <section className="border-2 border-foreground bg-background shadow-brutal">
         <div className="flex items-center justify-between border-b-2 border-foreground px-4 py-2">
           <h2 className="font-serif text-xl">Round {round + 1} of {rounds}</h2>
@@ -433,7 +440,7 @@ export function ChallengeScreen() {
             <Button variant="outline" onClick={() => setShareOpen(true)}><Share2 /> Share result</Button>
             <Button variant="ghost" onClick={() => toast.success(`${rival.name} thanked for the duel`)}><Trophy /> Say jazakAllahu khayran</Button>
           </div>
-          <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="border-2 border-foreground bg-background shadow-brutal sm:rounded-none"><DialogHeader><DialogTitle className="font-serif text-3xl">Share your duel</DialogTitle><DialogDescription>Copy the card or post it straight to a platform.</DialogDescription></DialogHeader><div className="border-2 border-foreground bg-primary p-8 text-center shadow-brutal"><p className="text-xs font-bold uppercase">IlmStation · 1 vs 1 duel</p><p className="mt-3 font-serif text-5xl">{you} – {them}</p><p className="mt-2 text-sm">{topic} · {level} · vs {rival.name}</p></div>{(!liveNow || opponentDone || opponentLeft) ? <ShareActions card={{ eyebrow: "IlmStation · 1 vs 1 duel", title: you > them ? "I won! 🏆" : you === them ? "It's a draw!" : "What a match!", headline: `${you} – ${them}`, sub: `${topic} · ${level} · vs ${rival.name}`, meta: "Duel", cta: "Can you beat us?", text: `${you > them ? `I just beat ${rival.name.split(" ")[0]}` : you === them ? `I drew with ${rival.name.split(" ")[0]}` : `I just played ${rival.name.split(" ")[0]}`} in a ${topic} duel on IlmStation: ${you}–${them}. Can you beat us? 👉`, duel: { me: { name: account?.name ?? "You", score: you }, them: { name: rival.name, score: them }, topic, level, rounds } }} onDone={() => setShareOpen(false)} /> : <p className="border-2 border-foreground p-4 text-center text-sm font-semibold">Waiting for {rival.name.split(" ")[0]} to finish, then you can share the final score.</p>}</DialogContent></Dialog>
+          <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="border-2 border-foreground bg-background shadow-brutal sm:rounded-none"><DialogHeader><DialogTitle className="font-serif text-3xl">Share your duel</DialogTitle><DialogDescription>Copy the card or post it straight to a platform.</DialogDescription></DialogHeader><div className="border-2 border-foreground bg-primary p-8 text-center shadow-brutal"><p className="text-xs font-bold uppercase">IlmStation · 1 vs 1 duel</p><p className="mt-3 font-serif text-5xl">{you} – {them}</p><p className="mt-2 text-sm">{topic} · {level} · vs {rival.name}</p></div>{(!liveNow || opponentDone || opponentLeft) ? <ShareActions card={{ eyebrow: "IlmStation · 1 vs 1 duel", title: you > them ? "I won! 🏆" : you === them ? "It's a draw!" : "What a match!", headline: `${you} – ${them}`, sub: `${topic} · ${level} · vs ${rival.name}`, meta: "Duel", cta: "Can you beat us?", text: `${you > them ? `I just beat ${rival.name.split(" ")[0]}` : you === them ? `I drew with ${rival.name.split(" ")[0]}` : `I just played ${rival.name.split(" ")[0]}`} in a ${topic} duel on IlmStation: ${you}–${them}. Can you beat us? 👉`, duel: { me: { name: account?.name ?? "You", score: you, correct: correctCount }, them: { name: rival.name, score: them, correct: ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival.id] }, topic, level, rounds } }} onDone={() => setShareOpen(false)} /> : <p className="border-2 border-foreground p-4 text-center text-sm font-semibold">Waiting for {rival.name.split(" ")[0]} to finish, then you can share the final score.</p>}</DialogContent></Dialog>
         </div>
       </section>}
     </div>
