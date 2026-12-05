@@ -14,6 +14,7 @@ import { useRef } from "react";
 import { doc as docLB, setDoc as setDocLB } from "firebase/firestore";
 import { FamilyHalaqah as FamilyHalaqahLive } from "@/components/halaqah";
 import { MyQuestions } from "@/components/my-questions";
+import { DailyChallengeCard } from "@/components/daily-challenge";
 import { QuestMap as QuestMapReal } from "@/components/study";
 import { TrendingUp as YTrend, Target as YTarget, Award as YAward, Wallet as YWallet, Users as YUsers, Baby as YFamily, Crown as YCrown, Share2 as YShare, BookOpen as YBook, Settings as YCog, HelpCircle as YHelp, FileText as YDoc, LogOut as YLogOut, ChevronRight as YChevron, Star as YStar, Zap as YZap, Flame as YFlame } from "lucide-react";
 import { doc as yDoc, getDoc as yGet } from "firebase/firestore";
@@ -352,6 +353,7 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
         <p className="mt-2 text-sm">Aqeedah, Hadith, Seerah, Fiqh, Arabic, Qur’an and more. Short quizzes, XP for every right answer, and challenges with friends.</p>
         <span className="mt-5 inline-flex items-center gap-1 text-sm font-bold">Choose a topic <ChevronRight className="size-4" /></span>
       </button>}
+      <DailyChallengeCard />
       <button onClick={() => go("myquiz")} className="flex items-center gap-4 border-2 border-foreground bg-background p-5 text-left shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
         <span className="grid size-14 shrink-0 place-items-center border-2 border-foreground bg-primary text-3xl">📝</span>
         <span className="min-w-0 flex-1"><strong className="block font-serif text-3xl font-normal leading-none">My questions</strong><span className="mt-1 block text-sm text-muted-foreground">Turn your notes, a PDF or a photo into a quiz — or write your own. Practise, challenge a friend, or host a Halaqah with it.</span></span>

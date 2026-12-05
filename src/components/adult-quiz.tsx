@@ -851,7 +851,26 @@ const QIRAAH_MODES: Mode[] = [
 /* ---------------- Arabiyyah pack (words of the Qur'an: meaning, grammar, plurals) ---------------- */
 type ACtx = { r: Rng; used: Set<string> };
 /** The meaning in each app language (Malay uses the Indonesian word; others show English for now). */
-const aLoc = (w: AWord) => { const m = w.m!; return { en: m.en, fr: m.fr, ur: m.ur, id: m.id, ms: m.id, bn: m.bn }; };
+/* Hausa, Yoruba, Igbo and Tagalog meanings: translated once on the server (and kept for everyone), loaded when needed. */
+const AR_EXTRA: Record<string, Record<string, string>> = {};
+const AR_LANGS = ["ha", "yo", "ig", "tl"];
+const arLoading: Record<string, Promise<void>> = {};
+export function loadArabiyyahMeanings(lang?: string): Promise<void> {
+  const l = (lang ?? "").slice(0, 2); if (!AR_LANGS.includes(l)) return Promise.resolve();
+  if (AR_EXTRA[l]) return Promise.resolve();
+  const key = `iq_ar_mean_${l}`;
+  try { const c = JSON.parse(localStorage.getItem(key) ?? "null") as Record<string, string> | null; if (c && Object.keys(c).length > 200) { AR_EXTRA[l] = c; return Promise.resolve(); } } catch { /* ignore */ }
+  return (arLoading[l] ??= (async () => {
+    const all = [...new Set(AWORDS.filter((w) => w.m).map((w) => w.m!.en))];
+    const out: Record<string, string> = {};
+    const parts: string[][] = []; for (let i = 0; i < all.length; i += 30) parts.push(all.slice(i, i + 30));
+    await Promise.all(parts.map((texts) => fetch("/api/translate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texts, lang: l, words: true }) })
+      .then((r) => r.json() as Promise<{ t?: Record<string, string> }>).then((j) => Object.assign(out, j.t ?? {})).catch(() => {})));
+    if (Object.keys(out).length) { AR_EXTRA[l] = out; try { if (Object.keys(out).length > 200) localStorage.setItem(key, JSON.stringify(out)); } catch { /* ignore */ } }
+    delete arLoading[l];
+  })());
+}
+const aLoc = (w: AWord): Record<string, string> => { const m = w.m!; const extra: Record<string, string> = {}; for (const l of AR_LANGS) { const v = AR_EXTRA[l]?.[m.en]; if (v) extra[l] = v; } return { en: m.en, fr: m.fr, ur: m.ur, id: m.id, ms: m.id, bn: m.bn, ...extra }; };
 const apick = (c: ACtx, ok: (w: AWord) => boolean) => {
   let list = AWORDS.filter((w) => ok(w) && !c.used.has(w.ar));
   if (!list.length) { for (const w of AWORDS) if (ok(w)) c.used.delete(w.ar); list = AWORDS.filter(ok); }
@@ -1823,9 +1842,10 @@ function SeerahPack({ onBack }: { onBack: () => void }) {
 }
 
 function ArabiyyahPack({ onBack }: { onBack: () => void }) {
-  const tr = useT();
+  const tr = useT(); const { lang: appLang } = useLanguage();
+  useEffect(() => { void loadArabiyyahMeanings(appLang); }, [appLang]);
   const [mode, setMode] = useState<Mode | null>(null);
-  if (mode) return <QuizRun title={mode.title} guide start={() => arabiyyahSession(mode.id)} xpLevel="Beginner" topic={`Arabiyyah: ${mode.title}`} onExit={() => setMode(null)} />;
+  if (mode) return <QuizRun title={mode.title} guide start={() => loadArabiyyahMeanings(appLang).then(() => arabiyyahSession(mode.id))} xpLevel="Beginner" topic={`Arabiyyah: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
     <h1 className="mt-4 font-serif text-5xl leading-none">✍️ {tr("Arabiyyah")}</h1>
@@ -2263,6 +2283,7 @@ export function markReelUsed(pack: string, qs: ReelQ[]) {
 /** How many questions of a subject have already been used in reels. */
 export const reelUsedCount = (pack: string) => reelUsed(pack).size;
 export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string, ansLen?: AnsLen, inOrder = false, plan?: FlowStop[], span?: { fromWord: number; toWord?: number }): Promise<ReelQ[]> {
+  if (pack === "arabiyyah") await loadArabiyyahMeanings(lang);
   reelLang = lang; reelAns = ansLen; reelInOrder = inOrder; reelPlan = plan?.length ? plan : undefined; reelSpan = span;
   try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; reelInOrder = false; reelPlan = undefined; reelSpan = undefined; }
 }
@@ -2388,6 +2409,7 @@ function duelSessionFor(pack: string, mode: string, level = "easy"): Promise<Ses
 const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("slow")), ms))]);
 export async function duelSet(packTitle: string, n: number, level = "easy"): Promise<{ q: string; options: string[]; a: number; why: string }[]> {
   const pack = DUEL_PACKS.find((p) => p.title === packTitle)?.id;
+  if (pack === "arabiyyah") await loadArabiyyahMeanings(typeof document !== "undefined" ? document.documentElement.lang : "");
   const modes = pack ? duelModes(pack) : [];
   const out: { q: string; options: string[]; a: number; why: string }[] = [];
   if (!pack || !modes.length) return out;

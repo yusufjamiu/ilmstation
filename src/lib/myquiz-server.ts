@@ -140,3 +140,30 @@ export async function handleQuizSet(request: Request): Promise<Response> {
   }
   return json({ error: "Unknown action" }, 400);
 }
+
+/* ---------- the daily challenge: one set for everyone each day ---------- */
+const lagosToday = () => new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+/** GET /api/daily → today's set (or {questions: []} if nobody has made it yet).
+    POST { questions } → the first player of the day saves the set they made; everyone after gets that one. */
+export async function handleDaily(request: Request): Promise<Response> {
+  const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const a: any = await Promise.resolve((admin as any)());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db: any = typeof a.db === "function" ? a.db() : a.db;
+  const day = lagosToday(); const ref = db.doc(`dailyChallenge/${day}`);
+  if (request.method === "GET") { const snap = await ref.get(); return json({ day, questions: snap.exists ? snap.get("questions") ?? [] : [] }); }
+  if (request.method !== "POST") return json({ error: "method" }, 405);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const fbAuth: any = typeof a.auth === "function" ? a.auth() : a.auth;
+  try { await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); } catch { return json({ error: "Please log in again." }, 401); }
+  const body = (await request.json().catch(() => ({}))) as { questions?: unknown };
+  const qs = cleanQs(body.questions).slice(0, 10).map((q) => ({ ...q, topic: q.topic || "" }));
+  if (qs.length < 5) return json({ error: "Not enough questions." }, 400);
+  const out = await db.runTransaction(async (tx: { get: (r: unknown) => Promise<{ exists: boolean; get: (k: string) => unknown }>; set: (r: unknown, v: unknown) => void }) => {
+    const snap = await tx.get(ref);
+    if (snap.exists) return snap.get("questions"); // someone was first: theirs stands
+    tx.set(ref, { questions: qs, at: Date.now() }); return qs;
+  });
+  return json({ day, questions: out });
+}

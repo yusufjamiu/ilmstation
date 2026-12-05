@@ -37,6 +37,7 @@ export async function handleXp(request: Request): Promise<Response> {
     amount = r.amount + (streak > 0 && streak % 30 === 0 ? (r.bonus30 ?? 0) : streak > 0 && streak % 7 === 0 ? (r.bonus7 ?? 0) : 0);
   }
   else if (action === "duel") amount = Math.min(int(d.xp, 0, 10_000), r.amount);
+  else if (action === "dchallenge") { const total = int(d.total, 1, 20); amount = int(d.correct, 0, total) * r.amount; onceKey = `dch:${lagosDay()}`; } // once a day
   else if (action === "book") { amount = r.amount; onceKey = d.id ? `book:${String(d.id).slice(0, 80)}` : null; }
   else if (action === "lesson") { amount = r.amount; onceKey = d.id ? `lesson:${String(d.id).slice(0, 80)}` : null; if (!onceKey) return json({ error: "Missing lesson" }, 400); }
   else if (action === "kahf") { amount = r.amount; onceKey = `kahf:${String(d.date ?? "").slice(0, 10)}`; }
