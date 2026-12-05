@@ -41,7 +41,13 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
   const a: any = await Promise.resolve((admin as any)());
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const fbAuth: any = typeof a.auth === "function" ? a.auth() : a.auth;
-  try { await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); } catch { return json({ error: "Please log in again." }, 401); }
+  let uid = "";
+  try { uid = (await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, ""))).uid; } catch { return json({ error: "Please log in again." }, 401); }
+  { // the daily free limit is counted here, on the server, so it can't be skipped
+    const { useFeature } = await import("./premium-server");
+    const u = await useFeature(a, uid, "myquiz");
+    if (!u.ok) return json({ error: u.error, limit: true, premium: !!u.premium }, 429);
+  }
 
   const body = (await request.json().catch(() => ({}))) as { text?: string; file?: InFile; files?: InFile[]; count?: number; lang?: string; mode?: string; focus?: string };
   const focus = String(body.focus ?? "").trim().slice(0, 200);

@@ -7,7 +7,6 @@ import { unzipSync, strFromU8 } from "fflate";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { auth, db } from "@/lib/firebase";
-import { consumeFeature } from "@/components/premium";
 import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
 
 /** A question the user made (or the AI made from their document and they checked). */
@@ -207,7 +206,6 @@ function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: ()
     const u = auth.currentUser; if (!u) { toast.error("Log in first."); return; }
     setBusy(true);
     try {
-      if (!(await consumeFeature("myquiz"))) { setBusy(false); return; }
       let body: Record<string, unknown> = { count: Math.max(3, count), lang: document.documentElement.lang || "en", mode: ex ? "extract" : "make", focus: focus.trim() };
       if (file) {
         const name = file.name.toLowerCase();
@@ -218,7 +216,12 @@ function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: ()
       if (pics.length) body.files = pics.map(({ name, type, data }) => ({ name, type, data }));
       if (text.trim()) body.text = [body.text, text.trim()].filter(Boolean).join("\n\n");
       const r = await fetch("/api/my-questions", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { title?: string; questions?: MyQ[]; error?: string };
+      const j = (await r.json().catch(() => ({}))) as { title?: string; questions?: MyQ[]; error?: string; limit?: boolean; premium?: boolean };
+      if (j.limit) {
+        if (j.premium) toast.error(`${j.error} Please come back tomorrow.`);
+        else toast.error(`${j.error} Get Premium for more.`, { action: { label: "Go Premium", onClick: () => { window.location.href = "/app?s=rewards"; } }, duration: 8000 });
+        setBusy(false); return;
+      }
       if (!r.ok || !j.questions?.length) throw new Error(j.error ?? "Couldn't make questions.");
       onMade({ id: newId(), title: j.title || (file?.name.replace(/\.[^.]+$/, "") ?? "My set"), questions: j.questions, at: Date.now(), from: ex ? "import" : "doc" });
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't make questions."); }
