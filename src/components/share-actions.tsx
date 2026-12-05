@@ -249,21 +249,24 @@ async function groupImage(gi: GroupInfo): Promise<Blob | null> {
     // floor line
     x.fillStyle = INK; x.fillRect(x0 - 30, base + 10, colW * 3 + gap * 2 + 70, 6);
     // everyone else
-    const rest = ps.slice(3); const shown = rest.slice(0, 4);
-    let y = base + 60;
+    const rest = ps.slice(3);
+    // up to 4 in two columns; more players: three columns of smaller rows (up to 9 more), then "+N more"
+    const cols = rest.length <= 2 ? 1 : rest.length <= 4 ? 2 : 3; const shown = rest.slice(0, cols === 3 ? 9 : 4);
+    let y = base + 52;
     if (shown.length) {
-      const cols = shown.length > 2 ? 2 : 1; const cw = cols === 2 ? 440 : 620, ch = 62;
+      const gapX = 18, cw = cols === 1 ? 620 : cols === 2 ? 440 : 300, ch = cols === 3 ? 46 : 60, fsR = cols === 3 ? 22 : 28;
+      const total = cols * cw + (cols - 1) * gapX; const left0 = W / 2 - total / 2;
       shown.forEach((p, k) => {
         const c = k % cols, r0 = Math.floor(k / cols);
-        const X = cols === 2 ? (rtl ? W / 2 + 10 - c * (cw + 20) : W / 2 - cw - 10 + c * (cw + 20)) : W / 2 - cw / 2, Y = y + r0 * (ch + 16);
-        box(X, Y, cw, ch, 16, CREAM, 6);
-        x.textAlign = rtl ? "right" : "left"; x.fillStyle = INK; x.font = `bold 28px ${SANS}`;
-        const label = `${rank[3 + k]}.  ${firstName(p.name)}`; fitFont(x, label, cw - 170, 28, "bold", SANS); x.fillText(label, rtl ? X + cw - 24 : X + 24, Y + ch / 2 + 1);
-        x.textAlign = rtl ? "left" : "right"; x.font = `600 26px ${SANS}`; x.fillText(`${p.score}/${gi.total}`, rtl ? X + 24 : X + cw - 24, Y + ch / 2 + 1);
+        const col = rtl ? cols - 1 - c : c; const X = left0 + col * (cw + gapX), Y = y + r0 * (ch + 12);
+        box(X, Y, cw, ch, 14, CREAM, 5);
+        x.textAlign = rtl ? "right" : "left"; x.fillStyle = INK;
+        const label = `${rank[3 + k]}. ${firstName(p.name)}`; fitFont(x, label, cw - (cols === 3 ? 92 : 130), fsR, "bold", SANS); x.fillText(label, rtl ? X + cw - 16 : X + 16, Y + ch / 2 + 1);
+        x.textAlign = rtl ? "left" : "right"; x.font = `600 ${fsR - 2}px ${SANS}`; x.fillText(`${p.score}/${gi.total}`, rtl ? X + 16 : X + cw - 16, Y + ch / 2 + 1);
         x.textAlign = "center";
       });
-      y += Math.ceil(shown.length / (shown.length > 2 ? 2 : 1)) * 78;
-      if (rest.length > shown.length) { x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 26px ${SANS}`; x.fillText(gt("more", lang, { n: rest.length - shown.length }), W / 2, y + 6); }
+      y += Math.ceil(shown.length / cols) * (ch + 12);
+      if (rest.length > shown.length) { x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 24px ${SANS}`; x.fillText(gt("more", lang, { n: rest.length - shown.length }), W / 2, y + 8); }
     }
     // footer button
     const play = gt("join", lang); x.font = `bold 32px ${SANS}`; const bw = Math.min(W - 160, x.measureText(play).width + 80);
