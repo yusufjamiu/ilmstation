@@ -403,7 +403,7 @@ export function ChallengeScreen() {
         </div>
         <div className="p-4">
           <div className="h-3 border-2 border-foreground p-0.5"><div className={cn("h-full transition-all", left / seconds < 0.3 ? "bg-destructive" : "bg-secondary")} style={{ width: `${Math.max((left / seconds) * 100, 0)}%` }} /></div>
-          <div className="mt-5 grid grid-cols-2 divide-x-2 divide-foreground border-2 border-foreground text-center">
+          <div className="mt-5 grid grid-cols-2 divide-x-2 divide-foreground overflow-hidden rounded-2xl border-2 border-foreground text-center">
             <div className="bg-primary p-4"><b>You</b><p className="font-serif text-4xl">{you}</p></div>
             <div className="p-4"><b>{rival.name.split(" ")[0]}</b><p className="font-serif text-4xl">{them}</p></div>
           </div>
