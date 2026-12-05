@@ -246,6 +246,10 @@ function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
       <h2 className="font-serif text-3xl">Timer?</h2>
       <p className="mt-1 text-sm text-muted-foreground">Time for each question.</p>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">{[0, 10, 20, 30, 60].map((n) => <Button key={n} variant={n === 0 ? "default" : "outline"} onClick={() => setSecs(n)}>{n === 0 ? "No timer" : `${n}s`}</Button>)}</div>
+      <form className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold" onSubmit={(e) => { e.preventDefault(); const v = Math.round(Number(new FormData(e.currentTarget).get("s")) || 0); if (v < 5 || v > 600) { toast.error("Choose between 5 and 600 seconds."); return; } setSecs(v); }}>
+        Other: <input name="s" type="number" min={5} max={600} placeholder="e.g. 45" className="w-20 rounded-md border-[1.5px] border-foreground bg-background px-2 py-1 text-center" aria-label="Seconds per question" /> seconds
+        <Button type="submit" size="sm" variant="outline">Start</Button>
+      </form>
     </section>
   </div>;
   if (topic === null) return <div className="grid gap-4">
