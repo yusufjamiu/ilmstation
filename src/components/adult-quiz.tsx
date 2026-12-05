@@ -2011,7 +2011,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
       {q && <>
         <h2 dir="auto" className="mt-2 font-serif text-2xl leading-tight sm:text-3xl">{shown || q.prompt}{speaking && <Volume2 className="ms-2 inline size-6 animate-pulse" />}</h2>
 
-        {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className={cn("mt-3 flex flex-wrap justify-center gap-x-2 border-2 border-foreground bg-[#fdf8ec] px-3 py-2 font-arabic leading-[1.9] text-[#1c1a17]", q.big ? "py-4 text-6xl leading-[1.6]" : "text-[26px] sm:text-4xl")}>
+        {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className={cn("iq-mushaf mt-3 flex flex-wrap justify-center gap-x-2 px-4 pb-3 pt-6 font-arabic leading-[1.9]", q.big ? "pb-5 text-6xl leading-[1.6]" : "text-[26px] sm:text-4xl")}>
           {q.context && <span className="w-full text-center text-lg leading-[1.8]">{q.context.map((w, i) => {
             const lit = ctxPlaying && i === rc.active;
             return <span key={i} className={cn("px-0.5", ctxPlaying ? (i > rc.active ? "opacity-35" : "") : "opacity-50")} style={lit ? { background: `${GOLD}aa` } : undefined}>{w} </span>;
@@ -2020,7 +2020,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
           {q.verse.slice(q.vFrom ?? 0, q.vTo ?? q.verse.length).map((w, j) => {
             const i = j + (q.vFrom ?? 0);
             if (blankIdx !== undefined && i > blankIdx && i < blankIdx + blankLen) return null;
-            if (i === blankIdx) return blankShow ? <span key={i} className="bg-[#c9f2dc] px-1 text-[#2f7352]">{blankShow}</span> : <span key={i} className="inline-block min-w-20 border-b-4" style={{ borderColor: GOLD }}>&nbsp;</span>;
+            if (i === blankIdx) return blankShow ? <span key={i} className="iq-pop rounded-lg bg-[#c9f2dc] px-1.5 text-[#2f7352]">{blankShow}</span> : <span key={i} className="iq-gap self-center" aria-label="missing words" />;
             if (q.kind === "tap") {
               const st = !done ? "hover:bg-primary/50" : i === q.answer ? "bg-[#fdecef] text-[#c94653] line-through" : "";
               return <button key={i} data-plain disabled={done} onClick={() => { unlockAudio(); setPicked(i); mark(i === q.answer); }} className={cn("px-1 transition", st)}>{w}</button>;
@@ -2043,12 +2043,12 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
         {q.kind === "choice" && <div className={cn("mt-3 grid gap-2", q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length < 24)) && !q.optRecs && "grid-cols-2")}>{q.options.map((o, k) => {
           const listen = q.optRecs?.[k];
-          const st = !done ? "bg-background" : k === q.answer ? "bg-[#2f7352] text-white" : picked === k ? "bg-[#c94653] text-white" : "bg-background opacity-50";
+          const st = !done ? "bg-background hover:-translate-y-0.5 hover:shadow-[0_5px_0_var(--foreground)]" : k === q.answer ? "bg-[#2f7352] text-white iq-pop" : picked === k ? "bg-[#c94653] text-white iq-shake" : "bg-background opacity-50";
           return <div key={`${k}-${o.label}`} className="flex items-center gap-2">
             <button data-plain disabled={done} onClick={() => { unlockAudio(); setPicked(k); mark(k === q.answer); }}
               className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-2xl border-2 border-foreground px-2.5 py-1.5 text-start shadow-[0_3px_0_var(--foreground)] transition active:translate-y-0.5", st)}>
               <span className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-current text-xs font-bold">{"ABCD"[k]}</span>
-              {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-xl leading-[1.9]">{o.label}</span>}
+              {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-2xl leading-[1.85]">{o.label}</span>}
               {o.arabic && o.sub && lang !== "ar" && lang !== "ur" && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-xl leading-[1.9]">{o.label}</span></span>}
               {o.emoji && <span className="shrink-0 text-4xl leading-none">{o.emoji}</span>}
               {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || (lang === "ur" && !QT[o.label]?.ur)) && o.ar ? o.ar : /^Ayah \d+$/.test(o.label) ? tr("Ayah {n}", { n: o.label.slice(5) }) : tr(o.label)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
