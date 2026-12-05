@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { doc, onSnapshot, setDoc, updateDoc, deleteField } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
-import { ArrowLeft, FileUp, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Swords, Trash2, Users, Wand2 } from "lucide-react";
+import { ArrowLeft, Copy, FileUp, Link2, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Save, Swords, Trash2, Users, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { unzipSync, strFromU8 } from "fflate";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "
 
 /** A question the user made (or the AI made from their document and they checked). */
 export type MyQ = { q: string; options: string[]; a: number; why?: string; src?: string; topic?: string };
-export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" | "import" };
+export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" | "import" | "shared"; shareCode?: string; by?: string };
 
 /* ---------- the user's sets: kept in their private profile ---------- */
 const REG = new Map<string, MyQ[]>(); // topic name → questions, for Challenge and Halaqah
@@ -55,19 +55,47 @@ const b64 = (f: File) => new Promise<string>((res, rej) => { const r = new FileR
 
 /** the set's topics with how many questions each (in the order they first appear) */
 const topicsOf = (s: QSet): [string, number][] => { const m = new Map<string, number>(); for (const q of s.questions) { const t = q.topic?.trim(); if (t) m.set(t, (m.get(t) ?? 0) + 1); } return [...m]; };
+/* sharing by link (through our server) */
+const shareLink = (code: string) => `${typeof window !== "undefined" ? window.location.origin : "https://www.ilmstation.com"}/app?set=${code}`;
+async function apiSet(body: object): Promise<{ code?: string; error?: string }> {
+  const u = auth.currentUser; if (!u) throw new Error("Log in first.");
+  const r = await fetch("/api/quiz-set", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify(body) });
+  const j = (await r.json().catch(() => ({}))) as { code?: string; error?: string };
+  if (!r.ok) throw new Error(j.error ?? "Couldn't share it.");
+  return j;
+}
+async function sendLink(title: string, code: string) {
+  const url = shareLink(code), text = `Practise my quiz “${title}” on IlmStation:`;
+  try { if (navigator.share) { await navigator.share({ title, text, url }); return; } } catch { return; }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast.success("Link copied — paste it in WhatsApp or anywhere"); } catch { window.prompt("Copy this link:", url); }
+}
 const blank = (): MyQ => ({ q: "", options: ["", "", "", ""], a: 0 });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const L = "ABCDEF";
 const okQ = (q: MyQ) => !!q.q.trim() && q.options.length >= 2 && q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === q.options.length && q.a >= 0 && q.a < q.options.length;
 
-type View = { k: "list" } | { k: "new"; mode: "make" | "extract" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
+type View = { k: "shared"; code: string } | { k: "list" } | { k: "new"; mode: "make" | "extract" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
 
 export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: string) => void; onChallenge?: (topic: string) => void }) {
   const { sets, ready, uid, save, remove } = useMySets();
-  const [view, setView] = useState<View>({ k: "list" });
+  const [view, setView] = useState<View>(() => { try { const c = localStorage.getItem("iq_shared_set"); if (c) { localStorage.removeItem("iq_shared_set"); return { k: "shared", code: c }; } } catch { /* ignore */ } return { k: "list" }; });
+  const [sharing, setSharing] = useState("");
+  const share = async (s: QSet) => {
+    setSharing(s.id);
+    try { const j = await apiSet({ action: "share", code: s.shareCode, set: { title: s.title, questions: s.questions } }); const next = { ...s, shareCode: j.code }; if (j.code !== s.shareCode) await save(next); await sendLink(s.title, j.code!); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't share it."); }
+    setSharing("");
+  };
+  const unshare = async (s: QSet) => {
+    if (!window.confirm("Stop sharing? The link will stop working for everyone.")) return;
+    try { await apiSet({ action: "unshare", code: s.shareCode }); await save({ ...s, shareCode: undefined }); toast.success("Sharing stopped"); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't stop sharing."); }
+  };
+  if (view.k === "shared") return <SharedSet code={view.code} onBack={() => setView({ k: "list" })} onSave={async (s) => { try { await save(s); toast.success("Saved to your sets"); setView({ k: "list" }); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } }} />;
   if (!uid && ready) return <p className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 text-sm shadow-[0_4px_0_var(--foreground)]">Log in to make your own question sets.</p>;
   if (view.k === "new") return <NewSet mode={view.mode} onBack={() => setView({ k: "list" })} onMade={(s) => setView({ k: "edit", set: s })} />;
-  if (view.k === "edit") return <EditSet set={view.set} onBack={() => setView({ k: "list" })} onSave={async (s) => { try { await save(s); toast.success("Saved"); setView({ k: "list" }); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } }} />;
+  if (view.k === "edit") return <EditSet set={view.set} onBack={() => setView({ k: "list" })} onSave={async (s) => {
+    try { await save(s); if (s.shareCode) await apiSet({ action: "share", code: s.shareCode, set: { title: s.title, questions: s.questions } }).catch(() => {}); toast.success(s.shareCode ? "Saved — the shared link shows the new version" : "Saved"); setView({ k: "list" }); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } }} />;
   if (view.k === "play") return <Practise set={view.set} onBack={() => setView({ k: "list" })} />;
   return <div className="grid gap-4">
     <div className="grid gap-3 sm:grid-cols-3">
@@ -85,16 +113,45 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
     {!ready ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
       : !sets.length ? <p className="rounded-2xl border-[1.5px] border-dashed border-foreground/40 p-5 text-sm text-muted-foreground">No sets yet. Make one from your class notes, or write your own questions.</p>
       : <ul className="grid gap-3">{sets.map((s) => <li key={s.id} className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
-        <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg">{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions · {s.from === "doc" ? "made from notes" : s.from === "import" ? "uploaded questions" : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
+        <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg">{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions · {s.from === "doc" ? "made from notes" : s.from === "import" ? "uploaded questions" : s.from === "shared" ? `shared${s.by ? ` by ${s.by}` : ""}` : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
           <span className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setView({ k: "edit", set: s })}><PencilLine /></Button>
-            <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${s.title || "this set"}”?`)) void remove(s.id); }}><Trash2 /></Button></span></div>
+            <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${s.title || "this set"}”?${s.shareCode ? " Its shared link will stop working." : ""}`)) { if (s.shareCode) void apiSet({ action: "unshare", code: s.shareCode }).catch(() => {}); void remove(s.id); } }}><Trash2 /></Button></span></div>
         {(() => { const t = topicsOf(s); return t.length > 1 ? <div className="mt-2 flex flex-wrap gap-1.5">{t.map(([name, n]) => <span key={name} className="rounded-full border border-foreground/40 px-2 py-0.5 text-xs font-semibold">{name} · {n}</span>)}</div> : null; })()}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setView({ k: "play", set: s })}><Play /> Practise</Button>
           {onChallenge && <Button size="sm" variant="outline" onClick={() => onChallenge(setTopic(s))}><Swords /> Challenge a friend</Button>}
           {onHalaqah && <Button size="sm" variant="outline" onClick={() => onHalaqah(setTopic(s))}><Users /> Host Halaqah</Button>}
+          {s.from !== "shared" && <Button size="sm" variant="outline" disabled={sharing === s.id} onClick={() => void share(s)}>{sharing === s.id ? <Loader2 className="animate-spin" /> : <Link2 />} {s.shareCode ? "Send link" : "Share"}</Button>}
         </div>
+        {s.shareCode && <p className="mt-2 flex flex-wrap items-center gap-2 text-xs"><span className="rounded-full bg-[#c9f2dc] px-2 py-0.5 font-bold text-[#2f7352]">🔗 Shared</span><span className="font-mono text-muted-foreground">{shareLink(s.shareCode).replace(/^https?:\/\//, "")}</span>
+          <button className="flex items-center gap-1 underline" onClick={() => { void navigator.clipboard?.writeText(shareLink(s.shareCode!)).then(() => toast.success("Link copied")); }}><Copy className="size-3" /> Copy</button>
+          <button className="underline" onClick={() => void unshare(s)}>Stop sharing</button></p>}
       </li>)}</ul>}
+  </div>;
+}
+
+/** Someone's set opened from a link: practise it, or keep a copy. */
+function SharedSet({ code, onBack, onSave }: { code: string; onBack: () => void; onSave: (s: QSet) => void }) {
+  const [data, setData] = useState<{ title: string; owner: string; questions: MyQ[] } | null>(null);
+  const [err, setErr] = useState("");
+  const [play, setPlay] = useState(false);
+  useEffect(() => { void fetch(`/api/quiz-set?c=${encodeURIComponent(code)}`).then(async (r) => { const j = (await r.json().catch(() => ({}))) as { title?: string; owner?: string; questions?: MyQ[]; error?: string }; if (!r.ok || !j.questions?.length) setErr(j.error ?? "Couldn't open this set."); else setData({ title: j.title ?? "Shared set", owner: j.owner ?? "", questions: j.questions }); }).catch(() => setErr("Couldn't open this set. Check your connection.")); }, [code]);
+  const asSet = (): QSet => ({ id: newId(), title: data!.title, questions: data!.questions, at: Date.now(), from: "shared", by: data!.owner || undefined });
+  if (play && data) return <Practise set={asSet()} onBack={() => setPlay(false)} />;
+  return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 shadow-[0_4px_0_var(--foreground)]">
+      <p className="text-xs font-bold uppercase">Shared quiz</p>
+      {err ? <p className="mt-2 font-semibold">{err}</p> : !data ? <p className="mt-2 flex items-center gap-2"><Loader2 className="size-4 animate-spin" /> Opening…</p> : <>
+        <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{data.title}</h2>
+        <p className="mt-1 text-sm">{data.questions.length} questions{data.owner ? ` · from ${data.owner}` : ""}</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setPlay(true)}><Play /> Practise</Button>
+          <Button variant="outline" className="bg-white" onClick={() => onSave(asSet())}><Save /> Save to my sets</Button>
+        </div>
+        <p className="mt-3 text-xs">Saving keeps your own copy, so you can also use it in Challenge and Halaqah.</p>
+      </>}
+    </section>
   </div>;
 }
 

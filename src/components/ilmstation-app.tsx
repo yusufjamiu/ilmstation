@@ -193,6 +193,7 @@ export function IlmStationApp() {
   useEffect(() => { let r = ""; try { r = localStorage.getItem("iq_ref") ?? ""; } catch { /* */ } if (r) void refCall("refClaim", { ref: r }).finally(() => { try { localStorage.removeItem("iq_ref"); } catch { /* */ } }); }, []);
   useEffect(() => { try { if (localStorage.getItem("iq_promo_code")) { sessionStorage.setItem("iq_rewards_tab", "Premium"); selectScreen("rewards"); } } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { if (localStorage.getItem("iq_halaqah_invite")) selectScreen("halaqah"); } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { try { if (localStorage.getItem("iq_shared_set")) selectScreen("myquiz"); } catch { /* ignore */ } }, []); // a shared set link opens My questions
   // let pop-ups elsewhere (like the unlock pop-up) switch pages without reloading the app
   useEffect(() => { (window as unknown as { __ilmGo?: (s: string) => void }).__ilmGo = (sc: string) => selectScreen(sc as Screen); return () => { delete (window as unknown as { __ilmGo?: unknown }).__ilmGo; }; });
   const profileScreen: Screen = "you";

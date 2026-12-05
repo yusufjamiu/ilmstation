@@ -85,3 +85,57 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
     return json({ title: String(got.title ?? "").trim().slice(0, 60), questions: qs });
   } catch { return json({ error: "Couldn't make questions right now. Try again." }, 502); }
 }
+
+/* ---------- sharing a set by link ---------- */
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+type SharedQ = { q: string; options: string[]; a: number; why?: string; topic?: string };
+const cleanQs = (list: unknown): SharedQ[] => (Array.isArray(list) ? list : []).slice(0, 80).map((x) => {
+  const q = x as SharedQ;
+  return { q: String(q.q ?? "").slice(0, 600), options: (Array.isArray(q.options) ? q.options : []).slice(0, 6).map((o) => String(o ?? "").slice(0, 300)), a: Number(q.a), why: String(q.why ?? "").slice(0, 600), topic: String(q.topic ?? "").slice(0, 40) };
+}).filter((q) => q.q && q.options.length >= 2 && q.options.every(Boolean) && Number.isInteger(q.a) && q.a >= 0 && q.a < q.options.length);
+
+/** GET /api/quiz-set?c=CODE → a shared set (anyone with the link).
+    POST { action: "share", set: { title, questions }, code? } → { code } (owner only; same code to update)
+    POST { action: "unshare", code } → stops the link. */
+export async function handleQuizSet(request: Request): Promise<Response> {
+  const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const a: any = await Promise.resolve((admin as any)());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db: any = typeof a.db === "function" ? a.db() : a.db;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const fbAuth: any = typeof a.auth === "function" ? a.auth() : a.auth;
+  if (request.method === "GET") {
+    const c = (new URL(request.url).searchParams.get("c") ?? "").toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(c)) return json({ error: "That link isn't right." }, 400);
+    const snap = await db.doc(`sharedSets/${c}`).get();
+    if (!snap.exists) return json({ error: "This set isn't shared any more." }, 404);
+    const d = snap.data();
+    return json({ code: c, title: d.title, owner: d.ownerName ?? "", questions: d.questions ?? [], updatedAt: d.updatedAt ?? 0 });
+  }
+  if (request.method !== "POST") return json({ error: "method" }, 405);
+  let uid = "", name = "";
+  try { const t = await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); uid = t.uid; name = String(t.name ?? ""); } catch { return json({ error: "Please log in again." }, 401); }
+  const body = (await request.json().catch(() => ({}))) as { action?: string; code?: string; set?: { title?: string; questions?: unknown } };
+  const code = String(body.code ?? "").toUpperCase();
+  if (body.action === "unshare") {
+    if (!/^[A-Z0-9]{6}$/.test(code)) return json({ ok: true });
+    const ref = db.doc(`sharedSets/${code}`); const snap = await ref.get();
+    if (snap.exists && snap.get("owner") !== uid) return json({ error: "Not your set." }, 403);
+    if (snap.exists) await ref.delete();
+    return json({ ok: true });
+  }
+  if (body.action === "share") {
+    const title = String(body.set?.title ?? "").trim().slice(0, 80); const questions = cleanQs(body.set?.questions);
+    if (!title || !questions.length) return json({ error: "The set needs a title and at least one question." }, 400);
+    if (!name) { try { name = String((await db.doc(`profiles/${uid}`).get()).get("name") ?? ""); } catch { /* ignore */ } }
+    let ref = /^[A-Z0-9]{6}$/.test(code) ? db.doc(`sharedSets/${code}`) : null;
+    if (ref) { const snap = await ref.get(); if (snap.exists && snap.get("owner") !== uid) ref = null; } // someone else's code: make a new one
+    if (!ref) { for (let i = 0; i < 5; i++) { const c = newCode(); const r = db.doc(`sharedSets/${c}`); if (!(await r.get()).exists) { ref = r; break; } } }
+    if (!ref) return json({ error: "Couldn't make a link. Try again." }, 500);
+    await ref.set({ owner: uid, ownerName: name.slice(0, 60), title, questions, updatedAt: Date.now() }, { merge: true });
+    return json({ code: ref.id });
+  }
+  return json({ error: "Unknown action" }, 400);
+}
