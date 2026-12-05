@@ -229,7 +229,11 @@ async function gather<T>(c: Ctx, s: SurahMeta, need: number, from: (all: Verse[]
   const out: T[] = [];
   if (near) { // wrong answers that look like the right one (close enough to make people think), not random words
     const pool: T[] = []; const seen = new Set(skip);
-    for (const n of [s.n, s.n + 1, s.n - 1, s.n + 2, s.n - 2, s.n + 3]) if (n >= 1 && n <= 114) for (const x of from(await loadSurah(n))) { const k = key(x); if (k && !seen.has(k)) { seen.add(k); pool.push(x); } }
+    // this surah, plus nearby surahs only if they are already loaded (never wait on the network for wrong answers)
+    const ed = quranEdition(reelLang);
+    const near6 = [s.n, s.n + 1, s.n - 1, s.n + 2, s.n - 2, s.n + 3].filter((n) => n >= 1 && n <= 114 && (n === s.n || surahCache.has(`${n}:${ed}`)));
+    for (const n of near6) for (const x of from(await loadSurah(n))) { const k = key(x); if (k && !seen.has(k)) { seen.add(k); pool.push(x); } }
+    if (pool.length < need) { for (const n of [s.n + 1, s.n - 1]) if (n >= 1 && n <= 114 && !near6.includes(n)) for (const x of from(await loadSurah(n))) { const k = key(x); if (k && !seen.has(k)) { seen.add(k); pool.push(x); } } } // a tiny surah: one neighbour more
     const best = pool.map((x) => ({ x, sc: likeness(near, String(x)) + c.r() * 0.15 })).sort((a, b) => b.sc - a.sc).slice(0, need + 3);
     for (const { x } of shuffle(c.r, best)) { if (out.length >= need) break; skip.add(key(x)); out.push(x); }
     return out;
@@ -2389,14 +2393,19 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
   if (!pack || !modes.length) return out;
   const sessions = new Map<string, Session>();
   const seen = new Set<string>();
-  for (let tries = 0; out.length < n && tries < n * 6; tries++) {
+  // questions this device had in earlier duels: used only if there aren't enough new ones
+  const histKey = `iq_duel_seen_${pack}`; let hist: string[] = []; try { hist = JSON.parse(localStorage.getItem(histKey) ?? "[]") as string[]; } catch { /* ignore */ }
+  const old = new Set(hist); const spare: typeof out = [];
+  const hk = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
+  for (let tries = 0; out.length < n && tries < n * 8; tries++) {
     const mode = modes[Math.floor(Math.random() * modes.length)]!;
     try {
       let ses = sessions.get(mode);
       if (!ses) { ses = await within(duelSessionFor(pack, mode, level), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
-      const hasText = !!((q.verse && q.verse.length) || (q.context && q.context.length) || q.fullArabic);
-      if (q.kind !== "choice" || q.preAudio || (q.optRecs && q.optRecs.length) || (!hasText && (q.rec || q.preRec)) || (pack !== "quran" && /\b(hear|listen)\b/i.test(q.prompt))) continue;
+      const qv = "verse" in q ? q.verse : undefined; const hasText = !!((qv && qv.length) || (q.context && q.context.length) || q.fullArabic);
+      // audio isn't played in a duel: skip only questions that need listening (no text on screen to read instead)
+      if (q.kind !== "choice" || (q.preAudio && !hasText) || (q.optRecs && q.optRecs.length) || (!hasText && (q.rec || q.preRec)) || (pack !== "quran" && /\b(hear|listen)\b/i.test(q.prompt))) continue;
       const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();
       const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label)].filter(Boolean).join(" ").trim());
       if (opts.length < 2 || opts.some((o) => !o)) continue;
@@ -2412,9 +2421,13 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
       else if (q.context && q.context.length) text += "\n" + q.context.join(" ");
       const key = text + "|" + opts.join("|");
       if (seen.has(key)) continue; seen.add(key);
-      out.push({ q: text, options: opts, a: q.answer, why: [q.meaning, q.ref].filter(Boolean).join(" · ") });
+      const item = { q: text, options: opts, a: q.answer, why: [q.meaning, q.ref].filter(Boolean).join(" · ") };
+      if (old.has(hk(text))) { spare.push(item); continue; }
+      out.push(item);
     } catch (e) { console.warn("[duel]", pack, mode, e); }
   }
+  for (const x of spare) { if (out.length >= n) break; out.push(x); } // not enough new ones: some from before
+  try { localStorage.setItem(histKey, JSON.stringify([...hist, ...out.map((x) => hk(x.q))].slice(-400))); } catch { /* ignore */ }
   if (!out.length) console.warn("[duel] no questions for", packTitle, level);
   return out;
 }

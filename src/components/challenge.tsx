@@ -109,10 +109,11 @@ const dk = (x: string, lv = "easy") => `${x}|${lv}|${(() => { try { return docum
 function prefetchDuel(topic: string, lv = "easy"): Promise<void> {
   const key = dk(topic, lv);
   if ((duelCache.get(key)?.length ?? 0) >= 20) return Promise.resolve();
-  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 25, lv).then((qs) => { if (qs.length) duelCache.set(key, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
+  // add new questions to what's left (questions already played are taken out, so a new duel gets new ones)
+  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 25, lv).then((qs) => { if (qs.length) { const have = duelCache.get(key) ?? []; const seen = new Set(have.map((x) => x.q)); duelCache.set(key, [...have, ...(qs as unknown as Q[]).filter((x) => !seen.has(x.q))]); } }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
   return duelLoading.get(key)!;
 }
-async function duelQuestionsReady(topic: string, rounds: number, lv = "easy"): Promise<Q[]> { await prefetchDuel(topic, lv); return questionsFor(topic, rounds, lv); }
+async function duelQuestionsReady(topic: string, rounds: number, lv = "easy"): Promise<Q[]> { await prefetchDuel(topic, lv); return questionsFor(topic, rounds, lv, true); }
 const INTRO: { icon: string; text?: string }[] = [
   { icon: "✅", text: "Answer correctly to score" },
   { icon: "⚡", text: "Faster answers earn more points" },
@@ -163,9 +164,15 @@ const fallback: Q[] = [
   { q: "“Bismillah” means?", options: ["Praise be to Allah", "In the name of Allah", "Allah is greatest", "There is no god but Allah"], a: 1 },
 ];
 
-function questionsFor(topic: string, rounds: number, lv = "easy"): Q[] {
+/** take: the duel is starting — remove these questions from the pool so the next duel gets new ones. */
+function questionsFor(topic: string, rounds: number, lv = "easy", take = false): Q[] {
   const cached = duelCache.get(dk(topic, lv));
-  if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!).map((q) => (lv === "easy" ? thin(q) : q)); }
+  if (cached && cached.length) {
+    // take this duel's questions out of the pool so the next duel doesn't repeat them; refill in the background
+    const sh = [...cached].sort(() => Math.random() - 0.5); const got = sh.splice(0, rounds);
+    if (take) { duelCache.set(dk(topic, lv), sh); if (sh.length < 15) void prefetchDuel(topic, lv); }
+    return Array.from({ length: rounds }, (_, i) => got[i % got.length]!).map((q) => (lv === "easy" ? thin(q) : q));
+  }
   return [];
   const pool = bank[topic] ?? fallback;
   const visual = (visualQuestions as Record<string, import("@/components/quiz-visual").VisualQuestion>)[topic];
