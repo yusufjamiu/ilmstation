@@ -119,6 +119,23 @@ export async function handleQuizSet(request: Request): Promise<Response> {
   try { const t = await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); uid = t.uid; name = String(t.name ?? ""); } catch { return json({ error: "Please log in again." }, 401); }
   const body = (await request.json().catch(() => ({}))) as { action?: string; code?: string; set?: { title?: string; questions?: unknown; secs?: number } };
   const code = String(body.code ?? "").toUpperCase();
+  if (body.action === "result") { // a student finished a shared set: keep their best and latest score for the teacher
+    if (!/^[A-Z0-9]{6}$/.test(code)) return json({ ok: true });
+    const sref = db.doc(`sharedSets/${code}`); if (!(await sref.get()).exists) return json({ ok: true });
+    const r = body as { score?: number; total?: number };
+    const total = Math.max(1, Math.min(100, Math.round(Number(r.total) || 1))), score = Math.max(0, Math.min(total, Math.round(Number(r.score) || 0)));
+    if (!name) { try { name = String((await db.doc(`profiles/${uid}`).get()).get("name") ?? ""); } catch { /* ignore */ } }
+    const rref = sref.collection("results").doc(uid); const old = (await rref.get()).data() ?? {};
+    await rref.set({ name: name.slice(0, 60) || String(old.name ?? "Student"), score, total, best: Math.max(Number(old.best ?? 0), score), tries: Number(old.tries ?? 0) + 1, at: Date.now() });
+    return json({ ok: true });
+  }
+  if (body.action === "results") { // the teacher's view
+    const sref = db.doc(`sharedSets/${code}`); const snap = await sref.get();
+    if (!snap.exists) return json({ rows: [] });
+    if (snap.get("owner") !== uid) return json({ error: "Not your set." }, 403);
+    const rows = (await sref.collection("results").orderBy("at", "desc").limit(200).get()).docs.map((d: { id: string; data: () => Record<string, unknown> }) => ({ uid: d.id, ...d.data() }));
+    return json({ rows });
+  }
   if (body.action === "unshare") {
     if (!/^[A-Z0-9]{6}$/.test(code)) return json({ ok: true });
     const ref = db.doc(`sharedSets/${code}`); const snap = await ref.get();
@@ -152,12 +169,25 @@ export async function handleDaily(request: Request): Promise<Response> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db: any = typeof a.db === "function" ? a.db() : a.db;
   const day = lagosToday(); const ref = db.doc(`dailyChallenge/${day}`);
-  if (request.method === "GET") { const snap = await ref.get(); return json({ day, questions: snap.exists ? snap.get("questions") ?? [] : [] }); }
+  if (request.method === "GET") {
+    if (new URL(request.url).searchParams.get("board")) { // today's top scores (more right answers first, then faster)
+      const rows = (await ref.collection("scores").orderBy("rank", "desc").limit(50).get()).docs.map((d: { id: string; data: () => Record<string, unknown> }) => ({ uid: d.id, ...d.data() }));
+      return json({ day, rows: rows.map((r: Record<string, unknown>) => ({ uid: r.uid, name: r.name, score: r.score, total: r.total, ms: r.ms })) });
+    }
+    const snap = await ref.get(); return json({ day, questions: snap.exists ? snap.get("questions") ?? [] : [] });
+  }
   if (request.method !== "POST") return json({ error: "method" }, 405);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const fbAuth: any = typeof a.auth === "function" ? a.auth() : a.auth;
-  try { await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); } catch { return json({ error: "Please log in again." }, 401); }
-  const body = (await request.json().catch(() => ({}))) as { questions?: unknown };
+  let uidOf = "";
+  try { uidOf = (await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, ""))).uid; } catch { return json({ error: "Please log in again." }, 401); }
+  const body = (await request.json().catch(() => ({}))) as { questions?: unknown; score?: number; total?: number; ms?: number; name?: string };
+  if (typeof body.score === "number") { // a finished challenge: first try of the day counts for the board
+    const total = Math.max(1, Math.min(20, Math.round(Number(body.total) || 10))), score = Math.max(0, Math.min(total, Math.round(body.score))), ms = Math.max(0, Math.min(3_600_000, Math.round(Number(body.ms) || 0)));
+    const sref = ref.collection("scores").doc(uidOf);
+    if (!(await sref.get()).exists) await sref.set({ name: String(body.name ?? "").trim().slice(0, 40) || "Learner", score, total, ms, rank: score * 10_000_000 - Math.min(ms, 9_999_999), at: Date.now() });
+    return json({ ok: true });
+  }
   const qs = cleanQs(body.questions).slice(0, 10).map((q) => ({ ...q, topic: q.topic || "" }));
   if (qs.length < 5) return json({ error: "Not enough questions." }, 400);
   const out = await db.runTransaction(async (tx: { get: (r: unknown) => Promise<{ exists: boolean; get: (k: string) => unknown }>; set: (r: unknown, v: unknown) => void }) => {

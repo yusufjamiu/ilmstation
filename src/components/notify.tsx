@@ -6,16 +6,17 @@ import { toast } from "sonner";
 import { callPremium } from "@/components/premium";
 
 /** Settings → Notifications: turn on push, choose which ones. */
-type Prefs = { wisdom: boolean; prayer: boolean; streak: boolean; kahf: boolean; ramadan: boolean; tilawah: boolean };
+type Prefs = { wisdom: boolean; prayer: boolean; streak: boolean; kahf: boolean; ramadan: boolean; tilawah: boolean; challenge: boolean };
 const LABELS: [keyof Prefs, string, string][] = [
   ["wisdom", "Daily Wisdom", "Every morning at 7:30"],
   ["prayer", "Prayer times", "At each of the five prayers"],
   ["tilawah", "Daily tilawah", "At the time you choose below"],
   ["streak", "Streak reminder", "In the evening, if you haven't learned yet"],
+  ["challenge", "Daily challenge", "In the afternoon, if you haven't played today's challenge"],
   ["kahf", "Friday Al-Kahf", "Friday morning"],
   ["ramadan", "Ramadan prize quiz", "When each day's quiz opens"],
 ];
-const NICON: Record<string, typeof NBell> = { wisdom: NSunrise, prayer: NClock, tilawah: NBook, streak: NFlame, kahf: NMark, ramadan: NTrophy };
+const NICON: Record<string, typeof NBell> = { wisdom: NSunrise, prayer: NClock, tilawah: NBook, streak: NFlame, kahf: NMark, ramadan: NTrophy, challenge: NTrophy };
 
 function where(): Promise<{ lat: number; lng: number } | null> {
   return new Promise((res) => {

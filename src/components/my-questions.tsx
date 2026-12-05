@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { doc, onSnapshot, setDoc, updateDoc, deleteField } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
-import { ArrowLeft, Copy, FileUp, Link2, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Save, Swords, Trash2, Users, Wand2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Copy, FileUp, Link2, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Save, Swords, Trash2, Users, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { unzipSync, strFromU8 } from "fflate";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "
 
 /** A question the user made (or the AI made from their document and they checked). */
 export type MyQ = { q: string; options: string[]; a: number; why?: string; src?: string; topic?: string };
-export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" | "import" | "shared"; shareCode?: string; by?: string; secs?: number }; // secs: time per question set by the maker (0 = no timer; missing = ask when practising)
+export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" | "import" | "shared"; shareCode?: string; by?: string; secs?: number; srcCode?: string }; // srcCode: the teacher's link it came from (scores go back to them) // secs: time per question set by the maker (0 = no timer; missing = ask when practising)
 
 /* ---------- the user's sets: kept in their private profile ---------- */
 const REG = new Map<string, MyQ[]>(); // topic name → questions, for Challenge and Halaqah
@@ -80,7 +80,7 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 const L = "ABCDEF";
 const okQ = (q: MyQ) => !!q.q.trim() && q.options.length >= 2 && q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === q.options.length && q.a >= 0 && q.a < q.options.length;
 
-type View = { k: "shared"; code: string } | { k: "list" } | { k: "new"; mode: "make" | "extract" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
+type View = { k: "results"; set: QSet } | { k: "shared"; code: string } | { k: "list" } | { k: "new"; mode: "make" | "extract" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
 
 export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: string) => void; onChallenge?: (topic: string) => void }) {
   const { sets, ready, uid, save, remove } = useMySets();
@@ -96,6 +96,7 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
     if (!window.confirm("Stop sharing? The link will stop working for everyone.")) return;
     try { await apiSet({ action: "unshare", code: s.shareCode }); await save({ ...s, shareCode: undefined }); toast.success("Sharing stopped"); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't stop sharing."); }
   };
+  if (view.k === "results") return <Results set={view.set} onBack={() => setView({ k: "list" })} />;
   if (view.k === "shared") return <SharedSet code={view.code} onBack={() => setView({ k: "list" })} onSave={async (s) => { try { await save(s); toast.success("Saved to your sets"); setView({ k: "list" }); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } }} />;
   if (!uid && ready) return <p className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 text-sm shadow-[0_4px_0_var(--foreground)]">Log in to make your own question sets.</p>;
   if (view.k === "new") return <NewSet mode={view.mode} onBack={() => setView({ k: "list" })} onMade={(s) => setView({ k: "edit", set: s })} />;
@@ -105,7 +106,7 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
   if (view.k === "play") return <Practise set={view.set} onBack={() => setView({ k: "list" })} />;
   return <div className="grid gap-4">
     <div className="grid gap-3 sm:grid-cols-3">
-      <button onClick={() => setView({ k: "new", mode: "make" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1 sm:flex-col sm:items-start">
+      <button onClick={() => setView({ k: "new", mode: "make" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-[#1c1a17] text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1 sm:flex-col sm:items-start">
         <Wand2 className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">Make from notes</b><span className="text-sm opacity-80">Upload notes, a PDF or a photo — we write the questions</span></span>
       </button>
       <button onClick={() => setView({ k: "new", mode: "extract" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-background p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1 sm:flex-col sm:items-start">
@@ -131,7 +132,8 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
         </div>
         {s.shareCode && <p className="mt-2 flex flex-wrap items-center gap-2 text-xs"><span className="rounded-full bg-[#c9f2dc] px-2 py-0.5 font-bold text-[#2f7352]">🔗 Shared</span><span className="font-mono text-muted-foreground">{shareLink(s.shareCode).replace(/^https?:\/\//, "")}</span>
           <button className="flex items-center gap-1 underline" onClick={() => { void navigator.clipboard?.writeText(shareLink(s.shareCode!)).then(() => toast.success("Link copied")); }}><Copy className="size-3" /> Copy</button>
-          <button className="underline" onClick={() => void unshare(s)}>Stop sharing</button></p>}
+          <button className="underline" onClick={() => void unshare(s)}>Stop sharing</button>
+          <button className="flex items-center gap-1 font-bold underline" onClick={() => setView({ k: "results", set: s })}><BarChart3 className="size-3" /> Results</button></p>}
       </li>)}</ul>}
   </div>;
 }
@@ -142,18 +144,18 @@ function SharedSet({ code, onBack, onSave }: { code: string; onBack: () => void;
   const [err, setErr] = useState("");
   const [play, setPlay] = useState(false);
   useEffect(() => { void fetch(`/api/quiz-set?c=${encodeURIComponent(code)}`).then(async (r) => { const j = (await r.json().catch(() => ({}))) as { title?: string; owner?: string; questions?: MyQ[]; secs?: number; error?: string }; if (!r.ok || !j.questions?.length) setErr(j.error ?? "Couldn't open this set."); else setData({ title: j.title ?? "Shared set", owner: j.owner ?? "", questions: j.questions, secs: typeof j.secs === "number" ? j.secs : undefined }); }).catch(() => setErr("Couldn't open this set. Check your connection.")); }, [code]);
-  const asSet = (): QSet => ({ id: newId(), title: data!.title, questions: data!.questions, at: Date.now(), from: "shared", by: data!.owner || undefined, ...(data!.secs !== undefined ? { secs: data!.secs } : {}) });
+  const asSet = (): QSet => ({ id: newId(), title: data!.title, questions: data!.questions, at: Date.now(), from: "shared", by: data!.owner || undefined, srcCode: code, ...(data!.secs !== undefined ? { secs: data!.secs } : {}) });
   if (play && data) return <Practise set={asSet()} onBack={() => setPlay(false)} />;
   return <div className="grid gap-4">
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
-    <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 shadow-[0_4px_0_var(--foreground)]">
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 text-[#1c1a17] shadow-[0_4px_0_var(--foreground)]">
       <p className="text-xs font-bold uppercase">Shared quiz</p>
       {err ? <p className="mt-2 font-semibold">{err}</p> : !data ? <p className="mt-2 flex items-center gap-2"><Loader2 className="size-4 animate-spin" /> Opening…</p> : <>
         <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{data.title}</h2>
         <p className="mt-1 text-sm">{data.questions.length} questions{data.secs ? ` · ⏱ ${data.secs}s each` : ""}{data.owner ? ` · from ${data.owner}` : ""}</p>
         <div className="mt-5 flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setPlay(true)}><Play /> Practise</Button>
-          <Button variant="outline" className="bg-white" onClick={() => onSave(asSet())}><Save /> Save to my sets</Button>
+          <Button variant="outline" className="bg-white text-[#1c1a17]" onClick={() => onSave(asSet())}><Save /> Save to my sets</Button>
         </div>
         <p className="mt-3 text-xs">Saving keeps your own copy, so you can also use it in Challenge and Halaqah.</p>
       </>}
@@ -286,7 +288,7 @@ function EditSet({ set, onBack, onSave }: { set: QSet; onBack: () => void; onSav
     {qs.map((q, i) => <section key={i} className={cn("rounded-2xl border-[1.5px] border-foreground p-4 shadow-[0_3px_0_var(--foreground)]", q.a < 0 ? "bg-primary/25" : "bg-background")}>
       <div className="flex items-center justify-between"><b className="text-sm">Question {i + 1}</b><Button size="sm" variant="ghost" aria-label="Delete question" onClick={() => setQs((cur) => cur.filter((_, k) => k !== i))}><Trash2 /></Button></div>
       <textarea value={q.q} onChange={(e) => upd(i, (x) => ({ ...x, q: e.target.value }))} rows={2} dir="auto" placeholder="The question" className="mt-1 w-full rounded-xl border-[1.5px] border-foreground bg-background p-2.5 text-sm" />
-      <div className="mt-2 grid gap-2">{q.options.map((o, k) => <label key={k} className={cn("flex items-center gap-2 rounded-xl border-[1.5px] border-foreground px-2 py-1.5", q.a === k && "bg-[#c9f2dc]")}>
+      <div className="mt-2 grid gap-2">{q.options.map((o, k) => <label key={k} className={cn("flex items-center gap-2 rounded-xl border-[1.5px] border-foreground px-2 py-1.5", q.a === k && "bg-[#c9f2dc] text-[#1c1a17]")}>
         <input type="radio" name={`a${i}`} checked={q.a === k} onChange={() => upd(i, (x) => ({ ...x, a: k }))} aria-label={`Choice ${L[k]} is right`} />
         <b className="w-4 text-sm">{L[k]}</b>
         <input value={o} onChange={(e) => upd(i, (x) => { x.options[k] = e.target.value; return x; })} dir="auto" placeholder={q.a === k ? "The right answer" : "A wrong answer"} className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
@@ -335,6 +337,43 @@ function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
   </div>;
   return <PractiseRun secs={secs} set={topic ? { ...set, title: `${set.title} · ${topic}`, questions: set.questions.filter((q) => q.topic?.trim() === topic) } : set} onBack={onBack} />;
 }
+/** End of a practice: the score; for a teacher's shared set, the score is sent back to them (once per finish). */
+function Done({ set, score, total, again, onBack }: { set: QSet; score: number; total: number; again: () => void; onBack: () => void }) {
+  const [sent, setSent] = useState(false);
+  useEffect(() => { if (sent || !set.srcCode || !auth.currentUser) return; setSent(true); void apiSet({ action: "result", code: set.srcCode, score, total }).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 text-center text-[#1c1a17] shadow-[0_4px_0_var(--foreground)]">
+    <p className="text-xs font-bold uppercase">{set.title}</p>
+    <p className="mt-2 font-serif text-6xl">{score} / {total}</p>
+    <p className="mt-1 text-sm">{score === total ? "Perfect! Maa shaa Allah." : score >= total / 2 ? "Well done — go again to get them all." : "Keep going — practice makes it stick."}</p>
+    {set.srcCode && auth.currentUser && <p className="mt-1 text-xs">Your score was sent to {set.by || "the teacher"}.</p>}
+    <div className="mt-5 flex justify-center gap-2"><Button variant="secondary" onClick={again}><Play /> Again</Button><Button variant="outline" className="bg-white text-[#1c1a17]" onClick={onBack}>Done</Button></div>
+  </section>;
+}
+
+/** The teacher's view of a shared set: who practised it and how they did. */
+function Results({ set, onBack }: { set: QSet; onBack: () => void }) {
+  type Row = { uid: string; name: string; score: number; total: number; best: number; tries: number; at: number };
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { void (async () => { try { const u = auth.currentUser; if (!u) throw new Error("Log in first."); const r = await fetch("/api/quiz-set", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ action: "results", code: set.shareCode }) }); const j = (await r.json()) as { rows?: Row[]; error?: string }; if (!r.ok) throw new Error(j.error ?? "Couldn't load results."); setRows(j.rows ?? []); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't load results."); } })(); }, [set.shareCode]);
+  const avg = rows?.length ? Math.round((rows.reduce((t, r) => t + r.best / Math.max(1, r.total), 0) / rows.length) * 100) : 0;
+  return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
+      <p className="text-xs font-bold uppercase text-muted-foreground">Results</p>
+      <h2 className="font-serif text-3xl" dir="auto">{set.title}</h2>
+      {err ? <p className="mt-3 text-sm font-semibold">{err}</p> : !rows ? <p className="mt-3 flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+        : !rows.length ? <p className="mt-3 text-sm text-muted-foreground">No one has finished it yet. Send the link to your students — their scores show here when they finish (they need to be logged in).</p>
+        : <>
+          <div className="mt-4 grid grid-cols-2 gap-2 text-center"><div className="rounded-xl border-[1.5px] border-foreground p-3"><b className="block font-serif text-3xl">{rows.length}</b><small className="text-muted-foreground">students</small></div><div className="rounded-xl border-[1.5px] border-foreground p-3"><b className="block font-serif text-3xl">{avg}%</b><small className="text-muted-foreground">average best score</small></div></div>
+          <ul className="mt-4 grid gap-2">{[...rows].sort((a, b) => b.best / b.total - a.best / a.total || a.at - b.at).map((r) => <li key={r.uid} className="flex items-center gap-3 rounded-xl border-[1.5px] border-foreground px-3 py-2">
+            <span className="min-w-0 flex-1"><b className="block truncate">{r.name}</b><small className="text-muted-foreground">{r.tries} {r.tries === 1 ? "try" : "tries"} · last {new Date(r.at).toLocaleDateString()} · latest {r.score}/{r.total}</small></span>
+            <b className={cn("rounded-full border-[1.5px] border-foreground px-2.5 py-0.5 font-mono", r.best === r.total ? "bg-[#c9f2dc] text-[#1c1a17]" : r.best / r.total >= 0.5 ? "bg-primary/40" : "bg-[#fdecef] text-[#1c1a17]")}>{r.best}/{r.total}</b>
+          </li>)}</ul></>}
+    </section>
+  </div>;
+}
+
 function PractiseRun({ set, secs = 0, onBack }: { set: QSet; secs?: number; onBack: () => void }) {
   const [order] = useState(() => [...set.questions].sort(() => Math.random() - 0.5));
   const [i, setI] = useState(0);
@@ -349,12 +388,7 @@ function PractiseRun({ set, secs = 0, onBack }: { set: QSet; secs?: number; onBa
     if (left <= 0) { setPicked(-1); return; }
     const t = setTimeout(() => setLeft((x) => x - 1), 1000); return () => clearTimeout(t);
   }, [left, picked, secs, q]);
-  if (!q) return <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 text-center shadow-[0_4px_0_var(--foreground)]">
-    <p className="text-xs font-bold uppercase">{set.title}</p>
-    <p className="mt-2 font-serif text-6xl">{score} / {order.length}</p>
-    <p className="mt-1 text-sm">{score === order.length ? "Perfect! Maa shaa Allah." : score >= order.length / 2 ? "Well done — go again to get them all." : "Keep going — practice makes it stick."}</p>
-    <div className="mt-5 flex justify-center gap-2"><Button variant="secondary" onClick={() => { setI(0); setScore(0); setPicked(undefined); }}><Play /> Again</Button><Button variant="outline" className="bg-white" onClick={onBack}>Done</Button></div>
-  </section>;
+  if (!q) return <Done set={set} score={score} total={order.length} again={() => { setI(0); setScore(0); setPicked(undefined); }} onBack={onBack} />;
   const pick = (k: number) => { if (picked !== undefined) return; setPicked(k); if (k === q.a) setScore((s) => s + 1); };
   return <div className="grid gap-4">
     <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>

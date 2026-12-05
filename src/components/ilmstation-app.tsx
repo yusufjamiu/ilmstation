@@ -294,6 +294,7 @@ function HomeScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
     <div className="mt-4 grid gap-4"><RamadanMini onOpen={() => go("ramadan")} /><KahfReminder /></div>
     <div className="mt-4 grid gap-4 md:grid-cols-2">
       <HCard tone="dark" title="Pick up where you left off" className="md:col-span-2"><ContinueCard onLibrary={() => go("library")} onPlay={() => go("play")} /></HCard>
+      <DailyChallengeCard />
       <LevelCard onOpen={() => go("progress")} />
       <button onClick={() => go("rewards")} className="rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-left shadow-[0_4px_0_var(--foreground)] active:translate-y-1">
         <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider opacity-70"><span>Points balance</span><span className="flex items-center gap-1 normal-case tracking-normal opacity-100">View wallet <HChev className="size-4" /></span></span>

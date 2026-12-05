@@ -224,7 +224,7 @@ export async function handlePremium(request: Request): Promise<Response> {
   if (action === "pushRegister" || action === "pushGet" || action === "pushPrefs") {
     const pref = a.db.doc(`push/${uid}`);
     const cur = (await pref.get()).data() ?? {};
-    const defaults = { wisdom: true, prayer: true, streak: true, kahf: true, ramadan: true, tilawah: false };
+    const defaults = { wisdom: true, prayer: true, streak: true, kahf: true, ramadan: true, tilawah: false, challenge: true };
     const prefsNow = { ...defaults, ...((cur.prefs as object) ?? {}) };
     if (action === "pushGet") return json({ ok: true, on: ((cur.tokens as string[]) ?? []).length > 0, prefs: prefsNow, hasLocation: typeof cur.lat === "number", tilawahAt: cur.tilawahAt ?? "05:30", tilawahDays: cur.tilawahDays ?? [0, 1, 2, 3, 4, 5, 6] });
     if (action === "pushPrefs") {

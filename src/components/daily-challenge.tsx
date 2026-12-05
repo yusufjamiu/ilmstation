@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
-import { CalendarCheck, Flame, Loader2, Play } from "lucide-react";
+import { CalendarCheck, Flame, Loader2, Play, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { auth, db } from "@/lib/firebase";
 import { awardXp } from "@/lib/xp";
 import { DUEL_PACKS, duelSet } from "@/components/adult-quiz";
 import { ShareActions } from "@/components/share-actions";
+import { useFriendIds } from "@/components/friends";
+import { useAuth } from "@/components/auth";
 import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
 
 /** Daily challenge: the same 10 questions for everyone today (mixed subjects), double XP once a day, and a streak. */
@@ -43,14 +45,19 @@ export function DailyChallengeCard() {
     setLoading(true);
     try { const s = await todaysSet(); if (s.length) { setQs(s); setPlaying(true); } } finally { setLoading(false); }
   };
-  const finish = async (score: number, total: number) => {
+  const { account } = useAuth();
+  const [boardTick, setBoardTick] = useState(0);
+  const finish = async (score: number, total: number, ms: number) => {
+    const u = auth.currentUser;
+    if (u) await fetch("/api/daily", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ score, total, ms, name: account?.username ? `@${account.username}` : (account?.name ?? "").split(" ")[0] }) }).catch(() => {});
+    setBoardTick((x) => x + 1);
     const n = rec.last === yesterday ? (rec.streak ?? 0) + 1 : rec.last === today ? rec.streak ?? 1 : 1;
     const next: Rec = { last: today, streak: n, best: Math.max(rec.best ?? 0, n), score, total };
     setRec(next);
     if (uid) await setDoc(doc(db, "profiles", uid), { dailyChallenge: next }, { merge: true }).catch(() => {});
     return awardXp("dchallenge", { correct: score, total });
   };
-  if (playing && qs) return <DailyRun qs={qs} streakBefore={streak} onFinish={finish} onClose={() => setPlaying(false)} />;
+  if (playing && qs) return <DailyRun qs={qs} streakBefore={streak} onFinish={finish} onClose={() => setPlaying(false)} board={<DailyBoard tick={boardTick} me={uid} />} />;
   return <section className="border-2 border-foreground bg-[#123528] p-5 text-[#fdf8ec] shadow-brutal md:col-span-2">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <span><small className="text-xs font-bold uppercase text-[#e6b84a]">Daily challenge · ×2 XP</small>
@@ -59,12 +66,13 @@ export function DailyChallengeCard() {
       <span className={cn("flex items-center gap-1 rounded-full border-2 border-[#e6b84a] px-3 py-1 text-sm font-bold", streak > 0 ? "bg-[#e6b84a] text-[#2a1c05]" : "text-[#e6b84a]")}><Flame className="size-4" /> {streak} day{streak === 1 ? "" : "s"}</span>
     </div>
     {!uid ? <p className="mt-4 text-sm">Log in to play the daily challenge.</p>
-      : done ? <p className="mt-4 flex items-center gap-2 text-sm"><CalendarCheck className="size-4" /> Come back tomorrow to keep your streak.{rec.best ? ` Best streak: ${rec.best}.` : ""}</p>
+      : done ? <><p className="mt-4 flex items-center gap-2 text-sm"><CalendarCheck className="size-4" /> Come back tomorrow to keep your streak.{rec.best ? ` Best streak: ${rec.best}.` : ""}</p><div className="mt-4"><DailyBoard tick={boardTick} me={uid} dark /></div></>
       : <Button className="mt-4" disabled={loading} onClick={() => void start()}>{loading ? <><Loader2 className="animate-spin" /> Getting today's questions…</> : <><Play /> Start</>}</Button>}
   </section>;
 }
 
-function DailyRun({ qs, streakBefore, onFinish, onClose }: { qs: DQ[]; streakBefore: number; onFinish: (score: number, total: number) => Promise<number>; onClose: () => void }) {
+function DailyRun({ qs, streakBefore, onFinish, onClose, board }: { qs: DQ[]; streakBefore: number; onFinish: (score: number, total: number, ms: number) => Promise<number>; onClose: () => void; board: React.ReactNode }) {
+  const [t0] = useState(() => Date.now());
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number>();
   const [score, setScore] = useState(0);
@@ -77,14 +85,15 @@ function DailyRun({ qs, streakBefore, onFinish, onClose }: { qs: DQ[]; streakBef
     if (left <= 0) { setPicked(-1); return; }
     const t = setTimeout(() => setLeft((x) => x - 1), 1000); return () => clearTimeout(t);
   }, [left, picked, q]);
-  useEffect(() => { if (!q && xp === null) void onFinish(score, qs.length).then((g) => setXp(g ?? 0)); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!q) return <section className="border-2 border-foreground bg-primary p-6 text-center shadow-brutal md:col-span-2">
+  useEffect(() => { if (!q && xp === null) void onFinish(score, qs.length, Date.now() - t0).then((g) => setXp(g ?? 0)); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!q) return <section className="border-2 border-foreground bg-primary p-6 text-center text-[#1c1a17] shadow-brutal md:col-span-2">
     <p className="text-xs font-bold uppercase">Daily challenge</p>
     <p className="mt-2 font-serif text-6xl">{score} / {qs.length}</p>
     <p className="mt-2 text-sm font-semibold">{xp === null ? "Adding your XP…" : xp > 0 ? `+${xp} XP · 🔥 ${streakBefore + 1}-day streak` : `🔥 ${streakBefore + 1}-day streak`}</p>
     <div className="mt-5 text-left"><ShareActions card={{ eyebrow: "IlmStation · Daily challenge", headline: `${score}/${qs.length}`, sub: `Today's challenge · 🔥 ${streakBefore + 1} days`, cta: "Can you beat me?",
       text: `I got ${score}/${qs.length} in today's IlmStation daily challenge 🔥 ${streakBefore + 1}-day streak. Can you beat me? 👉` }} /></div>
-    <Button variant="outline" className="mt-3 bg-white" onClick={onClose}>Done</Button>
+    <div className="mt-4 text-left">{board}</div>
+    <Button variant="outline" className="mt-3 bg-white text-[#1c1a17]" onClick={onClose}>Done</Button>
   </section>;
   const pick = (k: number) => { if (picked !== undefined) return; setPicked(k); if (k === q.a) setScore((s) => s + 1); };
   return <div className="grid gap-4 md:col-span-2">
@@ -94,5 +103,29 @@ function DailyRun({ qs, streakBefore, onFinish, onClose }: { qs: DQ[]; streakBef
     <div className="grid gap-3">{q.options.map((o, k) => <QuizOption key={k} letter={"ABCDEF"[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
     {picked !== undefined && <><QuizFeedback ok={picked === q.a} text={picked === -1 ? `Time's up! The answer is: ${q.options[q.a]}` : q.why || (picked === q.a ? undefined : `The answer is: ${q.options[q.a]}`)} />
       <QuizNext label={i + 1 < qs.length ? "Next question" : "See your score"} onClick={() => { setI(i + 1); setPicked(undefined); }} /></>}
+  </div>;
+}
+
+/** Today's top scores: everyone, or just friends. More right answers first, then the fastest. */
+export function DailyBoard({ tick = 0, me, dark }: { tick?: number; me: string | null; dark?: boolean }) {
+  type Row = { uid: string; name: string; score: number; total: number; ms: number };
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [tab, setTab] = useState<"all" | "friends">("all");
+  const friends = useFriendIds();
+  useEffect(() => { void fetch("/api/daily?board=1").then((r) => r.json()).then((j: { rows?: Row[] }) => setRows(j.rows ?? [])).catch(() => setRows([])); }, [tick]);
+  const list = (rows ?? []).filter((r) => tab === "all" || r.uid === me || friends.includes(r.uid));
+  const mine = (rows ?? []).findIndex((r) => r.uid === me);
+  const time = (ms: number) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
+  return <div className={cn("rounded-2xl border-2 p-3", dark ? "border-[#e6b84a]/60 bg-black/20 text-[#fdf8ec]" : "border-[#1c1a17] bg-white/60 text-[#1c1a17]")}>
+    <div className="flex items-center justify-between gap-2">
+      <b className="flex items-center gap-1.5 text-sm"><Trophy className="size-4" /> Today's top scores</b>
+      <span className="flex gap-1 text-xs font-bold">{(["all", "friends"] as const).map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={cn("rounded-full border px-2 py-0.5", tab === t ? (dark ? "border-[#e6b84a] bg-[#e6b84a] text-[#2a1c05]" : "border-[#1c1a17] bg-[#1c1a17] text-[#fdf8ec]") : "border-current opacity-70")}>{t === "all" ? "Everyone" : "Friends"}</button>)}</span>
+    </div>
+    {rows === null ? <p className="mt-2 flex items-center gap-2 text-xs"><Loader2 className="size-3 animate-spin" /> Loading…</p>
+      : !list.length ? <p className="mt-2 text-xs opacity-80">{tab === "friends" ? "None of your friends have played today yet." : "No scores yet today — be the first!"}</p>
+      : <ol className="mt-2 grid gap-1">{list.slice(0, 10).map((r) => { const n = (rows ?? []).indexOf(r) + 1; return <li key={r.uid} className={cn("flex items-center gap-2 rounded-lg px-2 py-1 text-sm", r.uid === me && (dark ? "bg-[#e6b84a] text-[#2a1c05]" : "bg-[#e6b84a]"))}>
+        <span className="w-6 text-center font-bold">{n === 1 ? "🥇" : n === 2 ? "🥈" : n === 3 ? "🥉" : n}</span><span className="min-w-0 flex-1 truncate font-semibold">{r.name}{r.uid === me ? " (you)" : ""}</span><span className="font-mono text-xs opacity-80">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>
+      </li>; })}</ol>}
+    {mine >= 10 && tab === "all" && <p className="mt-1 text-xs font-semibold">You're #{mine + 1} today.</p>}
   </div>;
 }

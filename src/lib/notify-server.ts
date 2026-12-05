@@ -5,8 +5,8 @@ import { admin } from "./money-server";
 
 /** Called every minute by cron-job.org: sends whatever notifications are due. */
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json" } });
-type Prefs = { wisdom: boolean; prayer: boolean; streak: boolean; kahf: boolean; ramadan: boolean; tilawah?: boolean };
-const WISDOM_AT = 7 * 60 + 30, STREAK_AT = 19 * 60, KAHF_AT = 9 * 60, WINDOW = 15;
+type Prefs = { wisdom: boolean; prayer: boolean; streak: boolean; kahf: boolean; ramadan: boolean; tilawah?: boolean; challenge?: boolean };
+const WISDOM_AT = 7 * 60 + 30, STREAK_AT = 19 * 60, KAHF_AT = 9 * 60, CHALLENGE_AT = 17 * 60, WINDOW = 15;
 const PRAYERS = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
 
 function local(now: Date, tz: string) {
@@ -100,6 +100,13 @@ export async function handleNotify(request: Request): Promise<Response> {
         const count = Number(((await a.db.doc(`profiles/${u.id}`).get()).get("streak") as { count?: number } | undefined)?.count ?? 0);
         out.push({ key: "streak", title: count > 1 ? `🔥 Keep your ${count}-day streak!` : "🔥 A little learning today?", body: "Open IlmStation for a quick quiz or today’s wisdom.", url: "/app" });
       }
+    }
+    // daily challenge: late afternoon, if today's isn't played yet (on unless they turned it off)
+    if (prefs.challenge !== false && due(t.mins, CHALLENGE_AT) && !done.challenge) {
+      const dc = ((await a.db.doc(`profiles/${u.id}`).get()).get("dailyChallenge") ?? {}) as { last?: string; streak?: number };
+      const lagos = new Date(now.getTime() + 3_600_000).toISOString().slice(0, 10), y = new Date(now.getTime() + 3_600_000 - 86_400_000).toISOString().slice(0, 10);
+      if (dc.last !== lagos) { const s = dc.last === y ? Number(dc.streak ?? 0) : 0; out.push({ key: "challenge", title: s > 0 ? `🔥 Keep your ${s}-day challenge streak!` : "🎯 Today’s challenge is ready", body: "10 questions, double XP. See how you do against everyone today.", url: "/app?s=play" }); }
+      else done.challenge = true;
     }
     if (prefs.ramadan) for (const r of opened) if (!done[`ramadan${r.id}`]) out.push({ key: `ramadan${r.id}`, title: `🏆 Day ${r.id} prize quiz is open`, body: r.get("prize") ? `Answer quickly to win ${r.get("prize")}.` : "Answer quickly to win today’s prizes.", url: "/app?s=ramadan" });
     // same city and method as the Today page (else the phone's location)
