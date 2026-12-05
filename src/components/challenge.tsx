@@ -71,7 +71,8 @@ function usePlayers() {
     return { id: p.uid, name: p.name ?? "Learner", handle: p.username ? `@${p.username}` : "", level: p.level ?? "Beginner", xp: p.xp ?? 50, presence: age <= ONLINE_MS ? "online" : age <= AWAY_MS ? "away" : "offline", record: wins + losses === 0 ? "New" : `${wins}W · ${losses}L` };
   };
   const mine = docs.find((p) => p.uid === myId);
-  return { players: docs.filter((p) => p.uid !== myId).map(toRival), myId, me: { wins: mine?.wins ?? 0, losses: mine?.losses ?? 0, bestRun: mine?.bestRun ?? 0, streak: mine?.streak ?? 0, xp: mine?.xp ?? 50 } };
+  // children (kids zone) are never listed for duels with strangers: Challenge is for teens and adults
+  return { players: docs.filter((p) => p.uid !== myId && (p as { zone?: string }).zone !== "kids").map(toRival), myId, me: { wins: mine?.wins ?? 0, losses: mine?.losses ?? 0, bestRun: mine?.bestRun ?? 0, streak: mine?.streak ?? 0, xp: mine?.xp ?? 50 } };
 }
 
 export function useLeaderboard(kid = false) {
@@ -225,6 +226,11 @@ const clockMult = (s: number) => (s <= 10 ? 1.25 : s >= 45 ? 0.8 : 1);
 type Phase = "lobby" | "setup" | "invite" | "duel" | "result";
 
 export function ChallengeScreen() {
+  const { account: acct } = useAuth();
+  if (acct?.zone === "kids") return <section className="border-2 border-foreground bg-background p-6 shadow-brutal"><h2 className="font-serif text-3xl">Challenge is for grown-ups</h2><p className="mt-2 text-sm text-muted-foreground">Play Family Halaqah with your family instead, or try the kids' games.</p></section>;
+  return <ChallengeInner />;
+}
+function ChallengeInner() {
   const [phase, setPhase] = useState<Phase>("lobby");
   const [shareOpen, setShareOpen] = useState(false);
   const [query, setQuery] = useState("");
