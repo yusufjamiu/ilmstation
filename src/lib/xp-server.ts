@@ -82,7 +82,11 @@ export async function handleXp(request: Request): Promise<Response> {
     const bonus = crossed.reduce((n, l) => n + (l.bonus ?? 0), 0);
     if (gained > 0) { tx.set(playerRef, { xp }, { merge: true }); tx.set(a.db.doc(`profiles/${uid}`), { xp }, { merge: true }); }
     if (bonus > 0) tx.set(a.db.doc(`entitlements/${uid}`), { points: FieldValue.increment(bonus) }, { merge: true });
-    tx.set(ledgerRef, { day: today, today: { ...used, [action]: (used[action] ?? 0) + gained }, once: onceKey ? { ...once, [onceKey]: true } : once });
+    // the last 14 days, per day: how many times each action happened and the XP (for the weekly parent report)
+    const days = { ...((ledger.get("days") as Record<string, Record<string, number>>) ?? {}) };
+    const dd = { ...(days[today] ?? {}) }; dd[action] = (dd[action] ?? 0) + 1; dd.xp = (dd.xp ?? 0) + gained; days[today] = dd;
+    for (const k of Object.keys(days).sort().slice(0, -14)) delete days[k];
+    tx.set(ledgerRef, { day: today, today: { ...used, [action]: (used[action] ?? 0) + gained }, once: onceKey ? { ...once, [onceKey]: true } : once, days });
     return { gained, xp, levelUp: crossed.length ? crossed[crossed.length - 1]!.name : null, bonus };
   });
   return json({ ok: true, ...result });

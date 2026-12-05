@@ -44,8 +44,19 @@ async function handleFamilyInner(request: Request): Promise<Response> {
     const memberOf = ((await profRef(uid).get()).get("familyOf") as string | undefined) ?? null;
     const memberOfName = memberOf ? (((await famRef(memberOf).get()).get("ownerName") as string) ?? null) : null;
     const p = await planOf(uid);
-    return json({ ok: true, family: { members: (fam.get("members") as Member[]) ?? [] }, invites, memberOf, memberOfName,
+    return json({ ok: true, family: { members: (fam.get("members") as Member[]) ?? [], reportOff: fam.get("reportOff") === true }, invites, memberOf, memberOfName,
       plan: p.plan ? { id: p.plan.id, name: p.plan.name, adults: p.adults, kids: p.kids } : null, familyActive: p.active });
+  }
+
+  // the weekly report: on/off, and "send me this week's now"
+  if (action === "reportSet") { await famRef(uid).set({ reportOff: data.off === true }, { merge: true }); return json({ ok: true }); }
+  if (action === "reportNow") {
+    const fam = await famRef(uid).get(); if (!fam.exists) return json({ ok: false, error: "Add a child to your family first." });
+    const { familyReport } = await import("./report-server");
+    const r = await familyReport(a, fam); if (!r) return json({ ok: false, error: "Add a child to your family first." });
+    if (!email) return json({ ok: false, error: "Your account has no email address." });
+    const ok = await sendEmail(email, r.subject, r.html);
+    return ok === true ? json({ ok: true }) : json({ ok: false, error: "Couldn't send the email right now." });
   }
 
   if (action === "invite") {

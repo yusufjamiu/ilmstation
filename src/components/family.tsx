@@ -257,7 +257,7 @@ function PassDialog({ child, onClose }: { child: Child; onClose: () => void }) {
 }
 
 type FamMember = { uid: string; email: string; name: string; role: "adult" | "child"; status: "invited" | "active"; managed?: boolean };
-type FamState = { family: { members: FamMember[] }; invites: { owner: string; ownerName: string }[]; memberOf: string | null; memberOfName: string | null; plan: { id: string; name: string; adults: number; kids: number } | null; familyActive: boolean };
+type FamState = { family: { members: FamMember[]; reportOff?: boolean }; invites: { owner: string; ownerName: string }[]; memberOf: string | null; memberOfName: string | null; plan: { id: string; name: string; adults: number; kids: number } | null; familyActive: boolean };
 type KidSummary = { uid: string; xp: number; streak: number; lastActive: number; books: number };
 
 async function callFamily(action: string, data: Record<string, unknown> = {}): Promise<Record<string, unknown> & { ok?: boolean; error?: string }> {
@@ -395,7 +395,15 @@ export function FamilyScreen() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="border-2 border-dashed border-foreground p-5"><p className="text-xs font-bold uppercase text-muted-foreground">Coming soon</p><h3 className="font-serif text-2xl">Weekly progress email</h3><p className="mt-1 text-sm text-muted-foreground">Every Sunday, a short email with each child’s XP, streak, books and quizzes.</p></section>
+        <section className="border-2 border-foreground bg-background p-5 shadow-brutal">
+          <p className="text-xs font-bold uppercase text-muted-foreground">Weekly report</p>
+          <h3 className="font-serif text-2xl">Your children's week, by email</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Every Sunday: which days each child learned, XP, streak, lessons, quizzes and ayahs of Qur'an — with a short note for you.</p>
+          {kidsUsed === 0 ? <p className="mt-3 text-sm font-semibold">Add a child below to get the report.</p> : <>
+            <label className="mt-3 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="size-4" checked={!st.family.reportOff} disabled={busy} onChange={(e) => void act("reportSet", { off: !e.target.checked }, e.target.checked ? "Weekly report on" : "Weekly report off")} /> Send me the weekly report</label>
+            <Button size="sm" variant="outline" className="mt-3" disabled={busy} onClick={() => void act("reportNow", {}, "Sent — check your email")}>Send me this week's report now</Button>
+          </>}
+        </section>
         <TransferInbox />
       <ChildForm onDone={() => void load()} />
       </div>
