@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { doc, onSnapshot, setDoc, updateDoc, deleteField } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
-import { ArrowLeft, FileUp, Loader2, PencilLine, Play, Plus, Swords, Trash2, Users, Wand2 } from "lucide-react";
+import { ArrowLeft, FileUp, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Swords, Trash2, Users, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { unzipSync, strFromU8 } from "fflate";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "
 
 /** A question the user made (or the AI made from their document and they checked). */
 export type MyQ = { q: string; options: string[]; a: number; why?: string; src?: string };
-export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" };
+export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" | "import" };
 
 /* ---------- the user's sets: kept in their private profile ---------- */
 const REG = new Map<string, MyQ[]>(); // topic name → questions, for Challenge and Halaqah
@@ -55,23 +55,27 @@ const b64 = (f: File) => new Promise<string>((res, rej) => { const r = new FileR
 
 const blank = (): MyQ => ({ q: "", options: ["", "", "", ""], a: 0 });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const okQ = (q: MyQ) => q.q.trim() && q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === 4;
+const L = "ABCDEF";
+const okQ = (q: MyQ) => !!q.q.trim() && q.options.length >= 2 && q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === q.options.length && q.a >= 0 && q.a < q.options.length;
 
-type View = { k: "list" } | { k: "new" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
+type View = { k: "list" } | { k: "new"; mode: "make" | "extract" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
 
 export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: string) => void; onChallenge?: (topic: string) => void }) {
   const { sets, ready, uid, save, remove } = useMySets();
   const [view, setView] = useState<View>({ k: "list" });
   if (!uid && ready) return <p className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 text-sm shadow-[0_4px_0_var(--foreground)]">Log in to make your own question sets.</p>;
-  if (view.k === "new") return <NewSet onBack={() => setView({ k: "list" })} onMade={(s) => setView({ k: "edit", set: s })} />;
+  if (view.k === "new") return <NewSet mode={view.mode} onBack={() => setView({ k: "list" })} onMade={(s) => setView({ k: "edit", set: s })} />;
   if (view.k === "edit") return <EditSet set={view.set} onBack={() => setView({ k: "list" })} onSave={async (s) => { try { await save(s); toast.success("Saved"); setView({ k: "list" }); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } }} />;
   if (view.k === "play") return <Practise set={view.set} onBack={() => setView({ k: "list" })} />;
   return <div className="grid gap-4">
-    <div className="grid gap-3 sm:grid-cols-2">
-      <button onClick={() => setView({ k: "new" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1">
-        <Wand2 className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">From a document</b><span className="text-sm opacity-80">Upload notes, a PDF, a Word file or a photo — we make the questions</span></span>
+    <div className="grid gap-3 sm:grid-cols-3">
+      <button onClick={() => setView({ k: "new", mode: "make" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1 sm:flex-col sm:items-start">
+        <Wand2 className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">Make from notes</b><span className="text-sm opacity-80">Upload notes, a PDF or a photo — we write the questions</span></span>
       </button>
-      <button onClick={() => setView({ k: "edit", set: { id: newId(), title: "", questions: [blank()], at: Date.now(), from: "own" } })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-background p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1">
+      <button onClick={() => setView({ k: "new", mode: "extract" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-background p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1 sm:flex-col sm:items-start">
+        <ListChecks className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">Upload your questions</b><span className="text-sm text-muted-foreground">Already have questions and choices? Upload the worksheet — we copy them as they are</span></span>
+      </button>
+      <button onClick={() => setView({ k: "edit", set: { id: newId(), title: "", questions: [blank()], at: Date.now(), from: "own" } })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-background p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1 sm:flex-col sm:items-start">
         <PencilLine className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">Write your own</b><span className="text-sm text-muted-foreground">Type a question, four choices, tick the right one</span></span>
       </button>
     </div>
@@ -79,7 +83,7 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
     {!ready ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
       : !sets.length ? <p className="rounded-2xl border-[1.5px] border-dashed border-foreground/40 p-5 text-sm text-muted-foreground">No sets yet. Make one from your class notes, or write your own questions.</p>
       : <ul className="grid gap-3">{sets.map((s) => <li key={s.id} className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
-        <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg">{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions · {s.from === "doc" ? "from a document" : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
+        <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg">{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions · {s.from === "doc" ? "made from notes" : s.from === "import" ? "uploaded questions" : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
           <span className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setView({ k: "edit", set: s })}><PencilLine /></Button>
             <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${s.title || "this set"}”?`)) void remove(s.id); }}><Trash2 /></Button></span></div>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -91,19 +95,20 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
   </div>;
 }
 
-function NewSet({ onBack, onMade }: { onBack: () => void; onMade: (s: QSet) => void }) {
+function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: () => void; onMade: (s: QSet) => void }) {
+  const ex = mode === "extract";
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
   const [count, setCount] = useState(10);
   const [busy, setBusy] = useState(false);
   const make = async () => {
-    if (!file && text.trim().length < 80) { toast.error("Add a document, or paste at least a few sentences."); return; }
+    if (!file && text.trim().length < (ex ? 20 : 80)) { toast.error(ex ? "Add the file with your questions, or paste them." : "Add a document, or paste at least a few sentences."); return; }
     if (file && file.size > MAX) { toast.error("That file is too big. Use one under 3 MB."); return; }
     const u = auth.currentUser; if (!u) { toast.error("Log in first."); return; }
     setBusy(true);
     try {
       if (!(await consumeFeature("myquiz"))) { setBusy(false); return; }
-      let body: Record<string, unknown> = { count, lang: document.documentElement.lang || "en" };
+      let body: Record<string, unknown> = { count, lang: document.documentElement.lang || "en", mode: ex ? "extract" : "make" };
       if (file) {
         const name = file.name.toLowerCase();
         if (name.endsWith(".docx")) body = { ...body, text: (await readDocx(file)).slice(0, 60000) };
@@ -114,15 +119,15 @@ function NewSet({ onBack, onMade }: { onBack: () => void; onMade: (s: QSet) => v
       const r = await fetch("/api/my-questions", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify(body) });
       const j = (await r.json().catch(() => ({}))) as { title?: string; questions?: MyQ[]; error?: string };
       if (!r.ok || !j.questions?.length) throw new Error(j.error ?? "Couldn't make questions.");
-      onMade({ id: newId(), title: j.title || (file?.name.replace(/\.[^.]+$/, "") ?? "My set"), questions: j.questions, at: Date.now(), from: "doc" });
+      onMade({ id: newId(), title: j.title || (file?.name.replace(/\.[^.]+$/, "") ?? "My set"), questions: j.questions, at: Date.now(), from: ex ? "import" : "doc" });
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't make questions."); }
     setBusy(false);
   };
   return <div className="grid gap-4">
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
-      <h2 className="font-serif text-3xl">From a document</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Questions come only from what your document says. You can check and edit every question before saving.</p>
+      <h2 className="font-serif text-3xl">{ex ? "Upload your questions" : "Make from notes"}</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{ex ? "Your questions and choices are copied exactly as written. If the file marks the right answers (an answer key, ticks, “Answer: b”), they're kept — otherwise you tick them before saving." : "Questions come only from what your document says. You can check and edit every question before saving."}</p>
       <label className={cn("mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-foreground p-6 text-center transition hover:bg-muted", file && "bg-primary/20")}>
         <FileUp className="size-8" />
         <b>{file ? file.name : "Choose a file"}</b>
@@ -131,10 +136,10 @@ function NewSet({ onBack, onMade }: { onBack: () => void; onMade: (s: QSet) => v
       </label>
       {file && <button className="mt-2 text-xs underline" onClick={() => setFile(null)} disabled={busy}>Remove file</button>}
       <p className="mt-4 text-sm font-semibold">…or paste text</p>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} disabled={busy} placeholder="Paste your notes, a lesson, a khutbah…" className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-3 text-sm" dir="auto" />
-      <p className="mt-4 text-sm font-semibold">How many questions?</p>
-      <div className="mt-2 flex gap-2">{[5, 10, 15, 20].map((n) => <button key={n} onClick={() => setCount(n)} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background")}>{n}</button>)}</div>
-      <Button className="mt-5 w-full" disabled={busy} onClick={() => void make()}>{busy ? <><Loader2 className="animate-spin" /> Reading your document…</> : <><Wand2 /> Make questions</>}</Button>
+ <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} disabled={busy} placeholder={ex ? "1. How many pillars of Islam are there?\na) 3  b) 4  c) 5  d) 6\nAnswer: c" : "Paste your notes, a lesson, a khutbah…"} className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-3 text-sm" dir="auto" />
+      {!ex && <><p className="mt-4 text-sm font-semibold">How many questions?</p>
+      <div className="mt-2 flex gap-2">{[5, 10, 15, 20].map((n) => <button key={n} onClick={() => setCount(n)} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background")}>{n}</button>)}</div></>}
+      <Button className="mt-5 w-full" disabled={busy} onClick={() => void make()}>{busy ? <><Loader2 className="animate-spin" /> Reading your document…</> : ex ? <><ListChecks /> Get my questions</> : <><Wand2 /> Make questions</>}</Button>
     </section>
   </div>;
 }
@@ -146,7 +151,9 @@ function EditSet({ set, onBack, onSave }: { set: QSet; onBack: () => void; onSav
   const done = () => {
     const good = qs.filter(okQ);
     if (!title.trim()) { toast.error("Give the set a title."); return; }
-    if (!good.length) { toast.error("Add at least one full question: the question, four different choices."); return; }
+    const noAns = qs.filter((q) => q.q.trim() && (q.a < 0 || q.a >= q.options.length)).length;
+    if (noAns) { toast.error(`Tick the right answer for ${noAns} question${noAns > 1 ? "s" : ""} (shown in yellow).`); return; }
+    if (!good.length) { toast.error("Add at least one full question: the question and at least two different choices."); return; }
     if (good.length < qs.length && !window.confirm(`${qs.length - good.length} question(s) aren't complete and won't be saved. Save the rest?`)) return;
     onSave({ ...set, title: title.trim(), questions: good.map((q) => ({ ...q, q: q.q.trim(), options: q.options.map((o) => o.trim()) })), at: set.at || Date.now() });
   };
@@ -156,15 +163,19 @@ function EditSet({ set, onBack, onSave }: { set: QSet; onBack: () => void; onSav
       <p className="text-xs font-bold uppercase text-muted-foreground">{set.from === "doc" ? "Check the questions" : "Your questions"}</p>
       <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Set title, e.g. Fiqh class week 3" dir="auto" className="mt-1 w-full border-b-[1.5px] border-foreground bg-transparent py-1 font-serif text-3xl outline-none" />
       {set.from === "doc" && <p className="mt-2 text-sm text-muted-foreground">Made from your document. Read each one: fix anything wrong, delete what you don't want, then save.</p>}
+      {set.from === "import" && <p className="mt-2 text-sm text-muted-foreground">Copied from your file. Check them, and tick the right answer where it's missing (yellow).</p>}
     </section>
-    {qs.map((q, i) => <section key={i} className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_3px_0_var(--foreground)]">
+    {qs.map((q, i) => <section key={i} className={cn("rounded-2xl border-[1.5px] border-foreground p-4 shadow-[0_3px_0_var(--foreground)]", q.a < 0 ? "bg-primary/25" : "bg-background")}>
       <div className="flex items-center justify-between"><b className="text-sm">Question {i + 1}</b><Button size="sm" variant="ghost" aria-label="Delete question" onClick={() => setQs((cur) => cur.filter((_, k) => k !== i))}><Trash2 /></Button></div>
       <textarea value={q.q} onChange={(e) => upd(i, (x) => ({ ...x, q: e.target.value }))} rows={2} dir="auto" placeholder="The question" className="mt-1 w-full rounded-xl border-[1.5px] border-foreground bg-background p-2.5 text-sm" />
       <div className="mt-2 grid gap-2">{q.options.map((o, k) => <label key={k} className={cn("flex items-center gap-2 rounded-xl border-[1.5px] border-foreground px-2 py-1.5", q.a === k && "bg-[#c9f2dc]")}>
-        <input type="radio" name={`a${i}`} checked={q.a === k} onChange={() => upd(i, (x) => ({ ...x, a: k }))} aria-label={`Choice ${"ABCD"[k]} is right`} />
-        <b className="w-4 text-sm">{"ABCD"[k]}</b>
+        <input type="radio" name={`a${i}`} checked={q.a === k} onChange={() => upd(i, (x) => ({ ...x, a: k }))} aria-label={`Choice ${L[k]} is right`} />
+        <b className="w-4 text-sm">{L[k]}</b>
         <input value={o} onChange={(e) => upd(i, (x) => { x.options[k] = e.target.value; return x; })} dir="auto" placeholder={q.a === k ? "The right answer" : "A wrong answer"} className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+        {q.options.length > 2 && <button type="button" aria-label="Remove this choice" className="text-muted-foreground" onClick={(e) => { e.preventDefault(); upd(i, (x) => { x.options.splice(k, 1); x.a = x.a === k ? -1 : x.a > k ? x.a - 1 : x.a; return x; }); }}><Minus className="size-4" /></button>}
       </label>)}</div>
+      {q.a < 0 && <p className="mt-1 text-xs font-semibold">Tick the right answer.</p>}
+      {q.options.length < 6 && <button type="button" className="mt-2 flex items-center gap-1 text-xs font-semibold underline" onClick={() => upd(i, (x) => ({ ...x, options: [...x.options, ""] }))}><Plus className="size-3.5" /> Add a choice</button>}
       <input value={q.why ?? ""} onChange={(e) => upd(i, (x) => ({ ...x, why: e.target.value }))} dir="auto" placeholder="Why (optional, shown after answering)" className="mt-2 w-full rounded-xl border-[1.5px] border-foreground/50 bg-background p-2 text-xs" />
       {q.src && <p className="mt-1 text-xs text-muted-foreground" dir="auto">From your document: “{q.src}”</p>}
     </section>)}
@@ -192,7 +203,7 @@ function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
     <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> {set.title}</button><b>{i + 1} / {order.length}</b></div>
     <QuizProgress value={(i / order.length) * 100} />
     <QuizQuestion topic="My questions" text={q.q} />
-    <div className="grid gap-3">{q.options.map((o, k) => <QuizOption key={k} letter={"ABCD"[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
+    <div className="grid gap-3">{q.options.map((o, k) => <QuizOption key={k} letter={L[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
     {picked !== undefined && <><QuizFeedback ok={picked === q.a} text={q.why || (picked === q.a ? undefined : `The answer is: ${q.options[q.a]}`)} source={q.src ? `“${q.src}”` : undefined} />
       <QuizNext label={i + 1 < order.length ? "Next question" : "See your score"} onClick={() => { setI(i + 1); setPicked(undefined); }} /></>}
   </div>;
