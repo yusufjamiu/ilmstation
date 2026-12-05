@@ -143,7 +143,7 @@ function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: ()
     setBusy(true);
     try {
       if (!(await consumeFeature("myquiz"))) { setBusy(false); return; }
-      let body: Record<string, unknown> = { count, lang: document.documentElement.lang || "en", mode: ex ? "extract" : "make", focus: focus.trim() };
+      let body: Record<string, unknown> = { count: Math.max(3, count), lang: document.documentElement.lang || "en", mode: ex ? "extract" : "make", focus: focus.trim() };
       if (file) {
         const name = file.name.toLowerCase();
         if (name.endsWith(".docx")) body = { ...body, text: (await readDocx(file)).slice(0, 60000) };
@@ -181,7 +181,11 @@ function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: ()
       <p className="mt-4 text-sm font-semibold">Focus on <span className="font-normal text-muted-foreground">(optional)</span></p>
       <input value={focus} onChange={(e) => setFocus(e.target.value)} disabled={busy} dir="auto" placeholder={ex ? "e.g. Section B only" : "e.g. Chapter 3, pages 40–55, or Zakat"} className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-2.5 text-sm" />
       {!ex && <><p className="mt-4 text-sm font-semibold">How many questions?</p>
-      <div className="mt-2 flex gap-2">{[5, 10, 15, 20].map((n) => <button key={n} onClick={() => setCount(n)} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background")}>{n}</button>)}</div></>}
+      <div className="mt-2 flex flex-wrap items-center gap-2">{[5, 10, 20, 30].map((n) => <button key={n} onClick={() => setCount(n)} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background")}>{n}</button>)}
+        <label className={cn("flex items-center gap-1.5 rounded-full border-[1.5px] border-foreground px-3 py-1 text-sm font-bold", ![5, 10, 20, 30].includes(count) && "bg-primary")}>Other
+          <input type="number" min={3} max={40} value={count} disabled={busy} onChange={(e) => setCount(Math.min(40, Math.max(0, Math.round(Number(e.target.value) || 0))))} onBlur={() => setCount((c) => Math.max(3, c))} className="w-14 rounded-md border border-foreground/40 bg-background px-1.5 py-0.5 text-center" aria-label="Number of questions" /></label>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">Up to 40. A short document may give fewer — it only asks what the document covers.</p></>}
       <Button className="mt-5 w-full" disabled={busy} onClick={() => void make()}>{busy ? <><Loader2 className="animate-spin" /> Reading your document…</> : ex ? <><ListChecks /> Get my questions</> : <><Wand2 /> Make questions</>}</Button>
     </section>
   </div>;
@@ -235,6 +239,15 @@ function EditSet({ set, onBack, onSave }: { set: QSet; onBack: () => void; onSav
 function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
   const topics = topicsOf(set);
   const [topic, setTopicPick] = useState<string | null>(topics.length > 1 ? null : "");
+  const [secs, setSecs] = useState<number | null>(null); // time per question (0 = no timer); asked first
+  if (secs === null) return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
+      <h2 className="font-serif text-3xl">Timer?</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Time for each question.</p>
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">{[0, 10, 20, 30, 60].map((n) => <Button key={n} variant={n === 0 ? "default" : "outline"} onClick={() => setSecs(n)}>{n === 0 ? "No timer" : `${n}s`}</Button>)}</div>
+    </section>
+  </div>;
   if (topic === null) return <div className="grid gap-4">
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
@@ -245,14 +258,22 @@ function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
       </div>
     </section>
   </div>;
-  return <PractiseRun set={topic ? { ...set, title: `${set.title} · ${topic}`, questions: set.questions.filter((q) => q.topic?.trim() === topic) } : set} onBack={onBack} />;
+  return <PractiseRun secs={secs} set={topic ? { ...set, title: `${set.title} · ${topic}`, questions: set.questions.filter((q) => q.topic?.trim() === topic) } : set} onBack={onBack} />;
 }
-function PractiseRun({ set, onBack }: { set: QSet; onBack: () => void }) {
+function PractiseRun({ set, secs = 0, onBack }: { set: QSet; secs?: number; onBack: () => void }) {
   const [order] = useState(() => [...set.questions].sort(() => Math.random() - 0.5));
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number>();
   const [score, setScore] = useState(0);
+  const [left, setLeft] = useState(secs);
   const q = order[i];
+  // the timer: counts down each question; at 0 the question is shown as missed (-1)
+  useEffect(() => { setLeft(secs); }, [i, secs]);
+  useEffect(() => {
+    if (!secs || picked !== undefined || !q) return;
+    if (left <= 0) { setPicked(-1); return; }
+    const t = setTimeout(() => setLeft((x) => x - 1), 1000); return () => clearTimeout(t);
+  }, [left, picked, secs, q]);
   if (!q) return <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 text-center shadow-[0_4px_0_var(--foreground)]">
     <p className="text-xs font-bold uppercase">{set.title}</p>
     <p className="mt-2 font-serif text-6xl">{score} / {order.length}</p>
@@ -261,11 +282,12 @@ function PractiseRun({ set, onBack }: { set: QSet; onBack: () => void }) {
   </section>;
   const pick = (k: number) => { if (picked !== undefined) return; setPicked(k); if (k === q.a) setScore((s) => s + 1); };
   return <div className="grid gap-4">
-    <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> {set.title}</button><b>{i + 1} / {order.length}</b></div>
+    <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>
+      <span className="flex items-center gap-3">{secs > 0 && <b className={cn("rounded-full border-[1.5px] border-foreground px-2.5 py-0.5 font-mono tabular-nums", picked === undefined && left <= 5 && "bg-[#c94653] text-white")}>⏱ {picked === -1 ? 0 : left}s</b>}<b>{i + 1} / {order.length}</b></span></div>
     <QuizProgress value={(i / order.length) * 100} />
     <QuizQuestion topic={q.topic || "My questions"} text={q.q} />
     <div className="grid gap-3">{q.options.map((o, k) => <QuizOption key={k} letter={L[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
-    {picked !== undefined && <><QuizFeedback ok={picked === q.a} text={q.why || (picked === q.a ? undefined : `The answer is: ${q.options[q.a]}`)} source={q.src ? `“${q.src}”` : undefined} />
+    {picked !== undefined && <><QuizFeedback ok={picked === q.a} text={picked === -1 ? `Time's up! The answer is: ${q.options[q.a]}${q.why ? ` — ${q.why}` : ""}` : q.why || (picked === q.a ? undefined : `The answer is: ${q.options[q.a]}`)} source={q.src ? `“${q.src}”` : undefined} />
       <QuizNext label={i + 1 < order.length ? "Next question" : "See your score"} onClick={() => { setI(i + 1); setPicked(undefined); }} /></>}
   </div>;
 }

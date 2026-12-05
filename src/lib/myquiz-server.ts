@@ -46,7 +46,7 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
   const body = (await request.json().catch(() => ({}))) as { text?: string; file?: InFile; files?: InFile[]; count?: number; lang?: string; mode?: string; focus?: string };
   const focus = String(body.focus ?? "").trim().slice(0, 200);
   const extract = body.mode === "extract";
-  const n = Math.max(3, Math.min(20, Math.round(Number(body.count) || 10)));
+  const n = Math.max(3, Math.min(40, Math.round(Number(body.count) || 10)));
   const lang = LANGS[String(body.lang ?? "en").slice(0, 2)] ?? "English";
   const text = String(body.text ?? "").trim().slice(0, 60_000);
   // one document, or several pictures (screenshots / photos of pages, in order)
