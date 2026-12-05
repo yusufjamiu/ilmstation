@@ -13,6 +13,7 @@ import { BookOpen as HBook, Target as HTarget, Users as HUsers, Bot as HBot, Che
 import { useRef } from "react";
 import { doc as docLB, setDoc as setDocLB } from "firebase/firestore";
 import { FamilyHalaqah as FamilyHalaqahLive } from "@/components/halaqah";
+import { MyQuestions } from "@/components/my-questions";
 import { QuestMap as QuestMapReal } from "@/components/study";
 import { TrendingUp as YTrend, Target as YTarget, Award as YAward, Wallet as YWallet, Users as YUsers, Baby as YFamily, Crown as YCrown, Share2 as YShare, BookOpen as YBook, Settings as YCog, HelpCircle as YHelp, FileText as YDoc, LogOut as YLogOut, ChevronRight as YChevron, Star as YStar, Zap as YZap, Flame as YFlame } from "lucide-react";
 import { doc as yDoc, getDoc as yGet } from "firebase/firestore";
@@ -142,7 +143,7 @@ function AchievementsTab() {
 import { cn } from "@/lib/utils";
 import { awardXp } from "@/lib/xp";
 
-type Screen = "home" | "you" | "kidrank" | "study" | "play" | "quests" | "hifz" | "halaqah" | "chatrooms" | "challenge" | "library" | "wisdom" | "bot" | "community" | "progress" | "rewards" | "ramadan" | "family" | "settings" | "cards" | "kidgames" | "games" | "kidprogress" | "kidquran";
+type Screen = "myquiz" | "home" | "you" | "kidrank" | "study" | "play" | "quests" | "hifz" | "halaqah" | "chatrooms" | "challenge" | "library" | "wisdom" | "bot" | "community" | "progress" | "rewards" | "ramadan" | "family" | "settings" | "cards" | "kidgames" | "games" | "kidprogress" | "kidquran";
 type QuizStep = "choose" | "topics" | "difficulty" | "lobby" | "question" | "reveal" | "results" | "badge";
 
 const topics = ["Aqeedah", "Hadith", "Seerah", "Fiqh", "Arabic", "Qur’an", "Tafsir", "Dua"];
@@ -201,7 +202,7 @@ export function IlmStationApp() {
   // links from the homepage open a screen directly: /app?s=hifz
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("s");
-    const ok = ["home", "study", "play", "quests", "hifz", "halaqah", "chatrooms", "challenge", "library", "bot", "community", "progress", "rewards", "ramadan", "family", "settings", "cards", "games"];
+    const ok = ["myquiz", "home", "study", "play", "quests", "hifz", "halaqah", "chatrooms", "challenge", "library", "bot", "community", "progress", "rewards", "ramadan", "family", "settings", "cards", "games"];
     if (s && ok.includes(s)) { setScreen(s as Screen); window.history.replaceState(null, "", window.location.pathname); }
   }, []);
 
@@ -231,6 +232,9 @@ export function IlmStationApp() {
         {!isKid && <PremiumEnded go={selectScreen} />}
         {screen === "kidgames" && <KidGames />}
         {screen === "games" && <AdultGames />}
+        {screen === "myquiz" && <Frame eyebrow="Play & learn" title="My questions"><MyQuestions
+          onHalaqah={(t) => { try { localStorage.setItem("iq_halaqah_topic", t); } catch { /* ignore */ } selectScreen("halaqah"); }}
+          onChallenge={(t) => { try { localStorage.setItem("iq_challenge_topic", t); } catch { /* ignore */ } selectScreen("challenge"); }} /></Frame>}
         {screen === "play" && <PlayScreen go={selectScreen} onShare={openShare} />}
         {screen === "quests" && <QuestScreen onShare={openShare} />}
         {screen === "hifz" && <QuranScreen />}
@@ -347,6 +351,11 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
         <p className="mt-2 text-sm">Aqeedah, Hadith, Seerah, Fiqh, Arabic, Qur’an and more. Short quizzes, XP for every right answer, and challenges with friends.</p>
         <span className="mt-5 inline-flex items-center gap-1 text-sm font-bold">Choose a topic <ChevronRight className="size-4" /></span>
       </button>}
+      <button onClick={() => go("myquiz")} className="flex items-center gap-4 border-2 border-foreground bg-background p-5 text-left shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
+        <span className="grid size-14 shrink-0 place-items-center border-2 border-foreground bg-primary text-3xl">📝</span>
+        <span className="min-w-0 flex-1"><strong className="block font-serif text-3xl font-normal leading-none">My questions</strong><span className="mt-1 block text-sm text-muted-foreground">Turn your notes, a PDF or a photo into a quiz — or write your own. Practise, challenge a friend, or host a Halaqah with it.</span></span>
+        <ChevronRight className="size-5 shrink-0" />
+      </button>
       <button onClick={() => go("games")} className="group relative block overflow-hidden border-2 border-foreground bg-[#123528] text-left text-[#fdf8ec] shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
         <div className="relative grid aspect-[9/5] w-full grid-cols-3 items-center gap-2 overflow-hidden bg-[radial-gradient(circle_at_30%_20%,#1f5a43,#0f2b22)] px-3 pb-3 pt-10 sm:gap-4 sm:px-8">
           <div className="rotate-[-5deg] rounded-xl bg-[#fdf8ec] p-2 text-[#10201e] shadow-lg transition group-hover:rotate-[-2deg] sm:p-3">

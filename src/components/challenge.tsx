@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareActions } from "@/components/share-actions";
+import { isMySetTopic, mySetQuestions, useMySets, setTopic as mySetName } from "@/components/my-questions";
 import { QuizVisual, visualQuestions, type VisualKind } from "@/components/quiz-visual";
 import { onAuthStateChanged } from "firebase/auth";
 import { arrayUnion, collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query as fsQuery, setDoc, updateDoc, where } from "firebase/firestore";
@@ -144,6 +145,7 @@ const LV: Record<string, string> = { Beginner: "easy", Intermediate: "medium", A
 const thin = (q: Q): Q => { const wrong = q.options.map((_, i) => i).filter((i) => i !== q.a); if (q.options.length < 4 || !wrong.length) return q; const drop = wrong[Math.floor(Math.random() * wrong.length)]!; return { ...q, options: q.options.filter((_, i) => i !== drop), a: drop < q.a ? q.a - 1 : q.a }; };
 const dk = (x: string, lv = "easy") => `${x}|${lv}|${(() => { try { return document.documentElement.lang || "en"; } catch { return "en"; } })()}`;
 function prefetchDuel(topic: string, lv = "easy"): Promise<void> {
+  if (isMySetTopic(topic)) return Promise.resolve(); // the user's own set: nothing to load
   const key = dk(topic, lv);
   if ((duelCache.get(key)?.length ?? 0) >= 20) return Promise.resolve();
   // add new questions to what's left (questions already played are taken out, so a new duel gets new ones)
@@ -203,6 +205,7 @@ const fallback: Q[] = [
 
 /** take: the duel is starting — remove these questions from the pool so the next duel gets new ones. */
 function questionsFor(topic: string, rounds: number, lv = "easy", take = false): Q[] {
+  if (isMySetTopic(topic)) return (mySetQuestions(topic, rounds) ?? []).map((q) => ({ q: q.q, options: q.options, a: q.a, why: q.why })); // "My questions" set
   const cached = duelCache.get(dk(topic, lv));
   if (cached && cached.length) {
     // take this duel's questions out of the pool so the next duel doesn't repeat them; refill in the background
@@ -227,7 +230,8 @@ export function ChallengeScreen() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"All" | "Online" | "Friends">("Online");
   const [rival, setRival] = useState<Rival>();
-  const [topic, setTopic] = useState("Seerah");
+  const [topic, setTopic] = useState(() => { try { const t = localStorage.getItem("iq_challenge_topic"); if (t) { localStorage.removeItem("iq_challenge_topic"); return t; } } catch { /* ignore */ } return "Seerah"; }); // a "My questions" set opened from there
+  const { sets: mySets } = useMySets();
   const [level, setLevel] = useState("Intermediate");
   const [seconds, setSeconds] = useState(20);
   const [rounds, setRounds] = useState(5);
@@ -462,6 +466,8 @@ export function ChallengeScreen() {
           <div>
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">Topic</h3>
             <div className="mt-2 flex flex-wrap gap-2">{topics.map((t) => <button key={t} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-4 py-2 font-semibold shadow-brutal-sm", topic === t ? "bg-primary" : "bg-background")}>{t}</button>)}</div>
+            {mySets.length > 0 && <><h3 className="mt-4 text-xs font-semibold uppercase text-muted-foreground">My sets</h3>
+              <div className="mt-2 flex flex-wrap gap-2">{mySets.map((st) => { const t = mySetName(st); return <button key={st.id} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-4 py-2 font-semibold shadow-brutal-sm", topic === t ? "bg-primary" : "bg-background")}>{t}</button>; })}</div></>}
           </div>
           <div>
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">Difficulty</h3>

@@ -1,0 +1,199 @@
+import { useEffect, useState } from "react";
+import { doc, onSnapshot, setDoc, updateDoc, deleteField } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
+import { ArrowLeft, FileUp, Loader2, PencilLine, Play, Plus, Swords, Trash2, Users, Wand2 } from "lucide-react";
+import { toast } from "sonner";
+import { unzipSync, strFromU8 } from "fflate";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { auth, db } from "@/lib/firebase";
+import { consumeFeature } from "@/components/premium";
+import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
+
+/** A question the user made (or the AI made from their document and they checked). */
+export type MyQ = { q: string; options: string[]; a: number; why?: string; src?: string };
+export type QSet = { id: string; title: string; questions: MyQ[]; at: number; from?: "doc" | "own" };
+
+/* ---------- the user's sets: kept in their private profile ---------- */
+const REG = new Map<string, MyQ[]>(); // topic name → questions, for Challenge and Halaqah
+export const setTopic = (s: Pick<QSet, "title">) => `📝 ${s.title}`;
+/** Questions for a "📝 …" topic (Challenge / Halaqah), shuffled, `n` of them (repeats if the set is small). */
+export function mySetQuestions(topic: string, n: number): MyQ[] | null {
+  const qs = REG.get(topic); if (!qs?.length) return null;
+  const sh = [...qs].sort(() => Math.random() - 0.5);
+  return Array.from({ length: n }, (_, i) => sh[i % sh.length]!);
+}
+export const isMySetTopic = (t: string) => t.startsWith("📝 ");
+export function useMySets() {
+  const [uid, setUid] = useState<string | null>(auth.currentUser?.uid ?? null);
+  const [sets, setSets] = useState<QSet[]>([]);
+  const [ready, setReady] = useState(false);
+  useEffect(() => onAuthStateChanged(auth, (u) => setUid(u?.uid ?? null)), []);
+  useEffect(() => {
+    if (!uid) { setSets([]); setReady(true); return; }
+    return onSnapshot(doc(db, "profiles", uid), (snap) => {
+      const m = ((snap.data() as { quizSets?: Record<string, QSet> } | undefined)?.quizSets ?? {});
+      const list = Object.values(m).filter((s) => s && s.questions?.length).sort((a, b) => b.at - a.at);
+      list.forEach((s) => REG.set(setTopic(s), s.questions));
+      setSets(list); setReady(true);
+    }, () => setReady(true));
+  }, [uid]);
+  const save = async (s: QSet) => { if (!uid) throw new Error("Log in first."); await setDoc(doc(db, "profiles", uid), { quizSets: { [s.id]: s } }, { merge: true }); REG.set(setTopic(s), s.questions); };
+  const remove = async (id: string) => { if (uid) await updateDoc(doc(db, "profiles", uid), { [`quizSets.${id}`]: deleteField() }); };
+  return { sets, ready, uid, save, remove };
+}
+
+/* ---------- reading the document in the browser ---------- */
+const MAX = 3 * 1024 * 1024;
+async function readDocx(f: File): Promise<string> {
+  const files = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: (x) => x.name === "word/document.xml" });
+  const xml = files["word/document.xml"]; if (!xml) throw new Error("That Word file looks empty.");
+  return strFromU8(xml).replace(/<\/w:p>/g, "\n").replace(/<w:tab\/>/g, " ").replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/\n{3,}/g, "\n\n").trim();
+}
+const b64 = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = () => rej(new Error("Couldn't read the file.")); r.readAsDataURL(f); });
+
+const blank = (): MyQ => ({ q: "", options: ["", "", "", ""], a: 0 });
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const okQ = (q: MyQ) => q.q.trim() && q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === 4;
+
+type View = { k: "list" } | { k: "new" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
+
+export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: string) => void; onChallenge?: (topic: string) => void }) {
+  const { sets, ready, uid, save, remove } = useMySets();
+  const [view, setView] = useState<View>({ k: "list" });
+  if (!uid && ready) return <p className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 text-sm shadow-[0_4px_0_var(--foreground)]">Log in to make your own question sets.</p>;
+  if (view.k === "new") return <NewSet onBack={() => setView({ k: "list" })} onMade={(s) => setView({ k: "edit", set: s })} />;
+  if (view.k === "edit") return <EditSet set={view.set} onBack={() => setView({ k: "list" })} onSave={async (s) => { try { await save(s); toast.success("Saved"); setView({ k: "list" }); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } }} />;
+  if (view.k === "play") return <Practise set={view.set} onBack={() => setView({ k: "list" })} />;
+  return <div className="grid gap-4">
+    <div className="grid gap-3 sm:grid-cols-2">
+      <button onClick={() => setView({ k: "new" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1">
+        <Wand2 className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">From a document</b><span className="text-sm opacity-80">Upload notes, a PDF, a Word file or a photo — we make the questions</span></span>
+      </button>
+      <button onClick={() => setView({ k: "edit", set: { id: newId(), title: "", questions: [blank()], at: Date.now(), from: "own" } })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-background p-4 text-left shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1">
+        <PencilLine className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">Write your own</b><span className="text-sm text-muted-foreground">Type a question, four choices, tick the right one</span></span>
+      </button>
+    </div>
+    <h2 className="mt-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Your sets</h2>
+    {!ready ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+      : !sets.length ? <p className="rounded-2xl border-[1.5px] border-dashed border-foreground/40 p-5 text-sm text-muted-foreground">No sets yet. Make one from your class notes, or write your own questions.</p>
+      : <ul className="grid gap-3">{sets.map((s) => <li key={s.id} className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
+        <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg">{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions · {s.from === "doc" ? "from a document" : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
+          <span className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setView({ k: "edit", set: s })}><PencilLine /></Button>
+            <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${s.title || "this set"}”?`)) void remove(s.id); }}><Trash2 /></Button></span></div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => setView({ k: "play", set: s })}><Play /> Practise</Button>
+          {onChallenge && <Button size="sm" variant="outline" onClick={() => onChallenge(setTopic(s))}><Swords /> Challenge a friend</Button>}
+          {onHalaqah && <Button size="sm" variant="outline" onClick={() => onHalaqah(setTopic(s))}><Users /> Host Halaqah</Button>}
+        </div>
+      </li>)}</ul>}
+  </div>;
+}
+
+function NewSet({ onBack, onMade }: { onBack: () => void; onMade: (s: QSet) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [text, setText] = useState("");
+  const [count, setCount] = useState(10);
+  const [busy, setBusy] = useState(false);
+  const make = async () => {
+    if (!file && text.trim().length < 80) { toast.error("Add a document, or paste at least a few sentences."); return; }
+    if (file && file.size > MAX) { toast.error("That file is too big. Use one under 3 MB."); return; }
+    const u = auth.currentUser; if (!u) { toast.error("Log in first."); return; }
+    setBusy(true);
+    try {
+      if (!(await consumeFeature("myquiz"))) { setBusy(false); return; }
+      let body: Record<string, unknown> = { count, lang: document.documentElement.lang || "en" };
+      if (file) {
+        const name = file.name.toLowerCase();
+        if (name.endsWith(".docx")) body = { ...body, text: (await readDocx(file)).slice(0, 60000) };
+        else if (name.endsWith(".txt") || name.endsWith(".md")) body = { ...body, text: (await file.text()).slice(0, 60000) };
+        else body = { ...body, file: { name: file.name, type: file.type || (name.endsWith(".pdf") ? "application/pdf" : ""), data: await b64(file) } };
+      }
+      if (text.trim()) body.text = [body.text, text.trim()].filter(Boolean).join("\n\n");
+      const r = await fetch("/api/my-questions", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify(body) });
+      const j = (await r.json().catch(() => ({}))) as { title?: string; questions?: MyQ[]; error?: string };
+      if (!r.ok || !j.questions?.length) throw new Error(j.error ?? "Couldn't make questions.");
+      onMade({ id: newId(), title: j.title || (file?.name.replace(/\.[^.]+$/, "") ?? "My set"), questions: j.questions, at: Date.now(), from: "doc" });
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't make questions."); }
+    setBusy(false);
+  };
+  return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
+      <h2 className="font-serif text-3xl">From a document</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Questions come only from what your document says. You can check and edit every question before saving.</p>
+      <label className={cn("mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-foreground p-6 text-center transition hover:bg-muted", file && "bg-primary/20")}>
+        <FileUp className="size-8" />
+        <b>{file ? file.name : "Choose a file"}</b>
+        <span className="text-xs text-muted-foreground">PDF, Word (.docx), text, or a photo of your notes · up to 3 MB</span>
+        <input type="file" className="sr-only" accept=".pdf,.docx,.txt,.md,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={busy} />
+      </label>
+      {file && <button className="mt-2 text-xs underline" onClick={() => setFile(null)} disabled={busy}>Remove file</button>}
+      <p className="mt-4 text-sm font-semibold">…or paste text</p>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} disabled={busy} placeholder="Paste your notes, a lesson, a khutbah…" className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-3 text-sm" dir="auto" />
+      <p className="mt-4 text-sm font-semibold">How many questions?</p>
+      <div className="mt-2 flex gap-2">{[5, 10, 15, 20].map((n) => <button key={n} onClick={() => setCount(n)} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background")}>{n}</button>)}</div>
+      <Button className="mt-5 w-full" disabled={busy} onClick={() => void make()}>{busy ? <><Loader2 className="animate-spin" /> Reading your document…</> : <><Wand2 /> Make questions</>}</Button>
+    </section>
+  </div>;
+}
+
+function EditSet({ set, onBack, onSave }: { set: QSet; onBack: () => void; onSave: (s: QSet) => void }) {
+  const [title, setTitle] = useState(set.title);
+  const [qs, setQs] = useState<MyQ[]>(set.questions.map((q) => ({ ...q, options: [...q.options] })));
+  const upd = (i: number, f: (q: MyQ) => MyQ) => setQs((cur) => cur.map((q, k) => (k === i ? f({ ...q, options: [...q.options] }) : q)));
+  const done = () => {
+    const good = qs.filter(okQ);
+    if (!title.trim()) { toast.error("Give the set a title."); return; }
+    if (!good.length) { toast.error("Add at least one full question: the question, four different choices."); return; }
+    if (good.length < qs.length && !window.confirm(`${qs.length - good.length} question(s) aren't complete and won't be saved. Save the rest?`)) return;
+    onSave({ ...set, title: title.trim(), questions: good.map((q) => ({ ...q, q: q.q.trim(), options: q.options.map((o) => o.trim()) })), at: set.at || Date.now() });
+  };
+  return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
+      <p className="text-xs font-bold uppercase text-muted-foreground">{set.from === "doc" ? "Check the questions" : "Your questions"}</p>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Set title, e.g. Fiqh class week 3" dir="auto" className="mt-1 w-full border-b-[1.5px] border-foreground bg-transparent py-1 font-serif text-3xl outline-none" />
+      {set.from === "doc" && <p className="mt-2 text-sm text-muted-foreground">Made from your document. Read each one: fix anything wrong, delete what you don't want, then save.</p>}
+    </section>
+    {qs.map((q, i) => <section key={i} className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_3px_0_var(--foreground)]">
+      <div className="flex items-center justify-between"><b className="text-sm">Question {i + 1}</b><Button size="sm" variant="ghost" aria-label="Delete question" onClick={() => setQs((cur) => cur.filter((_, k) => k !== i))}><Trash2 /></Button></div>
+      <textarea value={q.q} onChange={(e) => upd(i, (x) => ({ ...x, q: e.target.value }))} rows={2} dir="auto" placeholder="The question" className="mt-1 w-full rounded-xl border-[1.5px] border-foreground bg-background p-2.5 text-sm" />
+      <div className="mt-2 grid gap-2">{q.options.map((o, k) => <label key={k} className={cn("flex items-center gap-2 rounded-xl border-[1.5px] border-foreground px-2 py-1.5", q.a === k && "bg-[#c9f2dc]")}>
+        <input type="radio" name={`a${i}`} checked={q.a === k} onChange={() => upd(i, (x) => ({ ...x, a: k }))} aria-label={`Choice ${"ABCD"[k]} is right`} />
+        <b className="w-4 text-sm">{"ABCD"[k]}</b>
+        <input value={o} onChange={(e) => upd(i, (x) => { x.options[k] = e.target.value; return x; })} dir="auto" placeholder={q.a === k ? "The right answer" : "A wrong answer"} className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+      </label>)}</div>
+      <input value={q.why ?? ""} onChange={(e) => upd(i, (x) => ({ ...x, why: e.target.value }))} dir="auto" placeholder="Why (optional, shown after answering)" className="mt-2 w-full rounded-xl border-[1.5px] border-foreground/50 bg-background p-2 text-xs" />
+      {q.src && <p className="mt-1 text-xs text-muted-foreground" dir="auto">From your document: “{q.src}”</p>}
+    </section>)}
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" onClick={() => setQs((cur) => [...cur, blank()])}><Plus /> Add a question</Button>
+      <Button onClick={done}>Save set</Button>
+    </div>
+  </div>;
+}
+
+function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
+  const [order] = useState(() => [...set.questions].sort(() => Math.random() - 0.5));
+  const [i, setI] = useState(0);
+  const [picked, setPicked] = useState<number>();
+  const [score, setScore] = useState(0);
+  const q = order[i];
+  if (!q) return <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 text-center shadow-[0_4px_0_var(--foreground)]">
+    <p className="text-xs font-bold uppercase">{set.title}</p>
+    <p className="mt-2 font-serif text-6xl">{score} / {order.length}</p>
+    <p className="mt-1 text-sm">{score === order.length ? "Perfect! Maa shaa Allah." : score >= order.length / 2 ? "Well done — go again to get them all." : "Keep going — practice makes it stick."}</p>
+    <div className="mt-5 flex justify-center gap-2"><Button variant="secondary" onClick={() => { setI(0); setScore(0); setPicked(undefined); }}><Play /> Again</Button><Button variant="outline" className="bg-white" onClick={onBack}>Done</Button></div>
+  </section>;
+  const pick = (k: number) => { if (picked !== undefined) return; setPicked(k); if (k === q.a) setScore((s) => s + 1); };
+  return <div className="grid gap-4">
+    <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> {set.title}</button><b>{i + 1} / {order.length}</b></div>
+    <QuizProgress value={(i / order.length) * 100} />
+    <QuizQuestion topic="My questions" text={q.q} />
+    <div className="grid gap-3">{q.options.map((o, k) => <QuizOption key={k} letter={"ABCD"[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
+    {picked !== undefined && <><QuizFeedback ok={picked === q.a} text={q.why || (picked === q.a ? undefined : `The answer is: ${q.options[q.a]}`)} source={q.src ? `“${q.src}”` : undefined} />
+      <QuizNext label={i + 1 < order.length ? "Next question" : "See your score"} onClick={() => { setI(i + 1); setPicked(undefined); }} /></>}
+  </div>;
+}

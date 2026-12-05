@@ -149,6 +149,8 @@ export default {
     // Ramadan prize quiz: marked on the server
     if (url.pathname === "/api/audio")
       return import("./lib/audio-server").then((m) => m.handleAudio(request));
+    if (url.pathname === "/api/my-questions")
+      return import("./lib/myquiz-server").then((m) => m.handleMyQuiz(request));
     if (url.pathname === "/api/recite-detect")
       return import("./lib/recite-server").then((m) => m.handleReciteDetect(request));
     if (url.pathname === "/api/recite-align-upload")

@@ -10,6 +10,7 @@ import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { duelQuestionsReady, duelTopics } from "@/components/challenge";
 import { ShareActions } from "@/components/share-actions";
+import { isMySetTopic, useMySets, setTopic as mySetName } from "@/components/my-questions";
 
 type HQ = { q: string; options: string[]; a: number; why?: string };
 type Room = {
@@ -35,11 +36,12 @@ export function FamilyHalaqah() {
   const uid = auth.currentUser?.uid ?? "";
   const [code, setCodeRaw] = useState("");
   const [room, setRoom] = useState<Room | null>(null);
-  const [topic, setTopic] = useState(duelTopics[0]);
+  const [topic, setTopic] = useState(() => { try { const t = localStorage.getItem("iq_halaqah_topic"); if (t) { localStorage.removeItem("iq_halaqah_topic"); return t; } } catch { /* ignore */ } return duelTopics[0]!; }); // a "My questions" set opened from there
+  const { sets: mySets } = useMySets();
   const [rounds, setRounds] = useState(5);
   const [secs, setSecs] = useState(20);
   const { canAccess, config } = usePremium();
-  const topicOpen = (t: string) => canAccess(`topic-${t}`, config.premiumTopics.includes(t) ? "premium" : "free");
+  const topicOpen = (t: string) => isMySetTopic(t) || canAccess(`topic-${t}`, config.premiumTopics.includes(t) ? "premium" : "free");
   const [join, setJoin] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -127,6 +129,8 @@ export function FamilyHalaqah() {
       <h2 className="mt-1 font-serif text-3xl">Create a room</h2>
       <p className="mt-3 text-sm font-semibold">Topic</p>
       <div className="mt-2 flex flex-wrap gap-2">{duelTopics.map((t) => { const open = topicOpen(t); return <button key={t} onClick={() => (open ? setTopic(t) : toast("This topic is Premium. Premium hosts can play it with the whole family."))} className={cn("flex items-center gap-1 border-2 border-foreground px-3 py-1.5 text-sm font-semibold", t === topic && open ? "bg-primary" : "bg-background", !open && "opacity-60")}>{!open && <Lock className="size-3.5" />}{t}</button>; })}</div>
+      {mySets.length > 0 && <><p className="mt-4 text-sm font-semibold">My sets</p>
+        <div className="mt-2 flex flex-wrap gap-2">{mySets.map((st) => { const t = mySetName(st); return <button key={st.id} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-3 py-1.5 text-sm font-semibold", t === topic ? "bg-primary" : "bg-background")}>{t}</button>; })}</div></>}
       <p className="mt-4 text-sm font-semibold">Questions</p>
       <div className="mt-2 flex gap-2">{[5, 10].map((n) => <button key={n} onClick={() => setRounds(n)} className={cn("border-2 border-foreground px-4 py-1.5 text-sm font-bold", n === rounds ? "bg-primary" : "bg-background")}>{n}</button>)}</div>
       <p className="mt-4 text-sm font-semibold">Time per question</p>
