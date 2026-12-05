@@ -466,8 +466,9 @@ export function ChallengeScreen() {
           <div>
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">Topic</h3>
             <div className="mt-2 flex flex-wrap gap-2">{topics.map((t) => <button key={t} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-4 py-2 font-semibold shadow-brutal-sm", topic === t ? "bg-primary" : "bg-background")}>{t}</button>)}</div>
-            {mySets.length > 0 && <><h3 className="mt-4 text-xs font-semibold uppercase text-muted-foreground">My sets</h3>
-              <div className="mt-2 flex flex-wrap gap-2">{mySets.map((st) => { const t = mySetName(st); return <button key={st.id} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-4 py-2 font-semibold shadow-brutal-sm", topic === t ? "bg-primary" : "bg-background")}>{t}</button>; })}</div></>}
+            <h3 className="mt-4 text-xs font-semibold uppercase text-muted-foreground">📝 My sets</h3>
+            {mySets.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{mySets.map((st) => { const t = mySetName(st); return <button key={st.id} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-4 py-2 font-semibold shadow-brutal-sm", topic === t ? "bg-primary" : "bg-background")}>{t}</button>; })}</div>
+              : <p className="mt-1 text-sm text-muted-foreground">No sets yet. Make one in Play → 📝 My questions, then it shows here.</p>}
           </div>
           <div>
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">Difficulty</h3>
