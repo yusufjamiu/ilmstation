@@ -369,7 +369,7 @@ export function ChallengeScreen() {
           </div>
           <div>
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">Difficulty</h3>
-            <div className="mt-2 grid gap-3 sm:grid-cols-3">{levels.map((l) => <button key={l.id} onClick={() => setLevel(l.id)} className={cn("border-2 border-foreground p-4 text-left", level === l.id ? "bg-primary shadow-brutal" : "bg-background shadow-brutal-sm")}><span className="font-serif text-2xl">{l.id}</span><p className="text-sm text-muted-foreground">{l.note}</p></button>)}</div>
+            <div className="mt-2 grid grid-cols-3 gap-2 sm:gap-3">{levels.map((l) => <button key={l.id} onClick={() => setLevel(l.id)} className={cn("min-w-0 border-2 border-foreground p-2 text-left sm:p-4", level === l.id ? "bg-primary shadow-brutal" : "bg-background shadow-brutal-sm")}><span className="block truncate font-serif text-base sm:text-2xl">{l.id}</span><p className="text-[11px] text-muted-foreground sm:text-sm">{l.note}</p></button>)}</div>
           </div>
           <div className="grid gap-6 sm:grid-cols-2">
             <div>
