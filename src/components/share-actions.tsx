@@ -83,7 +83,8 @@ async function duelImage(d: DuelInfo): Promise<Blob | null> {
     rr(x, W - 80 - pw, 102, pw, 54, 27); x.strokeStyle = "#e6b84a"; x.lineWidth = 3; x.stroke();
     x.fillStyle = "#e6b84a"; x.textAlign = "center"; x.fillText(pill, W - 80 - pw / 2, 129);
     // title
-    const win = d.me.score > d.them.score ? d.me : d.them.score > d.me.score ? d.them : null;
+    const byCorrect = d.me.correct != null && d.them.correct != null && d.me.correct !== d.them.correct;
+    const win = byCorrect ? (d.me.correct! > d.them.correct! ? d.me : d.them) : d.me.score > d.them.score ? d.me : d.them.score > d.me.score ? d.them : null;
     const title = win ? `${firstName(win.name).split(" ")[0]} wins! 🏆` : "It's a draw! 🤝";
     x.fillStyle = "#fdf8ec"; fitFont(x, title, W - 160, 84, "bold", SANS); x.fillText(title, W / 2, 290);
     x.globalAlpha = 0.85; { const sub = `${win ? `Won by ${Math.abs(d.me.score - d.them.score)} points · ` : ""}${d.topic} · ${d.level} · ${d.rounds} rounds`; fitFont(x, sub, W - 160, 34, "normal", SANS); x.fillText(sub, W / 2, 362); } x.globalAlpha = 1;

@@ -1,4 +1,5 @@
 import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
+import { createPortal } from "react-dom";
 import { DUEL_PACKS, duelSet } from "@/components/adult-quiz";
 import { callPremium, consumeFeature } from "@/components/premium";
 import { awardXp } from "@/lib/xp";
@@ -112,6 +113,12 @@ function prefetchDuel(topic: string, lv = "easy"): Promise<void> {
   return duelLoading.get(key)!;
 }
 async function duelQuestionsReady(topic: string, rounds: number, lv = "easy"): Promise<Q[]> { await prefetchDuel(topic, lv); return questionsFor(topic, rounds, lv); }
+const INTRO: { icon: string; text?: string }[] = [
+  { icon: "✅", text: "Answer correctly to score" },
+  { icon: "⚡", text: "Faster answers earn more points" },
+  { icon: "🏆", text: "Most correct answers wins. If tied, the faster player wins." },
+  { icon: "3" }, { icon: "2" }, { icon: "1" }, { icon: "Go!" },
+];
 const levels = [
   { id: "Beginner", note: "1× points" },
   { id: "Intermediate", note: "1.5× points" },
@@ -182,6 +189,13 @@ export function ChallengeScreen() {
   const [rounds, setRounds] = useState(5);
 
   const [round, setRound] = useState(0);
+  const [intro, setIntro] = useState<number | null>(null);
+  useEffect(() => {
+    if (intro === null) return undefined;
+    if (intro >= INTRO.length) { setIntro(null); return undefined; }
+    const t = setTimeout(() => setIntro((i) => (i === null ? null : i + 1)), intro < 3 ? 1700 : 850);
+    return () => clearTimeout(t);
+  }, [intro]);
   const [picked, setPicked] = useState<number>();
   const [left, setLeft] = useState(seconds);
   const [you, setYou] = useState(0);
@@ -215,6 +229,9 @@ export function ChallengeScreen() {
   const liveNow = live && live.id === challengeId ? live : null;
   const opponentDone = !!(liveNow && rival && liveNow.done?.[rival.id]);
   const opponentLeft = !!(liveNow && liveNow.status === "cancelled" && phase !== "invite");
+  const theirCorrect = ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival?.id ?? ""];
+  /** Winner: more correct answers; if equal, more points (faster); else a draw. */
+  const cmp = theirCorrect == null ? Math.sign(you - them) : correctCount !== theirCorrect ? Math.sign(correctCount - theirCorrect) : Math.sign(you - them);
   useEffect(() => {
     if (!liveNow || phase !== "invite") return;
     if (liveNow.status === "accepted") startDuel();
@@ -245,7 +262,7 @@ export function ChallengeScreen() {
 
   // Question countdown: a missed clock scores nothing and moves on.
   useEffect(() => {
-    if (phase !== "duel" || picked !== undefined || !current) return;
+    if (phase !== "duel" || picked !== undefined || !current || intro !== null) return;
     if (left <= 0) { lockIn(-1); return; }
     const t = setTimeout(() => setLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
@@ -253,7 +270,7 @@ export function ChallengeScreen() {
 
   const resetDuel = () => { setRound(0); setPicked(undefined); setLeft(seconds); setYou(0); youRef.current = 0; setThem(0); setCorrectCount(0); correctRef.current = 0; };
 
-  const startDuel = () => { resetDuel(); setPhase("duel"); };
+  const startDuel = () => { resetDuel(); setPhase("duel"); setIntro(0); };
 
   function lockIn(choice: number) {
     if (picked !== undefined || !current) return;
@@ -403,6 +420,16 @@ export function ChallengeScreen() {
         <div className="mt-6 flex flex-wrap justify-center gap-3"><Button variant="outline" onClick={() => { if (challengeId) void updateDoc(doc(db, "challenges", challengeId), { status: "cancelled" }).catch(() => {}); setChallengeId(null); setPhase("lobby"); toast("Challenge withdrawn"); }}>Withdraw</Button></div>
       </section>}
 
+      {phase === "duel" && intro !== null && intro < INTRO.length && typeof document !== "undefined" && createPortal(<div onClick={() => setIntro(null)} className="fixed inset-0 z-[80] grid place-items-center bg-[#0b2219]/95 p-6 text-center text-[#fdf8ec]">
+        <div key={intro} className="iq-rise max-w-sm">
+          {intro < 3 ? <>
+            <div className="text-7xl">{INTRO[intro]!.icon}</div>
+            <p className="mt-5 font-serif text-3xl leading-tight">{INTRO[intro]!.text}</p>
+            <div className="mt-6 flex justify-center gap-2">{[0, 1, 2].map((i) => <span key={i} className={cn("h-2 w-8 rounded-full", i <= intro ? "bg-[#e6b84a]" : "bg-white/20")} />)}</div>
+          </> : <p className="font-serif text-[9rem] leading-none text-[#e6b84a]">{INTRO[intro]!.icon}</p>}
+          <p className="mt-10 text-xs uppercase tracking-widest opacity-60">Tap to skip</p>
+        </div>
+      </div>, document.body)}
       {phase === "duel" && rival && !current && <section className="border-2 border-foreground bg-background p-8 text-center shadow-brutal"><p className="font-serif text-2xl">Preparing questions…</p><p className="mt-1 text-sm text-muted-foreground">Just a moment. If it takes long, leave the duel and pick another subject.</p></section>}
       {phase === "duel" && rival && current && <section className="border-2 border-foreground bg-background shadow-brutal">
         <div className="flex items-center justify-between border-b-2 border-foreground px-4 py-2">
@@ -423,13 +450,13 @@ export function ChallengeScreen() {
 
       {phase === "result" && rival && <section className="mx-auto max-w-2xl border-2 border-foreground bg-background shadow-brutal">
         <div className="flex items-center justify-between border-b-2 border-foreground px-4 py-2">
-          <h2 className="font-serif text-xl">{opponentLeft ? "Your opponent left" : !opponentDone ? "Waiting for your opponent to finish…" : you > them ? "You won the duel" : you === them ? "A draw" : "Close one"}</h2>{earned > 0 && <span className="text-xs font-semibold uppercase text-muted-foreground">+{earned} XP</span>}
+          <h2 className="font-serif text-xl">{opponentLeft ? "Your opponent left" : !opponentDone ? "Waiting for your opponent to finish…" : cmp > 0 ? "You won the duel" : cmp === 0 ? "A draw" : "Close one"}</h2>{earned > 0 && <span className="text-xs font-semibold uppercase text-muted-foreground">+{earned} XP</span>}
           
         </div>
         <div className="p-4">
           <div className="grid grid-cols-2 divide-x-2 divide-foreground border-2 border-foreground text-center">
             <div className={cn("p-5", you >= them && "bg-primary")}><b>You</b><p className="font-serif text-5xl">{you}</p></div>
-            <div className={cn("p-5", them > you && "bg-primary")}><b>{rival.name.split(" ")[0]}</b><p className="font-serif text-5xl">{them}</p></div>
+            <div className={cn("p-5", cmp < 0 && "bg-primary")}><b>{rival.name.split(" ")[0]}</b><p className="font-serif text-5xl">{them}</p></div>
           </div>
           <div className="mt-5 grid grid-cols-1 border-2 border-foreground text-center sm:grid-cols-3">
             {[["Correct", `${correctCount}/${rounds}`], ["Topic", topic], ["Level", level]].map(([l, v]) => <div key={l} className="border-b-2 border-foreground p-3 last:border-b-0 sm:border-b-0 sm:border-r-2 sm:last:border-r-0"><p className="break-words font-serif text-2xl">{v}</p><small className="text-muted-foreground">{l}</small></div>)}
@@ -440,7 +467,7 @@ export function ChallengeScreen() {
             <Button variant="outline" onClick={() => setShareOpen(true)}><Share2 /> Share result</Button>
             <Button variant="ghost" onClick={() => toast.success(`${rival.name} thanked for the duel`)}><Trophy /> Say jazakAllahu khayran</Button>
           </div>
-          <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="border-2 border-foreground bg-background shadow-brutal sm:rounded-none"><DialogHeader><DialogTitle className="font-serif text-3xl">Share your duel</DialogTitle><DialogDescription>Copy the card or post it straight to a platform.</DialogDescription></DialogHeader><div className="border-2 border-foreground bg-primary p-8 text-center shadow-brutal"><p className="text-xs font-bold uppercase">IlmStation · 1 vs 1 duel</p><p className="mt-3 font-serif text-5xl">{you} – {them}</p><p className="mt-2 text-sm">{topic} · {level} · vs {rival.name}</p></div>{(!liveNow || opponentDone || opponentLeft) ? <ShareActions card={{ eyebrow: "IlmStation · 1 vs 1 duel", title: you > them ? "I won! 🏆" : you === them ? "It's a draw!" : "What a match!", headline: `${you} – ${them}`, sub: `${topic} · ${level} · vs ${rival.name}`, meta: "Duel", cta: "Can you beat us?", text: `${you > them ? `I just beat ${rival.name.split(" ")[0]}` : you === them ? `I drew with ${rival.name.split(" ")[0]}` : `I just played ${rival.name.split(" ")[0]}`} in a ${topic} duel on IlmStation: ${you}–${them}. Can you beat us? 👉`, duel: { me: { name: account?.name ?? "You", score: you, correct: correctCount }, them: { name: rival.name, score: them, correct: ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival.id] }, topic, level, rounds } }} onDone={() => setShareOpen(false)} /> : <p className="border-2 border-foreground p-4 text-center text-sm font-semibold">Waiting for {rival.name.split(" ")[0]} to finish, then you can share the final score.</p>}</DialogContent></Dialog>
+          <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="border-2 border-foreground bg-background shadow-brutal sm:rounded-none"><DialogHeader><DialogTitle className="font-serif text-3xl">Share your duel</DialogTitle><DialogDescription>Copy the card or post it straight to a platform.</DialogDescription></DialogHeader><div className="border-2 border-foreground bg-primary p-8 text-center shadow-brutal"><p className="text-xs font-bold uppercase">IlmStation · 1 vs 1 duel</p><p className="mt-3 font-serif text-5xl">{you} – {them}</p><p className="mt-2 text-sm">{topic} · {level} · vs {rival.name}</p></div>{(!liveNow || opponentDone || opponentLeft) ? <ShareActions card={{ eyebrow: "IlmStation · 1 vs 1 duel", title: cmp > 0 ? "I won! 🏆" : cmp === 0 ? "It's a draw!" : "What a match!", headline: `${you} – ${them}`, sub: `${topic} · ${level} · vs ${rival.name}`, meta: "Duel", cta: "Can you beat us?", text: `${cmp > 0 ? `I just beat ${rival.name.split(" ")[0]}` : cmp === 0 ? `I drew with ${rival.name.split(" ")[0]}` : `I just played ${rival.name.split(" ")[0]}`} in a ${topic} duel on IlmStation: ${you}–${them}. Can you beat us? 👉`, duel: { me: { name: account?.name ?? "You", score: you, correct: correctCount }, them: { name: rival.name, score: them, correct: ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival.id] }, topic, level, rounds } }} onDone={() => setShareOpen(false)} /> : <p className="border-2 border-foreground p-4 text-center text-sm font-semibold">Waiting for {rival.name.split(" ")[0]} to finish, then you can share the final score.</p>}</DialogContent></Dialog>
         </div>
       </section>}
     </div>
