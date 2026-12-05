@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { duelQuestionsReady, duelTopics } from "@/components/challenge";
+import { ShareActions } from "@/components/share-actions";
 
 type HQ = { q: string; options: string[]; a: number; why?: string };
 type Room = {
@@ -163,6 +164,10 @@ export function FamilyHalaqah() {
     <h2 className="mt-2 font-serif text-4xl">Family results</h2>
     <ol className="mt-4 grid gap-2">{list.map((p, i) => <li key={p.id} className={cn("flex items-center justify-between border-2 border-foreground px-4 py-3 font-bold", i === 0 && "bg-primary")}>
       <span className="flex items-center gap-2">{i === 0 ? <Crown className="size-5" /> : <span className="w-5 text-center">{i + 1}</span>}{p.name}</span><span>{p.score} / {room.questions.length}</span></li>)}</ol>
+    {/* share the family results: a picture with a podium for the top three and everyone else */}
+    <div className="mt-5"><ShareActions card={{ eyebrow: "IlmStation · Family Halaqah", headline: list[0] ? `${list[0].name} ${list[0].score}/${room.questions.length}` : "", sub: room.topic, cta: "Play with your family",
+      text: `${list[0] ? `${list[0].name.split(" ")[0]} won our Family Halaqah (${room.topic}) on IlmStation with ${list[0].score}/${room.questions.length}!` : `We played a Family Halaqah on IlmStation!`} Can your family beat us? 👉`,
+      group: { players: list.map((p) => ({ name: p.name, score: p.score })), topic: room.topic, total: room.questions.length } }} /></div>
     <div className="mt-5 flex flex-wrap gap-2">
       {host && <Button onClick={again}><Play /> Play again</Button>}
       <Button variant="outline" onClick={leave}><LogOut /> Leave</Button>

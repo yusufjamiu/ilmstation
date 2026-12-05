@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/firebase";
 
 /** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
-export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
+export type ShareCard = { group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
 
 export function shareText(c: ShareCard) {
   return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
@@ -181,8 +181,99 @@ async function duelImage(d: DuelInfo): Promise<Blob | null> {
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
+/* Family Halaqah results card: podium for the top three, then everyone else (same look as the duel card). */
+export type GroupInfo = { players: { name: string; score: number }[]; topic: string; total: number };
+const GT: Record<string, Record<string, string>> = {
+  halaqah: { en: "FAMILY HALAQAH", ar: "حلقة العائلة", fr: "HALAQA EN FAMILLE", ur: "خاندانی حلقہ", ha: "HALƘAR IYALI", id: "HALAQAH KELUARGA", tl: "HALAQAH NG PAMILYA", bn: "পারিবারিক হালাকা", ms: "HALAQAH KELUARGA", yo: "HALAQA ÌDÍLÉ", ig: "HALAQA EZINAỤLỌ" },
+  tie: { en: "It's a tie!", ar: "تعادل!", fr: "Égalité !", ur: "برابری!", ha: "Kunnen doki!", id: "Seri!", tl: "Tabla!", bn: "সমান সমান!", ms: "Seri!", yo: "Ọ̀mì ni!", ig: "Ọ dị nhata!" },
+  players: { en: "{n} players", ar: "{n} لاعبين", fr: "{n} joueurs", ur: "{n} کھلاڑی", ha: "'yan wasa {n}", id: "{n} pemain", tl: "{n} manlalaro", bn: "{n} জন খেলোয়াড়", ms: "{n} pemain", yo: "òṣèré {n}", ig: "ndị egwuregwu {n}" },
+  questions: { en: "{n} questions", ar: "{n} أسئلة", fr: "{n} questions", ur: "{n} سوالات", ha: "tambayoyi {n}", id: "{n} soal", tl: "{n} tanong", bn: "{n}টি প্রশ্ন", ms: "{n} soalan", yo: "ìbéèrè {n}", ig: "ajụjụ {n}" },
+  more: { en: "+{n} more", ar: "+{n} آخرون", fr: "+{n} autres", ur: "+{n} مزید", ha: "+{n} ƙari", id: "+{n} lainnya", tl: "+{n} pa", bn: "+আরও {n}", ms: "+{n} lagi", yo: "+{n} míràn", ig: "+{n} ọzọ" },
+  join: { en: "Play with your family on ilmstation.com", ar: "العب مع عائلتك على ilmstation.com", fr: "Jouez en famille sur ilmstation.com", ur: "ilmstation.com پر خاندان کے ساتھ کھیلیں", ha: "Yi wasa da iyalinka a ilmstation.com", id: "Main bersama keluarga di ilmstation.com", tl: "Maglaro kasama ang pamilya sa ilmstation.com", bn: "ilmstation.com-এ পরিবারের সাথে খেলো", ms: "Main bersama keluarga di ilmstation.com", yo: "Ṣeré pẹ̀lú ìdílé rẹ lórí ilmstation.com", ig: "Soro ezinaụlọ gị kpọọ na ilmstation.com" },
+};
+const gt = (k: string, lang: string, v: Record<string, string | number> = {}) => (GT[k]?.[lang] ?? GT[k]?.en ?? dt(k, lang, v)).replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? ""));
+async function groupImage(gi: GroupInfo): Promise<Blob | null> {
+  try {
+    const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
+    const W = 1080, H = 1350;
+    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", SILVER = "#d9dde3", BRONZE = "#e2a574", DEEP = "#123528";
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    x.direction = rtl ? "rtl" : "ltr";
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 10) => {
+      if (sh) { rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill(); }
+      rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+    };
+    const ps = [...gi.players].sort((a, b) => b.score - a.score);
+    // ranks with ties (1, 1, 3…)
+    const rank = ps.map((p, i) => ps.findIndex((q) => q.score === p.score) + 1);
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)";
+    for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
+    x.textBaseline = "middle"; x.textAlign = "center";
+    // header
+    box(70, 70, 96, 96, 18, INK, 0);
+    x.fillStyle = CREAM; x.font = `bold 62px ${SERIF}`; x.fillText("I", 118, 120); x.fillStyle = GOLD; x.fillRect(100, 146, 36, 6);
+    x.direction = "ltr"; x.textAlign = "left"; x.fillStyle = INK; x.font = `52px ${SERIF}`; x.fillText("IlmStation", 188, 118); x.direction = rtl ? "rtl" : "ltr";
+    x.textAlign = "center"; x.font = `bold 26px ${SANS}`; const pill = gt("halaqah", lang); const pw = x.measureText(pill).width + 50;
+    x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(-0.04); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore();
+    // title
+    const tie = ps.length > 1 && ps[0]!.score === ps[1]!.score;
+    const title = tie || !ps.length ? gt("tie", lang) : dt("wins", lang, { name: firstName(ps[0]!.name).split(" ")[0]! });
+    const fsT = fitFont(x, title, W - 200, 100, "normal", rtl ? SANS : SERIF);
+    x.fillStyle = INK; x.font = `${rtl ? "bold " : ""}${fsT}px ${rtl ? SANS : SERIF}`; x.fillText(title, W / 2, 280);
+    const tw = Math.min(W - 200, x.measureText(title).width); x.fillStyle = GOLD; x.fillRect(W / 2 - tw / 2, 334, tw, 10);
+    const meta = [DT[gi.topic]?.[lang] ?? gi.topic, gt("questions", lang, { n: gi.total }), gt("players", lang, { n: ps.length })].join("  ·  ");
+    x.fillStyle = "rgba(28,26,23,0.72)"; fitFont(x, meta, W - 180, 32, "600", SANS); x.fillText(meta, W / 2, 388);
+    // podium: 2nd · 1st · 3rd (mirrored for right-to-left)
+    const base = 960, colW = 270, gap = 26;
+    const slots = [{ i: 1, h: 170, fill: SILVER }, { i: 0, h: 230, fill: GOLD }, { i: 2, h: 120, fill: BRONZE }];
+    const order = rtl ? [...slots].reverse() : slots;
+    const x0 = W / 2 - (colW * 3 + gap * 2) / 2;
+    order.forEach((s, k) => {
+      const p = ps[s.i]; if (!p) return;
+      const X = x0 + k * (colW + gap), cx = X + colW / 2, top = base - s.h;
+      box(X, top, colW, s.h, 18, s.fill, 10);
+      x.fillStyle = INK; x.font = `${s.i === 0 ? 96 : 76}px ${SERIF}`; x.fillText(String(rank[s.i]), cx, top + s.h / 2 + 4);
+      // avatar, name and score above the block
+      const ay = top - (s.i === 0 ? 205 : 185), ar = s.i === 0 ? 66 : 56;
+      x.beginPath(); x.arc(cx, ay, ar, 0, Math.PI * 2); x.fillStyle = DEEP; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+      x.fillStyle = CREAM; x.font = `${s.i === 0 ? 66 : 56}px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, ay + 3);
+      if (rank[s.i] === 1) { x.font = `bold 22px ${SANS}`; const lw = x.measureText(dt("winner", lang)).width + 36; box(cx - lw / 2, ay - ar - 30, lw, 40, 20, INK, 0); x.fillStyle = GOLD; x.fillText(dt("winner", lang), cx, ay - ar - 10); }
+      x.fillStyle = INK; const nm = firstName(p.name); fitFont(x, nm, colW - 10, 34, "bold", SANS); x.fillText(nm, cx, ay + ar + 36);
+      x.fillStyle = "rgba(28,26,23,0.75)"; x.font = `600 26px ${SANS}`; x.fillText(dt("correct", lang, { c: p.score, n: gi.total }), cx, ay + ar + 74);
+    });
+    // floor line
+    x.fillStyle = INK; x.fillRect(x0 - 30, base + 10, colW * 3 + gap * 2 + 70, 6);
+    // everyone else
+    const rest = ps.slice(3); const shown = rest.slice(0, 4);
+    let y = base + 60;
+    if (shown.length) {
+      const cols = shown.length > 2 ? 2 : 1; const cw = cols === 2 ? 440 : 620, ch = 62;
+      shown.forEach((p, k) => {
+        const c = k % cols, r0 = Math.floor(k / cols);
+        const X = cols === 2 ? (rtl ? W / 2 + 10 - c * (cw + 20) : W / 2 - cw - 10 + c * (cw + 20)) : W / 2 - cw / 2, Y = y + r0 * (ch + 16);
+        box(X, Y, cw, ch, 16, CREAM, 6);
+        x.textAlign = rtl ? "right" : "left"; x.fillStyle = INK; x.font = `bold 28px ${SANS}`;
+        const label = `${rank[3 + k]}.  ${firstName(p.name)}`; fitFont(x, label, cw - 170, 28, "bold", SANS); x.fillText(label, rtl ? X + cw - 24 : X + 24, Y + ch / 2 + 1);
+        x.textAlign = rtl ? "left" : "right"; x.font = `600 26px ${SANS}`; x.fillText(`${p.score}/${gi.total}`, rtl ? X + 24 : X + cw - 24, Y + ch / 2 + 1);
+        x.textAlign = "center";
+      });
+      y += Math.ceil(shown.length / (shown.length > 2 ? 2 : 1)) * 78;
+      if (rest.length > shown.length) { x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 26px ${SANS}`; x.fillText(gt("more", lang, { n: rest.length - shown.length }), W / 2, y + 6); }
+    }
+    // footer button
+    const play = gt("join", lang); x.font = `bold 32px ${SANS}`; const bw = Math.min(W - 160, x.measureText(play).width + 80);
+    box(W / 2 - bw / 2, 1232, bw, 74, 37, GOLD, 8); x.fillStyle = INK; fitFont(x, play, bw - 50, 32, "bold", SANS); x.fillText(play, W / 2, 1270);
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
 export async function cardImage(c: ShareCard): Promise<Blob | null> {
   if (c.duel) return duelImage(c.duel);
+  if (c.group) return groupImage(c.group);
   try {
     const W = 1080, H = 1350;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
