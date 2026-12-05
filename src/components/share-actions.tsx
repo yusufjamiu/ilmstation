@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/firebase";
 
 /** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
-export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string };
+export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number }; them: { name: string; score: number }; topic: string; level: string; rounds: number } };
 
 export function shareText(c: ShareCard) {
   return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
@@ -54,7 +54,64 @@ function wrap(x: CanvasRenderingContext2D, text: string, cx: number, y: number, 
   if (line) { x.fillText(line, cx, y); y += lh; }
   return y;
 }
+type DuelSide = { name: string; score: number };
+export type DuelInfo = { me: DuelSide; them: DuelSide; topic: string; level: string; rounds: number };
+const firstName = (n: string) => n.trim().split(/\s+/).slice(0, 2).join(" ") || "Player";
+function fitFont(x: CanvasRenderingContext2D, text: string, maxW: number, size: number, weight: string, family: string) {
+  let s = size;
+  for (;;) { x.font = `${weight} ${s}px ${family}`; if (x.measureText(text).width <= maxW || s <= 20) return s; s -= 2; }
+}
+async function duelImage(d: DuelInfo): Promise<Blob | null> {
+  try {
+    const W = 1080, H = 1350, SANS = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif", SERIF = "Georgia, 'Times New Roman', serif";
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1f5a43"); g.addColorStop(1, "#0b2219");
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    // faint 8-point stars
+    x.strokeStyle = "rgba(230,184,74,0.08)"; x.lineWidth = 2;
+    for (let yy = 60; yy < H; yy += 150) for (let xx = (yy / 150) % 2 ? 0 : 75; xx < W + 75; xx += 150) {
+      for (const rot of [0, Math.PI / 4]) { x.save(); x.translate(xx, yy); x.rotate(rot); x.strokeRect(-26, -26, 52, 52); x.restore(); }
+    }
+    x.textBaseline = "middle";
+    // header
+    rr(x, 80, 80, 92, 92, 20); x.fillStyle = "#fdf8ec"; x.fill();
+    x.fillStyle = "#123528"; x.font = `bold 60px ${SERIF}`; x.textAlign = "center"; x.fillText("I", 126, 128);
+    x.textAlign = "left"; x.fillStyle = "#fdf8ec"; x.font = `600 52px ${SERIF}`; x.fillText("IlmStation", 196, 128);
+    x.font = `bold 28px ${SANS}`; const pill = "1 VS 1 DUEL"; const pw = x.measureText(pill).width + 48;
+    rr(x, W - 80 - pw, 102, pw, 54, 27); x.strokeStyle = "#e6b84a"; x.lineWidth = 3; x.stroke();
+    x.fillStyle = "#e6b84a"; x.textAlign = "center"; x.fillText(pill, W - 80 - pw / 2, 129);
+    // title
+    const win = d.me.score > d.them.score ? d.me : d.them.score > d.me.score ? d.them : null;
+    const title = win ? `${firstName(win.name).split(" ")[0]} wins! 🏆` : "It's a draw! 🤝";
+    x.fillStyle = "#fdf8ec"; fitFont(x, title, W - 160, 84, "bold", SANS); x.fillText(title, W / 2, 290);
+    x.globalAlpha = 0.85; x.font = `34px ${SANS}`; x.fillText(`${d.topic} · ${d.level} · ${d.rounds} rounds`, W / 2, 362); x.globalAlpha = 1;
+    // player cards
+    const cardW = 410, cardH = 540, top = 440;
+    const side = (p: DuelSide, X: number) => {
+      const isWin = win === p;
+      rr(x, X, top, cardW, cardH, 44); x.fillStyle = isWin ? "#e6b84a" : "#fdf8ec"; x.fill();
+      const cx = X + cardW / 2;
+      if (isWin) { x.font = `56px ${SANS}`; x.fillText("👑", cx, top + 62); }
+      x.beginPath(); x.arc(cx, top + 175, 74, 0, Math.PI * 2); x.fillStyle = "#123528"; x.fill();
+      x.fillStyle = "#fdf8ec"; x.font = `bold 72px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, top + 178);
+      const nm = firstName(p.name); x.fillStyle = "#2a1c05"; fitFont(x, nm, cardW - 50, 44, "bold", SANS); x.fillText(nm, cx, top + 300);
+      const sc = String(p.score); fitFont(x, sc, cardW - 60, 128, "normal", SERIF); x.fillText(sc, cx, top + 410);
+      x.font = `bold 26px ${SANS}`; x.globalAlpha = 0.75; x.fillText(isWin ? "WINNER" : "POINTS", cx, top + 495); x.globalAlpha = 1;
+    };
+    side(d.me, 80); side(d.them, W - 80 - cardW);
+    x.beginPath(); x.arc(W / 2, top + cardH / 2, 58, 0, Math.PI * 2); x.fillStyle = "#0f2b22"; x.fill(); x.strokeStyle = "#e6b84a"; x.lineWidth = 5; x.stroke();
+    x.fillStyle = "#e6b84a"; x.font = `bold 40px ${SANS}`; x.fillText("VS", W / 2, top + cardH / 2 + 2);
+    // footer
+    x.fillStyle = "#fdf8ec"; x.font = `bold 50px ${SANS}`; x.fillText("Can you beat us?", W / 2, 1090);
+    x.fillStyle = "#e6b84a"; x.font = `bold 40px ${SANS}`; x.fillText("Play on ilmstation.com", W / 2, 1160);
+    x.globalAlpha = 0.7; x.fillStyle = "#fdf8ec"; x.font = `30px ${SANS}`; x.fillText("Seek · Learn · Grow", W / 2, 1225); x.globalAlpha = 1;
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
 export async function cardImage(c: ShareCard): Promise<Blob | null> {
+  if (c.duel) return duelImage(c.duel);
   try {
     const W = 1080, H = 1350;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
