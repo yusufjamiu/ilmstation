@@ -361,7 +361,7 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
         <ChevronRight className="size-5 shrink-0" />
       </button>
       <button onClick={() => go("games")} className="group relative block overflow-hidden border-2 border-foreground bg-[#123528] text-left text-[#fdf8ec] shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
-        <div className="relative grid aspect-[9/5] w-full grid-cols-3 items-center gap-2 overflow-hidden bg-[radial-gradient(circle_at_30%_20%,#1f5a43,#0f2b22)] px-3 pb-3 pt-10 sm:gap-4 sm:px-8">
+        <div className="relative grid aspect-[9/5] w-full grid-cols-3 items-center gap-2 overflow-hidden bg-[radial-gradient(circle_at_30%_20%,#1f5a43,#0f2b22)] px-3 pb-3 pt-10 sm:gap-4 sm:px-8 md:aspect-auto md:h-64 md:justify-center md:[grid-template-columns:repeat(3,minmax(0,15rem))] md:gap-6">
           <div className="rotate-[-5deg] rounded-xl bg-[#fdf8ec] p-2 text-[#10201e] shadow-lg transition group-hover:rotate-[-2deg] sm:p-3">
             <p className="text-[9px] font-bold uppercase opacity-60 sm:text-[11px]">Name the surah</p>
             <p dir="rtl" lang="ar" className="mt-1 font-arabic text-sm leading-snug sm:text-xl">قُلْ هُوَ ٱللَّهُ أَحَدٌ</p>
