@@ -162,6 +162,7 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
               <Button size="sm" variant="outline" onClick={() => setForm({ ...form, questions: [...form.questions, { id: newId(), type: "mcq", q: "", options: ["", "", "", ""], answer: 0 }] })}><Plus /> Multiple choice</Button>
               <Button size="sm" variant="outline" onClick={() => setForm({ ...form, questions: [...form.questions, { id: newId(), type: "tf", q: "", answer: true }] })}><Plus /> True / false</Button>
               <Button size="sm" variant="outline" onClick={() => setForm({ ...form, questions: [...form.questions, { id: newId(), type: "fill", q: "", answer: "" }] })}><Plus /> Fill in the blank</Button>
+              {form.questions.length > 0 && <Button size="sm" variant="outline" onClick={() => { setForm({ ...form, questions: [] }); toast("All questions removed. Import a new file, or press Cancel to undo."); }}><Trash2 /> Remove all questions</Button>}
               <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"><Upload className="size-4" /> Import questions (.json)
                 <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
             </div>
