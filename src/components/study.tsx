@@ -145,7 +145,11 @@ function makeFlow(cat: Category | undefined, subjects: Subject[], lessons: Lesso
     const j = mine.findIndex((st) => st.id === stage);
     return j > 0 ? mine[j - 1] : undefined;
   };
-  const open = (sid: string, stage: string) => { const p = prevStage(sid, stage); return testOn() || !p || idxOf(stage) <= reached || complete(sid, p.id); };
+  // the stage before this one that has lessons; it's done when every subject in it is finished
+  const stageDone = (stage: string) => { const subs = subjects.filter((x) => x.stages.includes(stage) && lessonsOf(x.id, stage).length); return subs.every((x) => complete(x.id, stage)); };
+  const prevDone = (stage: string) => { for (let i = idxOf(stage) - 1; i >= 0; i--) { const st = stages[i]!.id; if (subjects.some((x) => x.stages.includes(st) && lessonsOf(x.id, st).length)) return stageDone(st); } return true; };
+  // locked for everyone (Premium too) until the previous step is finished, or skipped with the placement exam
+  const open = (sid: string, stage: string) => { const p = prevStage(sid, stage); return testOn() || idxOf(stage) <= reached || (p ? complete(sid, p.id) : prevDone(stage)); };
   const earnedAt = (sid: string, stage: string) => Math.max(0, ...lessonsOf(sid, stage).map((l) => done[l.id] ?? 0)) || Date.now();
   const inStage = (stage: string) => subjects.filter((s) => s.stages.includes(stage));
   const stageState = (stage: string): "done" | "open" | "locked" => {
