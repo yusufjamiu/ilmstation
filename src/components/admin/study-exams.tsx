@@ -70,7 +70,7 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
     } catch { toast.error("Couldn't save. Check you are an admin."); }
   };
 
-  /* Import questions from a .json file: { title?, passMark?, minutes?, perAttempt?, waitDays?, questions: [...] } or just the list.
+  /* Import questions from a .json file: { passMark?, minutes?, perAttempt?, waitDays?, questions: [...] } or just the list.
      mcq: { type, q, options, answer: index } · tf: { type, q, answer: true|false } · fill: { type, q, answer: "a|b" } · why is optional. */
   const importFile = async (file?: File) => {
     if (!file || !form) return;
@@ -100,7 +100,7 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
       setForm({
         ...form,
         title: typeof box.title === "string" && box.title.trim() ? box.title.trim() : form.title,
-        passMark: Math.min(100, Math.max(1, num(box.passMark, form.passMark))),
+        passMark: Math.min(100, Math.max(90, num(box.passMark, form.passMark))),
         minutes: Math.max(0, num(box.minutes, form.minutes)),
         perAttempt: Math.max(1, num(box.perAttempt, form.perAttempt)),
         waitDays: Math.max(0, num(box.waitDays, form.waitDays)),
