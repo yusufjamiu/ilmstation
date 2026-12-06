@@ -206,8 +206,8 @@ function StageSyllabus({ stage, subjects, flow, defaultOpen = false, label = "Wh
     <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 text-sm font-semibold underline"><ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} /> {label}</button>
     {open && <div className="mt-2 grid gap-3 border-2 border-foreground bg-background p-3 text-sm">{rows.map((r) => <div key={r.id}>
       <b className="block">{r.name} {r.nameAr && <span dir="rtl" className="font-normal text-muted-foreground">{r.nameAr}</span>}</b>
-      <ol className="mt-1 list-decimal space-y-0.5 ps-5 text-muted-foreground">{r.items.map((t, i) => <li key={i}>{t}</li>)}</ol>
-      {r.pdf && <a href={r.pdf} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-bold underline">Full syllabus (PDF)</a>}
+      {r.pdf ? <div className="mt-2 border-2 border-foreground"><Suspense fallback={<p className="p-4 text-sm">Opening…</p>}><PdfReader url={r.pdf} startPage={1} onPage={() => {}} /></Suspense></div>
+        : <ol className="mt-1 list-decimal space-y-0.5 ps-5 text-muted-foreground">{r.items.map((t, i) => <li key={i}>{t}</li>)}</ol>}
     </div>)}</div>}
   </div>;
 }
@@ -287,11 +287,10 @@ function SubjectView({ cat, stage, subject, lessons, done, results, uid, flow, p
       <small className="text-xs font-bold uppercase text-muted-foreground">{stageName(cat, stage)}</small>
       <h1 className="font-serif text-4xl leading-tight">{subject.name} {subject.nameAr && <span dir="rtl" className="text-2xl text-muted-foreground">{subject.nameAr}</span>}</h1>
       {subject.description && <p className="mt-1 text-muted-foreground">{subject.description}</p>}
-      {(list.length > 0 || s?.pdfUrl) && <button onClick={() => setSyl(!syl)} className="mt-3 flex items-center gap-1 text-sm font-semibold underline"><ChevronDown className={cn("size-4 transition-transform", syl && "rotate-180")} /> Syllabus</button>}
+      {(list.length > 0 || s?.pdfUrl) && <button onClick={() => { setSyl(!syl); setPdf(!syl); }} className="mt-3 flex items-center gap-1 text-sm font-semibold underline"><ChevronDown className={cn("size-4 transition-transform", syl && "rotate-180")} /> Syllabus</button>}
       {syl && <div className="mt-2">
-        {list.length > 0 && <ol className="grid gap-1 text-sm">{list.map((t, i) => <li key={`${i}-${t}`}>{i + 1}. {t}</li>)}</ol>}
-        {s?.pdfUrl && <Button size="sm" variant="outline" className="mt-2" onClick={() => setPdf(!pdf)}><FileText /> {pdf ? "Hide" : "Open"} full syllabus</Button>}
-        {pdf && s?.pdfUrl && <div className="mt-3 border-2 border-foreground"><Suspense fallback={<p className="p-4 text-sm">Opening…</p>}><PdfReader url={s.pdfUrl} startPage={page} onPage={(p) => setPage(p)} /></Suspense></div>}
+        {!s?.pdfUrl && list.length > 0 && <ol className="grid gap-1 text-sm">{list.map((t, i) => <li key={`${i}-${t}`}>{i + 1}. {t}</li>)}</ol>}
+        {s?.pdfUrl && <div className="mt-3 border-2 border-foreground"><Suspense fallback={<p className="p-4 text-sm">Opening…</p>}><PdfReader url={s.pdfUrl} startPage={page} onPage={(p) => setPage(p)} /></Suspense></div>}
       </div>}
     </div>
 
