@@ -17,7 +17,8 @@ export function StudyTestBar({ uid }: { uid: string | null | undefined }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!uid) return;
-    getDoc(doc(db, "admins", uid)).then((d) => setAdmin(d.exists())).catch(() => setAdmin(false));
+    // test mode is saved on the device: if a non-admin signs in on it, switch it off so their locks work
+    getDoc(doc(db, "admins", uid)).then((d) => { setAdmin(d.exists()); if (!d.exists() && testOn()) { try { localStorage.setItem(KEY, "0"); } catch { /* */ } location.reload(); } }).catch(() => setAdmin(false));
   }, [uid]);
   if (!admin || !uid) return null;
   const toggle = () => { const v = !on; try { localStorage.setItem(KEY, v ? "1" : "0"); } catch { /* */ } setOn(v); toast(v ? "🧪 Test mode on: everything is open." : "Test mode off."); setTimeout(() => location.reload(), 600); };

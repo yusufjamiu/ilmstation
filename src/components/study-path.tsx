@@ -43,7 +43,7 @@ export function KidRoad({ lessons, isDone, nextId, isShut, isPremiumLocked, onOp
             next ? "size-[84px] bg-secondary text-4xl text-secondary-foreground" : "size-[70px] text-3xl",
             done ? "bg-primary" : !next && "bg-background", (shut || prem) && "opacity-55")}>
           {next && <span className="absolute inset-0 animate-ping rounded-full border-4 border-secondary opacity-40" />}
-          {done ? (fin ? "🏆" : "⭐") : next ? <span className="animate-bounce">👉</span> : prem ? "💎" : shut ? "🔒" : fin ? "🎯" : i + 1}
+          {done ? (fin ? "🏆" : "⭐") : next ? <span className="animate-bounce">👉</span> : shut ? "🔒" : prem ? "💎" : fin ? "🎯" : i + 1}
           {next && <span className="absolute -right-9 -top-3 text-3xl" aria-hidden>🌙</span>}
         </button>
         <span className={cn("mt-1 max-w-[150px] truncate rounded-full border-2 border-foreground bg-background px-2 text-center text-xs font-bold", next && "bg-foreground text-background")}>{next ? "Play ▶ " : ""}{short(name(l))}</span>
@@ -83,7 +83,8 @@ export function LessonPath({ lessons, isDone, firstOpen, canOpen, premiumLocked,
           </span>
           <span className="min-w-0 flex-1"><span className="block font-semibold leading-tight">{name(l)}</span>
             <span className={cn("text-xs", cur ? "text-[#1c1a17]/70" : "text-muted-foreground")}>{fin ? "Final exam · opens the next level" : `Lesson ${i + 1}${l.mins ? ` · ${l.mins} min` : ""}`}{l.tier === "premium" ? " · Premium" : ""}</span></span>
-          {prem ? <span className="shrink-0 rounded-full border border-foreground px-2 text-xs font-bold">Premium</span>
+          {!open && !done ? <Lock className="size-4 shrink-0 opacity-70" />
+            : prem ? <span className="shrink-0 rounded-full border border-foreground px-2 text-xs font-bold">Premium</span>
             : cur ? <span className="shrink-0 rounded-full bg-[#1c1a17] px-3 py-1.5 text-xs font-bold text-white">Start ▶</span>
             : done ? <CheckCircle2 className="size-6 shrink-0 text-[#2f7352]" />
             : open ? <ChevronRight className="size-5 shrink-0 text-muted-foreground" /> : null}
@@ -110,7 +111,8 @@ export function LessonPath({ lessons, isDone, firstOpen, canOpen, premiumLocked,
               cur ? "bg-primary shadow-brutal" : fin ? "bg-card shadow-brutal-sm border-dashed" : "bg-card shadow-brutal-sm")}>
             <span className="min-w-0 flex-1"><span className="block font-semibold leading-tight">{name(l)}</span>
               <span className="text-xs text-muted-foreground">{fin ? "Final exam · opens the next level" : `Lesson ${i + 1}${l.mins ? ` · ${l.mins} min` : ""}`}{l.tier === "premium" ? " · Premium" : ""}</span></span>
-            {prem ? <span className="border-2 border-foreground px-2 text-xs font-bold">Premium</span>
+            {!open && !done ? <Lock className="size-4 shrink-0 opacity-70" />
+              : prem ? <span className="border-2 border-foreground px-2 text-xs font-bold">Premium</span>
               : cur ? <span className="shrink-0 border-2 border-foreground bg-foreground px-2.5 py-1 text-xs font-bold text-background">Start ▶</span>
               : done ? <span className="shrink-0 text-xs font-bold underline">Review</span> : null}
           </button>
