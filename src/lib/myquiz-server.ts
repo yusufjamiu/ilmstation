@@ -52,7 +52,10 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
   const body = (await request.json().catch(() => ({}))) as { text?: string; file?: InFile; files?: InFile[]; count?: number; lang?: string; mode?: string; focus?: string };
   const focus = String(body.focus ?? "").trim().slice(0, 200);
   const extract = body.mode === "extract";
-  const n = Math.max(3, Math.min(40, Math.round(Number(body.count) || 10)));
+  // how many questions: free up to 20, Premium up to 60
+  let prem = false;
+  try { const db = typeof a.db === "function" ? a.db() : a.db; const e = await db.doc(`entitlements/${uid}`).get(); prem = Math.max(Number(e.get("premiumUntil") ?? 0), Number(e.get("familyUntil") ?? 0)) > Date.now(); } catch { /* treat as free */ }
+  const n = Math.max(3, Math.min(prem ? 60 : 20, Math.round(Number(body.count) || 10)));
   const lang = LANGS[String(body.lang ?? "en").slice(0, 2)] ?? "English";
   const text = String(body.text ?? "").trim().slice(0, 60_000);
   // one document, or several pictures (screenshots / photos of pages, in order)
@@ -70,16 +73,26 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
     else if (/^image\/(png|jpe?g|webp|gif)$/.test(type)) parts.push({ type: "image_url", image_url: { url: `data:${type};base64,${f.data}`, detail: "high" } });
     else return json({ error: "Use a PDF, a Word file, photos, or paste the text." }, 400);
   }
-  parts.push({ type: "text", text: (extract ? "Copy out the multiple-choice questions in this document." : `Write up to ${n} questions from this document.`) + (focus ? ` FOCUS: ${focus}` : "") });
-
-  try {
+  // big sets are made in parts of up to 20 at the same time (one long answer would take too long), each from its own part of the document
+  const K = extract ? 1 : Math.ceil(n / 20);
+  const ask = async (k: number, m: number) => {
+    const where = K > 1 ? ` This is part ${k + 1} of ${K}: take these questions only from the ${["first", "second", "third"][k]} ${K === 2 ? "half" : "third"} of the document (or of the FOCUS part), so the parts don't repeat each other.` : "";
     const r = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: "gpt-4o-mini", temperature: 0.3, response_format: { type: "json_object" }, messages: [{ role: "system", content: extract ? EXTRACT(lang) : SYSTEM(n, lang) }, { role: "user", content: parts }] }),
+      body: JSON.stringify({ model: "gpt-4o-mini", temperature: 0.3, response_format: { type: "json_object" }, messages: [{ role: "system", content: extract ? EXTRACT(lang) : SYSTEM(m, lang) }, { role: "user", content: [...parts, { type: "text", text: (extract ? "Copy out the multiple-choice questions in this document." : `Write up to ${m} questions from this document.${where}`) + (focus ? ` FOCUS: ${focus}` : "") }] }] }),
     });
     const j = (await r.json()) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } };
-    if (!r.ok) return json({ error: j.error?.message?.slice(0, 200) ?? "Couldn't read the document." }, 502);
-    const got = JSON.parse(j.choices?.[0]?.message?.content ?? "{}") as { title?: string; questions?: OutQ[] };
+    if (!r.ok) throw new Error(j.error?.message?.slice(0, 200) ?? "Couldn't read the document.");
+    return JSON.parse(j.choices?.[0]?.message?.content ?? "{}") as { title?: string; questions?: OutQ[] };
+  };
+
+  try {
+    const sizes = Array.from({ length: K }, (_, k) => Math.round(((k + 1) * n) / K) - Math.round((k * n) / K));
+    const outs = await Promise.allSettled(sizes.map((m, k) => ask(k, m)));
+    const ok = outs.flatMap((o) => (o.status === "fulfilled" ? [o.value] : []));
+    if (!ok.length) { const e = outs.find((o) => o.status === "rejected") as PromiseRejectedResult | undefined; return json({ error: e?.reason instanceof Error ? e.reason.message : "Couldn't read the document." }, 502); }
+    const seen = new Set<string>();
+    const got = { title: ok.find((x) => x.title)?.title, questions: ok.flatMap((x) => x.questions ?? []).filter((q) => { const t = String(q.q ?? "").trim().toLowerCase(); if (seen.has(t)) return false; seen.add(t); return true; }) };
     // keep only well-formed questions: 4 different options, a valid answer
     const qs = (got.questions ?? []).map((q) => ({ q: String(q.q ?? "").trim(), options: (q.options ?? []).map((o) => String(o ?? "").trim()), a: Number(q.a), why: String(q.why ?? "").trim(), src: String(q.src ?? "").trim(), topic: String(q.topic ?? "").trim().slice(0, 40) }))
       .filter((q) => extract

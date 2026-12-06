@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { doc, onSnapshot, setDoc, updateDoc, deleteField } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { ArrowLeft, BarChart3, Copy, FileUp, Link2, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Save, Swords, Trash2, Users, Wand2 } from "lucide-react";
+import { usePremium } from "@/components/premium";
 import { toast } from "sonner";
 import { unzipSync, strFromU8 } from "fflate";
 import { Button } from "@/components/ui/button";
@@ -181,6 +182,8 @@ function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: ()
   const [text, setText] = useState("");
   const [focus, setFocus] = useState("");
   const [count, setCount] = useState(10);
+  const { premium } = usePremium();
+  const maxQ = premium ? 60 : 20; // the server checks this too
   const [busy, setBusy] = useState(false);
   const picked = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -249,9 +252,9 @@ function NewSet({ mode, onBack, onMade }: { mode: "make" | "extract"; onBack: ()
       <p className="mt-4 text-sm font-semibold">Focus on <span className="font-normal text-muted-foreground">(optional)</span></p>
       <input value={focus} onChange={(e) => setFocus(e.target.value)} disabled={busy} dir="auto" placeholder={ex ? "e.g. Section B only" : "e.g. Chapter 3, pages 40–55, or Zakat"} className="mt-2 w-full rounded-xl border-[1.5px] border-foreground bg-background p-2.5 text-sm" />
       {!ex && <><p className="mt-4 text-sm font-semibold">How many questions?</p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">{[5, 10, 20, 30].map((n) => <button key={n} onClick={() => setCount(n)} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background")}>{n}</button>)}
-        <label className={cn("flex items-center gap-1.5 rounded-full border-[1.5px] border-foreground px-3 py-1 text-sm font-bold", ![5, 10, 20, 30].includes(count) && "bg-primary")}>Other
-          <input type="number" min={3} max={40} value={count} disabled={busy} onChange={(e) => setCount(Math.min(40, Math.max(0, Math.round(Number(e.target.value) || 0))))} onBlur={() => setCount((c) => Math.max(3, c))} className="w-14 rounded-md border border-foreground/40 bg-background px-1.5 py-0.5 text-center" aria-label="Number of questions" /></label>
+      <div className="mt-2 flex flex-wrap items-center gap-2">{[5, 10, 20, 40, 60].map((n) => <button key={n} onClick={() => (n > maxQ ? toast("Free sets have up to 20 questions. Go Premium for up to 60.", { action: { label: "Go Premium", onClick: () => { window.location.href = "/app?s=rewards"; } } }) : setCount(n))} disabled={busy} className={cn("rounded-full border-[1.5px] border-foreground px-4 py-1.5 text-sm font-bold", n === count ? "bg-primary" : "bg-background", n > maxQ && "opacity-60")}>{n > maxQ ? "🔒 " : ""}{n}</button>)}
+        <label className={cn("flex items-center gap-1.5 rounded-full border-[1.5px] border-foreground px-3 py-1 text-sm font-bold", ![5, 10, 20, 40, 60].includes(count) && "bg-primary")}>Other
+          <input type="number" min={3} max={maxQ} value={count} disabled={busy} onChange={(e) => setCount(Math.min(maxQ, Math.max(0, Math.round(Number(e.target.value) || 0))))} onBlur={() => setCount((c) => Math.max(3, c))} className="w-14 rounded-md border border-foreground/40 bg-background px-1.5 py-0.5 text-center" aria-label="Number of questions" /></label>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">Up to 40. A short document may give fewer — it only asks what the document covers.</p></>}
       <Button className="mt-5 w-full" disabled={busy} onClick={() => void make()}>{busy ? <><Loader2 className="animate-spin" /> Reading your document…</> : ex ? <><ListChecks /> Get my questions</> : <><Wand2 /> Make questions</>}</Button>
