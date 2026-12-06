@@ -78,7 +78,15 @@ async function prefetchVoices(items){
 }
 /** Arabic by default; speakEn() is the friendly English voice for instructions.
     The audio plays straight from the voice server's address (Safari won't play downloaded copies inside the app's lesson box). */
-async function speak(text, rate=.85, lang="ar"){
+/* every spoken text is tracked, so a question waits for the voice to finish before the next one appears
+   (otherwise the end of the word plays over the next question) */
+let lastVoice = Promise.resolve();
+// waits until the voice is quiet (also when several words are said one after another), at most 8 seconds
+const voiceIdle = async () => { let p; do { p = lastVoice; await p; await new Promise(r=>setTimeout(r,150)); } while (p !== lastVoice); };
+let stepGen = 0;                       // goes up each time the lesson changes step: a late "next question" is then dropped
+const afterVoice = (fn, ms=900) => { const g=stepGen; return Promise.all([Promise.race([voiceIdle(), new Promise(r=>setTimeout(r,8000))]), new Promise(r=>setTimeout(r,ms))]).then(()=>{ if(g===stepGen) fn(); }); };
+function speak(text, rate=.85, lang="ar"){ return (lastVoice = speak_(text, rate, lang)); }
+async function speak_(text, rate=.85, lang="ar"){
   if (muted) return; stopVoice();
   // letter names ending in ـاءْ (بَاءْ تَاءْ…): the voice turns the final hamza into an extra "ha",
   // so it says them the way the alphabet is recited: "baa", "taa" (the screen still shows the full name)
@@ -414,7 +422,7 @@ if (KIDS) $("#starBox").style.display="flex";
 const PRAISE = [{ar:"مَا شَاءَ اللهُ", en:"Masha'Allah!"}, {ar:"بَارَكَ اللهُ فِيكُمْ", en:"Barakallahu feekum!"}, {ar:"مُمْتَازٌ", en:"Mumtaz! Excellent!"}];
 let lastSay = Promise.resolve();
 function praise(fb){ const p=rand(PRAISE); lastSay=Promise.resolve(speak(p.ar)); if(KIDS){ toast(p.en); confetti(18); } if(fb){ fb.className="fb ok"; fb.textContent=p.en; } return p.en; }
-const afterPraise = (fn, ms=1100) => Promise.all([lastSay, wait(ms)]).then(fn);
+const afterPraise = (fn, ms=1100) => new Promise(r=>afterVoice(r, ms)).then(fn);
 $("#sound").onclick=e=>{ muted=!muted; e.currentTarget.textContent=muted?"🔇":"🔊"; if(muted) stopVoice(); };
 $("#closeBtn").onclick=()=>{ stopVoice(); clearInterval(timer); try{ parent.postMessage({type:"ilmstation:close"},"*"); }catch(e){} };
 $("#lsub").textContent = KIDS ? `Level ${LESSON.level} · Lesson ${LESSON.lesson}` : `${String(LESSON.level).replace(/-/g," ").replace(/\b\w/g,c=>c.toUpperCase())} · Lesson ${LESSON.lesson}`;
@@ -437,7 +445,7 @@ const STEP_INFO = {
 const ACTS = ACTIVITIES.filter(a=>STEP_INFO[a]);
 let stepNow=0;
 function Lesson(i){
-  clearInterval(timer); stopVoice(); stepNow=i; scrollTo(0,0);
+  clearInterval(timer); stopVoice(); stepGen++; stepNow=i; scrollTo(0,0);
   saveState({step:i, stars});
   const key=ACTS[i], info=STEP_INFO[key];
   view.innerHTML=`<div class="fade"><div class="steps">${ACTS.map((_,k)=>`<i class="${k<i?'done':k===i?'on':''}"></i>`).join("")}</div>
@@ -508,7 +516,7 @@ function FormQuiz(st){
     st.innerHTML=head("formquiz")+`<div class="card" style="text-align:center"><span class="counter">${i+1} / ${qs.length} · ${sh[1]} of a word</span>
       <div class="word">${sh[0]}</div><div class="opts">${shuffle(pool).map(x=>`<button class="opt ar" data-l="${x}">${x+F}</button>`).join("")}</div><div class="fb" id="fb"></div></div>`;
     st.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{ const ok=b.dataset.l===l; st.querySelectorAll(".opt").forEach(z=>{ z.disabled=true; if(z.dataset.l===l) z.classList.add("right"); });
-      if(ok){ right++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ i++; q(); }); } else { bad(); missed.add(l+F); b.classList.add("wrong"); speak(l+F); setTimeout(()=>{ i++; q(); },1800); } });
+      if(ok){ right++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ i++; q(); }); } else { bad(); missed.add(l+F); b.classList.add("wrong"); speak(l+F); afterVoice(()=>{ i++; q(); }, 1800); } });
   }
   q();
 }
@@ -523,7 +531,7 @@ function Heavy(st){
       <div class="opts"><button class="opt" data-h="1">💪 Heavy</button><button class="opt" data-h="0">🪶 Light</button></div><div class="fb" id="fb"></div></div>`;
     const say=()=>speak((l==="ا"?"أ":l)+F); $("#ls").onclick=say; introSay.then(()=>{ if(st.isConnected) say(); }); introSay=Promise.resolve();
     st.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{ const ok=(b.dataset.h==="1")===heavy; st.querySelectorAll(".opt").forEach(z=>{ z.disabled=true; if((z.dataset.h==="1")===heavy) z.classList.add("right"); });
-      if(ok){ right++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ i++; q(); }); } else { bad(); b.classList.add("wrong"); $("#fb").className="fb no"; $("#fb").textContent=heavy?"Heavy: one of خ ص ض غ ط ق ظ":"Light"; setTimeout(()=>{ i++; q(); },2000); } });
+      if(ok){ right++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ i++; q(); }); } else { bad(); b.classList.add("wrong"); $("#fb").className="fb no"; $("#fb").textContent=heavy?"Heavy: one of خ ص ض غ ط ق ظ":"Light"; afterVoice(()=>{ i++; q(); }, 2000); } });
   }
   q();
 }
@@ -552,7 +560,7 @@ function PairQuiz(st){
       <button class="btn gold" id="pl" style="margin:12px 0">🔊 Play</button><div class="pair">${shuffle(p).map(x=>`<button data-x="${x}">${x}</button>`).join("")}</div><div class="fb" id="fb"></div></div>`;
     const say=()=>speak(ans); $("#pl").onclick=say; introSay.then(()=>{ if(st.isConnected) say(); }); introSay=Promise.resolve();
     st.querySelectorAll(".pair button").forEach(b=>b.onclick=()=>{ const ok=b.dataset.x===ans; st.querySelectorAll(".pair button").forEach(z=>{ z.disabled=true; if(z.dataset.x===ans) z.classList.add("right"); });
-      if(ok){ right++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ i++; q(); }); } else { bad(); missed.add(ans); b.classList.add("wrong"); $("#fb").className="fb no"; $("#fb").textContent=`It was ${tr(ans)}`; speak(ans); setTimeout(()=>{ i++; q(); },2000); } });
+      if(ok){ right++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ i++; q(); }); } else { bad(); missed.add(ans); b.classList.add("wrong"); $("#fb").className="fb no"; $("#fb").textContent=`It was ${tr(ans)}`; speak(ans); afterVoice(()=>{ i++; q(); }, 2000); } });
   }
   q();
 }
@@ -659,7 +667,7 @@ function Listen(st){
       <div class="opts ${isPh(w)?"ph":""}" style="${KIDS&&opts.length===3?'grid-template-columns:1fr':''}">${opts.map(o=>`<button class="opt ar">${o}</button>`).join("")}</div><div class="fb" id="fb"></div></div>`;
     $("#pl").onclick=()=>speak(w); $("#sl").onclick=()=>speak(w,.45); introSay.then(()=>{ if(st.isConnected) speak(w); }); introSay=Promise.resolve();
     st.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{ const ok=b.textContent===w; st.querySelectorAll(".opt").forEach(z=>{ z.disabled=true; if(z.textContent===w) z.classList.add("right"); });
-      if(ok){ score++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ r++; q(); }); } else { bad(); missed.add(w); b.classList.add("wrong"); $("#fb").className="fb no"; $("#fb").textContent=`It was ${tr(w)}`; setTimeout(()=>{ r++; q(); },2200); } });
+      if(ok){ score++; good(); addStars(1); praise($("#fb")); afterPraise(()=>{ r++; q(); }); } else { bad(); missed.add(w); b.classList.add("wrong"); $("#fb").className="fb no"; $("#fb").textContent=`It was ${tr(w)}`; afterVoice(()=>{ r++; q(); }, 2200); } });
   }
   q();
 }
@@ -695,7 +703,7 @@ function Write(st){
     const typed=bindKeys(st, parts.length, t=>{ $("#slot").textContent=t.join(""); $("#ck").disabled=t.length<parts.length || t.some(x=>!/[\u064B-\u0650\u0652]/.test(x)); });
     $("#ck").onclick=()=>{ const ok=typed().join("")===w; st.querySelectorAll(".key").forEach(k=>k.disabled=true); $("#ck").disabled=true;
       if(ok){ right++; good(); addStars(2); $("#slot").classList.add("ok"); praise($("#fb")); afterPraise(()=>{ r++; q(); }); }
-      else { bad(); missed.add(w); $("#slot").classList.add("no"); $("#fb").className="fb no"; $("#fb").innerHTML=`It was <span class="ar" style="font-size:28px">${w}</span> (${tr(w)})`; setTimeout(()=>{ r++; q(); },2800); } };
+      else { bad(); missed.add(w); $("#slot").classList.add("no"); $("#fb").className="fb no"; $("#fb").innerHTML=`It was <span class="ar" style="font-size:28px">${w}</span> (${tr(w)})`; afterVoice(()=>{ r++; q(); }, 2800); } };
   }
   q();
 }
@@ -743,7 +751,7 @@ function run(st){
     else if(Q.build){ const parts=partsOf(Q.build); let built=[];
       box.innerHTML=`<div class="slot" id="slot"></div><div class="tiles">${shuffle(parts).map(p=>`<button class="tile">${p}</button>`).join("")}</div>`;
       box.querySelectorAll(".tile").forEach(b=>b.onclick=()=>{ built.push(b.textContent); b.classList.add("used"); $("#slot").textContent=built.join(isPh(Q.build)?" ":"");
-        if(built.length===parts.length){ ans.push($("#slot").textContent); setTimeout(()=>{ i++; q(); },400); } }); }
+        if(built.length===parts.length){ ans.push($("#slot").textContent); afterVoice(()=>{ i++; q(); }, 400); } }); }
     else if(Q.write){ const parts=syl(Q.write);
       box.innerHTML=`<div class="slot" id="slot"></div>${keyboard()}<div class="row end" style="margin-top:10px"><button class="btn" id="wn" disabled>Next →</button></div>`;
       const typed=bindKeys(box, parts.length, t=>{ $("#slot").textContent=t.join(""); $("#wn").disabled=t.length<parts.length || t.some(x=>!/[\u064B-\u0650\u0652]/.test(x)); });

@@ -128,7 +128,15 @@ async function prefetchVoices(items){
 }
 /** Arabic by default; speakEn() is the friendly English voice for instructions.
     The audio plays straight from the voice server's address (Safari won't play downloaded copies inside the app's lesson box). */
-async function speak(text, rate=.85, lang="ar"){
+/* every spoken text is tracked, so a question waits for the voice to finish before the next one appears
+   (otherwise the end of the word plays over the next question) */
+let lastVoice = Promise.resolve();
+// waits until the voice is quiet (also when several words are said one after another), at most 8 seconds
+const voiceIdle = async () => { let p; do { p = lastVoice; await p; await new Promise(r=>setTimeout(r,150)); } while (p !== lastVoice); };
+let stepGen = 0;                       // goes up each time the lesson changes step: a late "next question" is then dropped
+const afterVoice = (fn, ms=900) => { const g=stepGen; return Promise.all([Promise.race([voiceIdle(), new Promise(r=>setTimeout(r,8000))]), new Promise(r=>setTimeout(r,ms))]).then(()=>{ if(g===stepGen) fn(); }); };
+function speak(text, rate=.85, lang="ar"){ return (lastVoice = speak_(text, rate, lang)); }
+async function speak_(text, rate=.85, lang="ar"){
   if (muted) return; stopVoice();
   // letter names ending in ـاءْ (بَاءْ تَاءْ…): the voice turns the final hamza into an extra "ha",
   // so it says them the way the alphabet is recited: "baa", "taa" (the screen still shows the full name)
@@ -411,7 +419,7 @@ const PRAISE = [{ar:"مَا شَاءَ اللهُ", en:"Masha'Allah!"}, {ar:"ب�
 let lastSay = Promise.resolve();
 function praise(){ const p=rand(PRAISE); toast(p.en); lastSay=Promise.resolve(speak(p.ar)); return p.en; }
 /** move on once the praise has been heard (and at least ms has passed) */
-const afterPraise = (fn, ms=1200) => Promise.all([lastSay, wait(ms)]).then(fn);
+const afterPraise = (fn, ms=1200) => new Promise(r=>afterVoice(r, ms)).then(fn);
 function cheer(){ sfx.good(); praise(); }
 function confetti(n=60){ const cols=["#ff6fa8","#ffd23f","#3ddc97","#8a5cff","#4aa8ff","#ff9f43"];
   for(let i=0;i<n;i++){ const c=document.createElement("div"); c.className="confetti"; c.style.left=Math.random()*100+"vw"; c.style.background=rand(cols);
@@ -419,7 +427,7 @@ function confetti(n=60){ const cols=["#ff6fa8","#ffd23f","#3ddc97","#8a5cff","#4
 function shake(el){ el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
 let cleanup=null;
 function go(i){
-  if(cleanup){cleanup();cleanup=null;} stopVoice(); step=i; screen.innerHTML=""; screen.scrollTop=0;
+  if(cleanup){cleanup();cleanup=null;} stopVoice(); stepGen++; step=i; screen.innerHTML=""; screen.scrollTop=0;
   $("#prog").style.width=(i/(STEPS.length-1)*100)+"%";
   if(i>0 && i<STEPS.length-1) saveState({step:i, stars});
   const box=document.createElement("div"); box.className="fade"; box.style.cssText="display:flex;flex-direction:column;flex:1"; screen.appendChild(box);
@@ -619,7 +627,7 @@ function Pop(el){
     el.querySelector("#pd").innerHTML=rounds.map((_,k)=>`<b class="${k<r?'seen':k===r?'on':''}"></b>`).join("");
     const opts=shuffle([t,...shuffle(LETTERS.filter(x=>x!==t)).slice(0,2)]), xs=shuffle([8,38,68]);
     opts.forEach((o,k)=>{ const b=document.createElement("button"); b.className="balloon"; b.textContent=o.l; b.style.background=o.c; b.style.left=xs[k]+"%"; b.style.animationDelay=(k*.25)+"s";
-      b.onclick=()=>{ if(o===t){ b.classList.add("pop"); sfx.pop(); addStars(2,b); cheer(); timers.push(setTimeout(()=>{ r++; r<rounds.length?round():next(); },900)); }
+      b.onclick=()=>{ if(o===t){ b.classList.add("pop"); sfx.pop(); addStars(2,b); cheer(); afterVoice(()=>{ r++; r<rounds.length?round():next(); }, 900); }
         else { sfx.bad(); missed.add(t.l); shake(b); speak(t.n); } };
       sky.appendChild(b); });
     afterIntro(()=>{ if(el.isConnected) speak(t.n); }); }
@@ -687,7 +695,7 @@ function Write(el){
       if(typed.length===seq.length){                              // checks by itself when full
         if(typed.join("")===seq.join("")){ slot.classList.add("ok"); addStars(2,slot); sfx.good(); praise(); confetti(20); afterPraise(()=>{ r++; q(); }); }
         else { tries++; seq.forEach(x=>missed.add(x)); slot.classList.add("no"); sfx.bad(); shake(slot);
-          if(tries>=2){ slot.innerHTML=seq.map(x=>`<span style="color:#14a86b">${x}</span>`).join(""); sayAll(seq); setTimeout(()=>{ r++; q(); },2600); }
+          if(tries>=2){ slot.innerHTML=seq.map(x=>`<span style="color:#14a86b">${x}</span>`).join(""); sayAll(seq); afterVoice(()=>{ r++; q(); }, 2600); }
           else { Promise.resolve(speakEn(SAY.tryAgain)).then(()=>sayAll(seq)); setTimeout(()=>{ typed=[]; draw(); },900); } }
       } });
   }
@@ -752,7 +760,7 @@ function Quiz(el){
       el.querySelectorAll(".qopt").forEach(z=>z.disabled=true);
       if(ok){ right++; b.classList.add("ok"); sfx.good(); } else { b.classList.add("no"); missed.add(Q.x.l); sfx.bad();
         el.querySelectorAll(".qopt").forEach(z=>{ if(z.textContent===Q.x.l) z.classList.add("ok"); }); speak(Q.x.n); }
-      setTimeout(()=>{ i++; q(); }, ok?700:1600); });
+      afterVoice(()=>{ i++; q(); }, ok?700:1600); });
   }
   q();
 }
