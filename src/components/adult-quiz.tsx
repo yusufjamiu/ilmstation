@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, BookOpenText, ChevronRight, HandHeart, Languages, Loader2, MoonStar, Play as PlayIcon, RotateCcw, Scale, ScrollText, Trophy, Volume2, type LucideIcon } from "lucide-react";
+import { AlarmClock, AudioLines, Blocks, BookOpen, BookOpenText, Brain, CalendarDays, CaseSensitive, ChevronRight, ChevronsDown, ChevronsUp, CircleCheck, Ear, HandHeart, Hash, Headphones, Hourglass, Image, Images, Landmark, Languages, Library, Lightbulb, Link, Loader2, MapPin, MessageCircle, MoonStar, PenLine, PenTool, PersonStanding, Puzzle, RotateCcw, Scale, ScanSearch, ScrollText, Search, Shuffle, Sprout, SunMoon, Sunrise, Sunset, Tag, TextCursorInput, TriangleAlert, Trophy, UserRound, Users, Volume2, Play as PlayIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
@@ -1180,6 +1180,27 @@ const PACKS: Pack[] = [
   { id: "dua", title: "Duʿa & Adhkar", arabic: "الأدعية والأذكار", emoji: "🤲", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5, icon: HandHeart, bg: "#f5c0cf", mark: "د" },
 ];
 
+
+/* ---------------- game cards inside a subject: drawn icons, the subject's own colour ---------------- */
+const MODE_ICONS: Record<string, LucideIcon> = { finish: PenLine, fill: TextCursorInput, chain: ChevronsDown, huffaz: Brain, prev: ChevronsUp, arrange: Puzzle, first: Sunrise, last: Sunset, mistake: ScanSearch, surah: Headphones, number: Hash, place: Landmark, meaning: MessageCircle, mixed: Shuffle, hfinish: PenLine, hfill: TextCursorInput, hnarr: UserRound, hsource: Library, hteach: Lightbulb, harrange: Puzzle, hmixed: Shuffle, qhear: Ear, qname: CaseSensitive, qsound: Headphones, qread: BookOpen, qmark: PenTool, qsun: SunMoon, qmixed: Shuffle, amatch: Link, apic: Image, apicword: Images, ameaning: MessageCircle, aword: Search, atype: Blocks, aplural: Users, agender: Scale, aconj: PersonStanding, aroot: Sprout, amixed: Shuffle, smatch: Link, swho: UserRound, swhere: MapPin, sorder: Hourglass, syear: CalendarDays, strue: CircleCheck, snum: Hash, smixed: Shuffle, fmatch: Link, fterm: Tag, fmean: MessageCircle, fnum: Hash, fhukm: Scale, fbreak: TriangleAlert, fmixed: Shuffle, dsay: HandHeart, dwhen: AlarmClock, dfill: Puzzle, dmatch: Link, dmixed: Shuffle };
+function IconTile({ icon: Icon, size = "md" }: { icon: LucideIcon; size?: "md" | "lg" }) {
+  return <span className={cn("grid shrink-0 place-items-center border-[2.5px] border-[#1c1a17] bg-[#fffaf0] text-[#1c1a17] shadow-[0_3px_0_#1c1a17]", size === "lg" ? "size-14 rounded-2xl" : "size-12 rounded-xl")}><Icon className={size === "lg" ? "size-7" : "size-6"} strokeWidth={2.25} /></span>;
+}
+const modeCard = "group flex items-center gap-3.5 rounded-[1.4rem] border-[2.5px] border-[#1c1a17] p-4 text-start text-[#1c1a17] shadow-[0_5px_0_#1c1a17] transition hover:-translate-y-1 hover:shadow-[0_8px_0_#1c1a17] active:translate-y-1 active:shadow-[0_1px_0_#1c1a17]";
+function ModeFace({ m }: { m: Mode }) {
+  const tr = useT();
+  return <>
+    <span className="transition-transform group-hover:-rotate-6"><IconTile icon={MODE_ICONS[m.id] ?? Shuffle} /></span>
+    <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm opacity-80">{tr(m.blurb)}</span></span>
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#1c1a17] px-3 py-1.5 text-sm font-bold text-[#fffaf0]"><PlayIcon className="size-3.5 fill-current" /> {tr("Start")}</span>
+  </>;
+}
+const packOf = (id: string) => PACKS.find((p) => p.id === id)!;
+function PackHead({ id }: { id: string }) {
+  const tr = useT(); const p = packOf(id);
+  return <h1 className="mt-4 flex items-center gap-3 font-serif text-5xl leading-none"><span className="rounded-2xl p-0.5" style={{ background: p.bg }}><IconTile icon={p.icon} size="lg" /></span>{tr(p.title)}</h1>;
+}
+
 /* ---------------- reciter with words lighting up ---------------- */
 type Track = { url: string; from: number; to: number; words: number[][] };
 const trackCache = new Map<string, Promise<{ url: string; verses: Record<number, { from: number; to: number; words?: number[][]; url?: string }> }>>();
@@ -1658,7 +1679,7 @@ function QuranPack({ onBack }: { onBack: () => void }) {
 
   if (choosingSurah) return <div className="iq-rise">
     <Button variant="outline" onClick={() => setChoosingSurah(false)}>← {tr("Qur’an")}</Button>
-    <h1 className="mt-4 font-serif text-4xl">📿 {tr("Pick the next verse: which surah?")}</h1>
+    <h1 className="mt-4 flex items-center gap-3 font-serif text-4xl"><span className="rounded-xl" style={{ background: packOf("quran").bg }}><IconTile icon={ChevronsDown} /></span>{tr("Pick the next verse: which surah?")}</h1>
     <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
       <button onClick={() => { setChoosingSurah(false); setMode({ id: "chain", title: "Pick the next verse", emoji: "📿", blurb: "" }); }} className="border-2 border-foreground bg-primary p-3 font-bold">🎲 {tr("Surprise me")}</button>
       {levelSurahs(level).filter((s) => s.ayahs >= 3).map((s) => <button key={s.n} onClick={() => { setSurah(s.n); setChoosingSurah(false); setMode({ id: "chain", title: `${tr("Next verse")} · ${s.name}`, emoji: "📿", blurb: "" }); }}
@@ -1668,10 +1689,10 @@ function QuranPack({ onBack }: { onBack: () => void }) {
 
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">📖 {tr("Qur’an")}</h1>
+    <PackHead id="quran" />
 
     <div className="mt-5 flex items-center gap-3 border-2 border-foreground bg-secondary p-3 text-secondary-foreground shadow-brutal">
-      <span className="text-3xl">🏆</span>
+      <IconTile icon={Trophy} />
       <span className="min-w-0 flex-1"><b className="block font-serif text-xl leading-tight">{tr("Daily challenge")}</b>
         <span className="text-xs opacity-90">{played !== null ? tr("You scored {s}/{n} today · new one tomorrow", { s: played, n: DAILY_N }) : tr("{n} questions · one try a day", { n: DAILY_N })}</span></span>
       {played === null
@@ -1687,10 +1708,8 @@ function QuranPack({ onBack }: { onBack: () => void }) {
     {QURAN_GROUPS.map(([group, modes]) => <section key={group} className="mt-6">
       <h2 className="font-serif text-3xl">{tr(group)}</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">{modes.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); if (m.id === "chain") setChoosingSurah(true); else setMode(m); }}
-        className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-        <span className="text-4xl">{m.emoji}</span>
-        <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-        <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+        className={modeCard} style={{ background: packOf("quran").bg }}>
+        <ModeFace m={m} />
       </button>)}</div>
     </section>)}
   </div>;
@@ -1758,17 +1777,15 @@ function QiraahPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => qiraahSession(mode.id, level)} xpLevel="Beginner" topic={`Qira’ah: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🔤 {tr("Qira’ah")}</h1>
+    <PackHead id="qiraah" />
     <p className="mt-2 text-muted-foreground">{tr("Reading practice (Nour al-Bayan)")}</p>
     <div className="mt-5 border-2 border-foreground bg-background p-4">
       <p className="text-xs font-bold uppercase">{tr("Level")}</p>
       <div className="mt-2 flex flex-wrap gap-2">{QLEVELS.map(([id, label]) => <Button key={id} size="sm" variant={level === id ? "default" : "outline"} onClick={() => setLevel(id)}>{tr(label)}</Button>)}</div>
     </div>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{QIRAAH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("qiraah").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1810,13 +1827,11 @@ function DuaPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => duaSession(mode.id)} xpLevel="Beginner" topic={`Dua: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🤲 {tr("Duʿa & Adhkar")}</h1>
+    <PackHead id="dua" />
     <p className="mt-2 text-muted-foreground">{tr("Authentic duʿas for every day")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{DUA_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("dua").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1827,13 +1842,11 @@ function FiqhPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => fiqhSession(mode.id)} xpLevel="Beginner" topic={`Fiqh: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🕌 {tr("Fiqh")}</h1>
+    <PackHead id="fiqh" />
     <p className="mt-2 text-muted-foreground">{tr("Rulings the four madhhabs agree on")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{FIQH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("fiqh").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1844,13 +1857,11 @@ function SeerahPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => seerahSession(mode.id)} xpLevel="Beginner" topic={`Seerah: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🌙 {tr("Seerah")}</h1>
+    <PackHead id="seerah" />
     <p className="mt-2 text-muted-foreground">{tr("The life of the Prophet ﷺ")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{SEERAH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("seerah").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1862,13 +1873,11 @@ function ArabiyyahPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => loadArabiyyahMeanings(appLang).then(() => arabiyyahSession(mode.id))} xpLevel="Beginner" topic={`Arabiyyah: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">✍️ {tr("Arabiyyah")}</h1>
+    <PackHead id="arabiyyah" />
     <p className="mt-2 text-muted-foreground">{tr("Words of the Qur’an")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{ARABIYYAH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("arabiyyah").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1882,17 +1891,15 @@ function HadithPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => hadithSession(mode.id, only)} xpLevel="Beginner" topic={`Hadith: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">📜 {tr("Hadith")}</h1>
+    <PackHead id="hadith" />
     <p className="mt-2 text-muted-foreground">{tr("Forty Hadith of Imam an-Nawawi")}</p>
     <div className="mt-5 border-2 border-foreground bg-background p-4">
       <p className="text-xs font-bold uppercase">{tr("Questions from")}</p>
       <HadithPicker value={only} onChange={setOnly} open={picking} setOpen={setPicking} />
     </div>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{HADITH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("hadith").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
