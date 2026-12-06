@@ -194,33 +194,30 @@ function StagesView({ cat, subjects, flow, reached, onBack, onOpen, onExam }: { 
   </div>;
 }
 
-/* What a level covers, subject by subject: the admin's syllabus, or the lesson titles if there isn't one yet. */
-function StageSyllabus({ stage, subjects, flow, defaultOpen = false, label = "What you'll learn" }: { stage: string; subjects: Subject[]; flow: Flow; defaultOpen?: boolean; label?: string }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const rows = subjects.filter((x) => x.stages.includes(stage)).map((x) => {
-    const syl = x.syllabus?.[stage]; const list = topics(syl);
-    return { id: x.id, name: x.name, nameAr: x.nameAr, items: list.length ? list : flow.lessonsOf(x.id, stage).map((l) => l.title), pdf: syl?.pdfUrl };
-  }).filter((r) => r.items.length || r.pdf);
-  if (!rows.length) return null;
+/* The syllabus PDF, opened in the app the same way everywhere (inside the subject and on a locked subject). */
+function SyllabusPdf({ url, defaultOpen = false }: { url: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen); const [page, setPage] = useState(1);
   return <div>
-    <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 text-sm font-semibold underline"><ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} /> {label}</button>
-    {open && <div className="mt-2 grid gap-3 border-2 border-foreground bg-background p-3 text-sm">{rows.map((r) => <div key={r.id}>
-      <b className="block">{r.name} {r.nameAr && <span dir="rtl" className="font-normal text-muted-foreground">{r.nameAr}</span>}</b>
-      {r.pdf ? <div className="mt-2 border-2 border-foreground"><Suspense fallback={<p className="p-4 text-sm">Opening…</p>}><PdfReader url={r.pdf} startPage={1} onPage={() => {}} /></Suspense></div>
-        : <ol className="mt-1 list-decimal space-y-0.5 ps-5 text-muted-foreground">{r.items.map((t, i) => <li key={i}>{t}</li>)}</ol>}
-    </div>)}</div>}
+    <Button size="sm" variant="outline" onClick={() => setOpen(!open)}><FileText /> {open ? "Hide syllabus" : "Open syllabus"}</Button>
+    {open && <div className="mt-3 border-2 border-foreground"><Suspense fallback={<p className="p-4 text-sm">Opening…</p>}><PdfReader url={url} startPage={page} onPage={(p) => setPage(p)} /></Suspense></div>}
   </div>;
 }
 
-/* The skip test on a locked level: only shown once the admin has made that test. */
+/* An exam's details as small chips: questions, time, pass mark, retry wait. */
+function ExamFacts({ exam, retry = true }: { exam: Exam; retry?: boolean }) {
+  const facts = [`${Math.min(exam.perAttempt || exam.questions.length, exam.questions.length)} questions`, exam.minutes ? `${exam.minutes} min` : "No time limit", `Pass mark ${Math.max(90, exam.passMark)}%`, retry && exam.waitDays ? `Retry after ${exam.waitDays} day${exam.waitDays > 1 ? "s" : ""}` : ""].filter(Boolean);
+  return <div className="flex flex-wrap gap-1.5">{facts.map((f) => <span key={f} className="rounded-full border-2 border-current px-2.5 py-0.5 text-xs font-bold">{f}</span>)}</div>;
+}
+
+/* The skip test on a locked subject: only shown once the admin has made that test. */
 function SkipTest({ examId, title, sub, onExam }: { examId: string; title: string; sub: string; onExam: (id: string) => void }) {
   const exam = useExam(examId);
   if (!exam) return null;
-  return <div className="border-t-2 border-dashed border-foreground/40 pt-3">
+  return <div className="grid gap-2 border-t-2 border-dashed border-foreground/40 pt-3">
     <p className="text-sm font-semibold">{title}</p>
     <p className="text-xs text-muted-foreground">{sub}</p>
-    <p className="mt-1 text-xs font-semibold">{[`${Math.min(exam.perAttempt || exam.questions.length, exam.questions.length)} questions`, exam.minutes ? `${exam.minutes} min` : "", `pass mark ${Math.max(90, exam.passMark)}%`, exam.waitDays ? `retry after ${exam.waitDays} day${exam.waitDays > 1 ? "s" : ""}` : "you can try again"].filter(Boolean).join(" · ")}</p>
-    <Button size="sm" variant="outline" className="mt-2" onClick={() => onExam(examId)}>Take the skip test</Button>
+    <ExamFacts exam={exam} />
+    <Button size="sm" className="w-full sm:w-auto" onClick={() => onExam(examId)}>Take the skip test</Button>
   </div>;
 }
 
@@ -245,7 +242,7 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
         {s.nameAr && <p dir="rtl" className="text-lg text-muted-foreground">{s.nameAr}</p>}
         <p className="mt-3 text-sm font-semibold">Finish {s.name} in {prev?.name} to open it.</p>
       </button>
-        <StageSyllabus stage={stage} subjects={[s]} flow={flow} label="Syllabus" />
+        {s.syllabus?.[stage]?.pdfUrl && <SyllabusPdf url={s.syllabus[stage]!.pdfUrl!} />}
         {prev && <SkipTest examId={subjectExamId(s.id, prev.id)} title={`Already know ${s.name} in ${prev.name}?`} sub={`Pass a short test to open ${s.name} here.`} onExam={onExam} />}</div>;
       return <div key={s.id}><button onClick={() => onSubject(s.id)} className="flex w-full items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-card p-3.5 text-left shadow-[0_4px_0_var(--foreground)] sm:hidden">
         <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-[#1c1a17]"><BookOpen className="size-6" /></span>
@@ -290,7 +287,7 @@ function SubjectView({ cat, stage, subject, lessons, done, results, uid, flow, p
       {(list.length > 0 || s?.pdfUrl) && <button onClick={() => { setSyl(!syl); setPdf(!syl); }} className="mt-3 flex items-center gap-1 text-sm font-semibold underline"><ChevronDown className={cn("size-4 transition-transform", syl && "rotate-180")} /> Syllabus</button>}
       {syl && <div className="mt-2">
         {!s?.pdfUrl && list.length > 0 && <ol className="grid gap-1 text-sm">{list.map((t, i) => <li key={`${i}-${t}`}>{i + 1}. {t}</li>)}</ol>}
-        {s?.pdfUrl && <div className="mt-3 border-2 border-foreground"><Suspense fallback={<p className="p-4 text-sm">Opening…</p>}><PdfReader url={s.pdfUrl} startPage={page} onPage={(p) => setPage(p)} /></Suspense></div>}
+        {s?.pdfUrl && <SyllabusPdf url={s.pdfUrl} defaultOpen />}
       </div>}
     </div>
 
@@ -311,12 +308,14 @@ function SubjectView({ cat, stage, subject, lessons, done, results, uid, flow, p
           onOpen={(l) => (!canAccess(l.id, l.tier as Lesson["tier"]) ? toast("This lesson is for Premium members.") : onLesson(l.id))}
           certificate={flow.complete(subject.id, stage) ? "earned" : "locked"} />}
 
-    {exam && <div className={cn("mt-6 flex flex-wrap items-center gap-4 border-2 border-foreground p-5 shadow-brutal", r?.passed ? "bg-secondary text-secondary-foreground" : "bg-card")}>
-      <GraduationCap className="size-9 shrink-0" />
-      <div className="min-w-0 flex-1"><h2 className="font-serif text-2xl">{subject.name} exam</h2>
-        <p className="text-sm">{r?.passed ? `Passed · best score ${r.best}%` : allDone ? `Pass mark ${Math.max(90, exam.passMark)}%${r ? ` · best so far ${r.best}%` : ""}` : `Already know ${subject.name} in ${stageName(cat, stage)}? Pass this test to skip the lessons and open the next level.`}</p>
-        {!r?.passed && !allDone && <p className="mt-1 text-xs font-semibold">{[`${Math.min(exam.perAttempt || exam.questions.length, exam.questions.length)} questions`, exam.minutes ? `${exam.minutes} min` : "", `pass mark ${Math.max(90, exam.passMark)}%`, exam.waitDays ? `retry after ${exam.waitDays} day${exam.waitDays > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</p>}</div>
-      {!r?.passed && <Button onClick={() => onExam(exam.id)}>{allDone ? (r ? "Try again" : "Take the exam") : "Take the skip test"}</Button>}
+    {exam && <div className={cn("mt-6 grid gap-4 rounded-2xl border-2 border-foreground p-5 shadow-brutal", r?.passed ? "bg-secondary text-secondary-foreground" : "bg-card")}>
+      <div className="flex items-center gap-3">
+        <span className="grid size-12 shrink-0 place-items-center rounded-xl border-2 border-foreground bg-primary text-[#1c1a17] shadow-brutal-sm"><GraduationCap className="size-6" /></span>
+        <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide opacity-70">{r?.passed ? "Passed ✓" : allDone ? "Final exam" : "Skip test"}</p><h2 className="font-serif text-2xl leading-tight">{subject.name} exam</h2></div>
+      </div>
+      <p className="text-sm">{r?.passed ? `Best score ${r.best}%. The next level of ${subject.name} is open.` : allDone ? `You've finished the lessons. Pass this to open the next level.${r ? ` Best so far ${r.best}%.` : ""}` : `Already know ${subject.name} in ${stageName(cat, stage)}? Pass this test to skip the lessons and open the next level.`}</p>
+      {!r?.passed && <ExamFacts exam={exam} retry={!allDone} />}
+      {!r?.passed && <Button size="lg" className="w-full" onClick={() => onExam(exam.id)}>{allDone ? (r ? "Try again" : "Take the exam") : "Take the skip test"}</Button>}
     </div>}
   </div>;
 }
