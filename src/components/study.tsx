@@ -220,6 +220,7 @@ function SkipTest({ examId, prevName, onExam }: { examId: string; prevName: stri
   return <div className="border-t-2 border-dashed border-foreground/40 pt-3">
     <p className="text-sm font-semibold">Already know {prevName}?</p>
     <p className="text-xs text-muted-foreground">Pass a short test to skip straight to this level.</p>
+    <p className="mt-1 text-xs font-semibold">{[`${Math.min(exam.perAttempt || exam.questions.length, exam.questions.length)} questions`, exam.minutes ? `${exam.minutes} min` : "", `pass mark ${exam.passMark}%`, exam.waitDays ? `retry after ${exam.waitDays} day${exam.waitDays > 1 ? "s" : ""}` : "you can try again"].filter(Boolean).join(" · ")}</p>
     <Button size="sm" variant="outline" className="mt-2" onClick={() => onExam(examId)}>Take the skip test</Button>
   </div>;
 }
