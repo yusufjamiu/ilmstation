@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { GraduationCap, Pencil, Plus, Trash2, Trophy } from "lucide-react";
+import { GraduationCap, Pencil, Plus, Trash2, Trophy, Upload } from "lucide-react";
 import { collection, doc, getDoc, onSnapshot, query, where, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,46 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
     } catch { toast.error("Couldn't save. Check you are an admin."); }
   };
 
+  /* Import questions from a .json file: { passMark?, minutes?, perAttempt?, waitDays?, questions: [...] } or just the list.
+     mcq: { type, q, options, answer: index } · tf: { type, q, answer: true|false } · fill: { type, q, answer: "a|b" } · why is optional. */
+  const importFile = async (file?: File) => {
+    if (!file || !form) return;
+    try {
+      const raw = JSON.parse(await file.text()) as unknown;
+      const box = (Array.isArray(raw) ? { questions: raw } : raw) as Record<string, unknown>;
+      const list = Array.isArray(box.questions) ? box.questions as Record<string, unknown>[] : [];
+      const qs: Q[] = [];
+      list.forEach((x, n) => {
+        const q = String(x.q ?? "").trim(), why = x.why ? String(x.why) : "", bad = () => { throw new Error(`Question ${n + 1} isn't complete`); };
+        if (!q) bad();
+        if (x.type === "mcq") {
+          const options = Array.isArray(x.options) ? x.options.map(String) : [];
+          const answer = Number(x.answer);
+          if (options.length < 2 || !Number.isInteger(answer) || answer < 0 || answer >= options.length) bad();
+          qs.push({ id: newId() + n, type: "mcq", q, options, answer, why });
+        } else if (x.type === "tf") {
+          if (typeof x.answer !== "boolean") bad();
+          qs.push({ id: newId() + n, type: "tf", q, answer: x.answer as boolean, why });
+        } else if (x.type === "fill") {
+          if (!String(x.answer ?? "").trim()) bad();
+          qs.push({ id: newId() + n, type: "fill", q, answer: String(x.answer), why });
+        } else bad();
+      });
+      if (!qs.length) { toast.error("No questions found in that file"); return; }
+      const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+      setForm({
+        ...form,
+        title: typeof box.title === "string" && box.title.trim() ? box.title.trim() : form.title,
+        passMark: Math.min(100, Math.max(90, num(box.passMark, form.passMark))),
+        minutes: Math.max(0, num(box.minutes, form.minutes)),
+        perAttempt: Math.max(1, num(box.perAttempt, form.perAttempt)),
+        waitDays: Math.max(0, num(box.waitDays, form.waitDays)),
+        questions: [...form.questions, ...qs],
+      });
+      toast.success(`${qs.length} questions added. Check them, then Save.`);
+    } catch (e) { toast.error((e as Error).message.startsWith("Question") ? (e as Error).message : "That file isn't a questions file (.json)"); }
+  };
+
   const setQ = (i: number, q: Q) => setForm((f) => f && { ...f, questions: f.questions.map((x, k) => (k === i ? q : x)) });
   const row = (id: string, label: string, kind: Exam["kind"], subject?: Subject) => { const e = exams[id]; return <article key={id} className="flex flex-wrap items-center gap-3 border-2 border-foreground bg-card p-4 shadow-brutal-sm">
     {kind === "promotion" ? <Trophy className="size-6" /> : <GraduationCap className="size-6" />}
@@ -118,6 +158,8 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
               <Button size="sm" variant="outline" onClick={() => setForm({ ...form, questions: [...form.questions, { id: newId(), type: "mcq", q: "", options: ["", "", "", ""], answer: 0 }] })}><Plus /> Multiple choice</Button>
               <Button size="sm" variant="outline" onClick={() => setForm({ ...form, questions: [...form.questions, { id: newId(), type: "tf", q: "", answer: true }] })}><Plus /> True / false</Button>
               <Button size="sm" variant="outline" onClick={() => setForm({ ...form, questions: [...form.questions, { id: newId(), type: "fill", q: "", answer: "" }] })}><Plus /> Fill in the blank</Button>
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"><Upload className="size-4" /> Import questions (.json)
+                <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
             </div>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>Cancel</Button><Button onClick={() => void save(form)}>Save</Button></DialogFooter>
