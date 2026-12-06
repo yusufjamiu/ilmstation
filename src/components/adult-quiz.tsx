@@ -1621,7 +1621,7 @@ export function AdultGames() {
       <span aria-hidden dir="rtl" lang="ar" className="pointer-events-none absolute -bottom-10 right-1 -z-10 font-arabic text-[9.5rem] leading-none text-[#1c1a17] opacity-[0.09] transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110">{p.mark}</span>
       <span className="flex items-start justify-between gap-2">
         <span className="grid size-12 place-items-center rounded-2xl border-[2.5px] border-[#1c1a17] bg-[#fffaf0] shadow-[0_3px_0_#1c1a17] transition-transform group-hover:-rotate-6"><Icon className="size-6" strokeWidth={2.25} /></span>
-        <span className="rounded-full border-2 border-[#1c1a17] bg-[#fffaf0]/80 px-2 py-0.5 text-[11px] font-extrabold tabular-nums">{p.live ? tr("{n} games", { n: p.games }) : tr("Coming soon")}</span>
+        {!p.live && <span className="rounded-full border-2 border-[#1c1a17] bg-[#fffaf0]/80 px-2 py-0.5 text-[11px] font-extrabold">{tr("Coming soon")}</span>}
       </span>
       <span className="mt-4 block">
         <b className="block font-serif text-[1.7rem] leading-[1.05] sm:text-3xl">{tr(p.title)}</b>
