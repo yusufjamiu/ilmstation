@@ -275,12 +275,14 @@ async function groupImage(gi: GroupInfo): Promise<Blob | null> {
   } catch { return null; }
 }
 /* Daily challenge card: same IlmStation look as the duel card (paper, ink outlines, hard shadows). */
-export type DailyInfo = { score: number; total: number; streak: number; name?: string };
+export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number };
 const DCT: Record<string, Record<string, string>> = {
   daily: { en: "DAILY CHALLENGE", ar: "تحدي اليوم", fr: "DÉFI DU JOUR", ur: "آج کا چیلنج", ha: "ƘALUBALEN YAU", id: "TANTANGAN HARIAN", tl: "HAMON NGAYON", bn: "আজকের চ্যালেঞ্জ", ms: "CABARAN HARIAN", yo: "ÌPÈNIJÀ ÒNÍ", ig: "IHE ỊMA AKA TAA" },
   got: { en: "I got", ar: "نتيجتي", fr: "J'ai eu", ur: "میرا اسکور", ha: "Na samu", id: "Skorku", tl: "Nakuha ko", bn: "আমি পেয়েছি", ms: "Skor saya", yo: "Mo gba", ig: "Enwetara m" },
   streak: { en: "{n}-day streak", ar: "{n} أيام متتالية", fr: "{n} jours d'affilée", ur: "{n} دن مسلسل", ha: "Kwana {n} a jere", id: "{n} hari beruntun", tl: "{n} araw sunod-sunod", bn: "টানা {n} দিন", ms: "{n} hari berturut", yo: "Ọjọ́ {n} léraléra", ig: "Ụbọchị {n} n'usoro" },
   mixed: { en: "Qur'an · Hadith · Seerah · Fiqh · Arabiyyah", ar: "القرآن · الحديث · السيرة · الفقه · العربية" },
+  rank: { en: "#{n} today", ar: "المركز {n} اليوم", fr: "{n}e aujourd'hui", ur: "آج نمبر {n}", ha: "Na {n} a yau", id: "Peringkat {n} hari ini", tl: "Ika-{n} ngayon", bn: "আজ #{n}", ms: "Kedudukan {n} hari ini", yo: "Ipò {n} lónìí", ig: "Nke {n} taa" },
+  them: { en: "Can you beat {name}?", ar: "هل تستطيع هزيمة {name}؟", fr: "Peux-tu battre {name} ?", ur: "کیا آپ {name} کو ہرا سکتے ہیں؟", ha: "Za ka iya doke {name}?", id: "Bisakah kamu kalahkan {name}?", tl: "Kaya mo bang talunin si {name}?", bn: "{name}-কে হারাতে পারবে?", ms: "Boleh kalahkan {name}?", yo: "Ṣé o lè borí {name}?", ig: "Ị nwere ike imeri {name}?" },
   me: { en: "Can you beat me?", ar: "هل تستطيع هزيمتي؟", fr: "Peux-tu me battre ?", ur: "کیا آپ مجھے ہرا سکتے ہیں؟", ha: "Za ka iya doke ni?", id: "Bisakah kamu mengalahkanku?", tl: "Kaya mo ba akong talunin?", bn: "আমাকে হারাতে পারবে?", ms: "Boleh kalahkan saya?", yo: "Ṣé o lè borí mi?", ig: "Ị nwere ike imeri m?" },
   perfect: { en: "Perfect score!", ar: "علامة كاملة!", fr: "Score parfait !", ur: "مکمل اسکور!", ha: "Cikakken maki!", id: "Skor sempurna!", tl: "Perpektong iskor!", bn: "পুরো নম্বর!", ms: "Markah penuh!", yo: "Àmì kíkún!", ig: "Akara zuru oke!" },
 };
@@ -322,7 +324,8 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     // the score card: big gold box, "I got", score, then a square per question
     const top = 400, bw = W - 180, bh = 560;
     box(90, top, bw, bh, 40, GOLD, 16);
-    x.fillStyle = INK; x.font = `600 38px ${SANS}`; x.fillText(d.score === d.total ? dct("perfect", lang) : dct("got", lang), W / 2, top + 80);
+    const head = [d.name ?? (d.score === d.total ? dct("perfect", lang) : dct("got", lang)), d.rank ? dct("rank", lang, { n: d.rank }) : ""].filter(Boolean).join("  ·  ");
+    x.fillStyle = INK; fitFont(x, head, bw - 80, 40, "bold", SANS); x.fillText(head, W / 2, top + 80);
     const sc = `${d.score}/${d.total}`; x.direction = "ltr"; x.font = `250px ${SERIF}`; x.fillText(sc, W / 2, top + 250); x.direction = rtl ? "rtl" : "ltr";
     const n = Math.min(d.total, 12), s = 46, gap = 62, w0 = (n - 1) * gap;
     for (let i = 0; i < n; i++) { const bx = W / 2 - w0 / 2 + i * gap - s / 2; const by = top + 410; rr(x, bx + 4, by + 4, s, s, 10); x.fillStyle = INK; x.fill(); rr(x, bx, by, s, s, 10); x.fillStyle = i < d.score ? DEEP : CREAM; x.fill(); x.lineWidth = 4; x.strokeStyle = INK; x.stroke();
@@ -330,11 +333,13 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     x.fillStyle = "rgba(28,26,23,0.75)"; const sub = dct("mixed", lang); fitFont(x, sub, bw - 80, 26, "600", SANS); x.fillText(sub, W / 2, top + 505);
 
     // streak badge hanging off the bottom of the box
+    if (d.streak > 0) {
     const st = `🔥 ${dct("streak", lang, { n: d.streak })}`; x.font = `bold 38px ${SANS}`; const sw = x.measureText(st).width + 70;
     x.save(); x.translate(W / 2, top + bh); x.rotate(-0.03); box(-sw / 2, -38, sw, 76, 38, d.streak >= 7 ? RED : CREAM, 7); x.fillStyle = d.streak >= 7 ? CREAM : INK; x.fillText(st, 0, 2); x.restore();
+    }
 
     // footer
-    x.fillStyle = INK; const beat = dct("me", lang); fitFont(x, beat, W - 200, 66, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1110);
+    x.fillStyle = INK; const beat = d.name ? dct("them", lang, { name: d.name }) : dct("me", lang); fitFont(x, beat, W - 200, 66, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1110);
     const play = dt("play", lang); x.font = `bold 34px ${SANS}`; const pbw = Math.min(W - 200, x.measureText(play).width + 90);
     box(W / 2 - pbw / 2, 1160, pbw, 80, 40, GREEN, 8); x.fillStyle = CREAM; fitFont(x, play, pbw - 50, 34, "bold", SANS); x.fillText(play, W / 2, 1201);
     x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toUpperCase(), W / 2, 1295);
