@@ -4,7 +4,8 @@ import { ArrowLeft, Check, Clock, GraduationCap, Lightbulb, Trophy, X } from "lu
 import { auth } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { Exam, Question } from "@/components/study-data";
+import { qOptions, qText, type Exam, type Question } from "@/components/study-data";
+import { useLanguage } from "@/components/language";
 
 type Mark = { id: string; correct: boolean; why: string };
 type Result = { score: number; passed: boolean; passMark: number; late: boolean; promoted: boolean; marks: Mark[] };
@@ -18,7 +19,11 @@ async function call(body: Record<string, unknown>) {
   return j;
 }
 
+/* True / False buttons in the learner's language */
+const TF: Record<string, [string, string]> = { ar: ["صح", "خطأ"], fr: ["Vrai", "Faux"], ur: ["درست", "غلط"], ha: ["Gaskiya", "Ƙarya"], id: ["Benar", "Salah"], ms: ["Betul", "Salah"], tl: ["Tama", "Mali"], yo: ["Òótọ́", "Irọ́"], ig: ["Eziokwu", "Ụgha"], bn: ["সত্য", "মিথ্যা"] };
+
 export function ExamRunner({ exam, onExit }: { exam: Exam; onExit: () => void }) {
+  const { lang } = useLanguage();   // questions show in the learner's app language when the admin added that translation
   const [phase, setPhase] = useState<"intro" | "loading" | "taking" | "sending" | "done">("intro");
   const [qs, setQs] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, number | boolean | string>>({});
@@ -39,7 +44,7 @@ export function ExamRunner({ exam, onExit }: { exam: Exam; onExit: () => void })
   };
   const submit = async () => {
     setPhase("sending");
-    try { setResult((await call({ action: "submit", examId: exam.id, answers })) as unknown as Result); setPhase("done"); }
+    try { setResult((await call({ action: "submit", examId: exam.id, answers, lang })) as unknown as Result); setPhase("done"); }
     catch (e) { toast.error((e as Error).message); setPhase("taking"); }
   };
 
@@ -81,7 +86,7 @@ export function ExamRunner({ exam, onExit }: { exam: Exam; onExit: () => void })
         {early && !result.passed && <p className="mt-1 text-sm">You can try skipping ahead again after the waiting time.</p>}
       </div>
       <ol className="mt-5 grid gap-2">{qs.map((q, n) => { const m = byId.get(q.id); return <li key={q.id} className="border-2 border-foreground bg-card p-3">
-        <p className="flex items-start gap-2 font-semibold">{m?.correct ? <Check className="size-5 shrink-0 text-secondary" /> : <X className="size-5 shrink-0 text-destructive" />}<span dir="auto">{n + 1}. {q.q}</span></p>
+        <p className="flex items-start gap-2 font-semibold">{m?.correct ? <Check className="size-5 shrink-0 text-secondary" /> : <X className="size-5 shrink-0 text-destructive" />}<span dir="auto">{n + 1}. {qText(q, lang)}</span></p>
         {m?.why && <p className="mt-1 flex items-start gap-2 text-sm text-muted-foreground"><Lightbulb className="size-4 shrink-0" />{m.why}</p>}
       </li>; })}</ol>
       <div className="mt-5 text-center"><Button onClick={onExit}>Done</Button></div>
@@ -94,11 +99,11 @@ export function ExamRunner({ exam, onExit }: { exam: Exam; onExit: () => void })
       <span className="flex items-center gap-3 text-sm font-bold tabular-nums">{answered}/{qs.length} answered{ends > 0 && <span className={cn("flex items-center gap-1", left < 60 && "text-destructive")}><Clock className="size-4" />{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>}</span>
     </div>
     <ol className="mt-4 grid gap-4">{qs.map((q, n) => <li key={q.id} className="border-2 border-foreground bg-card p-4 shadow-brutal-sm">
-      <p dir="auto" className="font-serif text-2xl">{n + 1}. {q.q}</p>
-      {q.type === "mcq" && <div className="mt-3 grid gap-2">{q.options.map((o, k) => <button key={k} type="button" onClick={() => setAnswers({ ...answers, [q.id]: k })}
+      <p dir="auto" className="font-serif text-2xl">{n + 1}. {qText(q, lang)}</p>
+      {q.type === "mcq" && <div className="mt-3 grid gap-2">{qOptions(q, lang).map((o, k) => <button key={k} type="button" onClick={() => setAnswers({ ...answers, [q.id]: k })}
         className={cn("min-h-12 border-2 border-foreground px-3 text-left", answers[q.id] === k ? "bg-primary" : "bg-background hover:bg-muted")} dir="auto">{o}</button>)}</div>}
       {q.type === "tf" && <div className="mt-3 grid grid-cols-2 gap-2">{([true, false] as const).map((v) => <button key={String(v)} type="button" onClick={() => setAnswers({ ...answers, [q.id]: v })}
-        className={cn("min-h-12 border-2 border-foreground", answers[q.id] === v ? "bg-primary" : "bg-background hover:bg-muted")}>{v ? "True" : "False"}</button>)}</div>}
+        className={cn("min-h-12 border-2 border-foreground", answers[q.id] === v ? "bg-primary" : "bg-background hover:bg-muted")}>{TF[lang]?.[v ? 0 : 1] ?? (v ? "True" : "False")}</button>)}</div>}
       {q.type === "fill" && <input dir="auto" value={String(answers[q.id] ?? "")} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} aria-label={`Answer ${n + 1}`} className="mt-3 min-h-12 w-full border-2 border-foreground bg-background px-3 outline-none" />}
     </li>)}</ol>
     <div className="mt-5 flex justify-end gap-2">

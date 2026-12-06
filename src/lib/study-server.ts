@@ -68,7 +68,7 @@ export async function handleStudyExam(request: Request): Promise<Response> {
   if (!a) return json({ error: "Server not set up" }, 500);
   let uid: string;
   try { uid = (await a.auth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""))).uid; } catch { return json({ error: "Not signed in" }, 401); }
-  const body = (await request.json().catch(() => ({}))) as { action?: string; examId?: string; answers?: Record<string, unknown>; category?: string; stage?: string };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; examId?: string; answers?: Record<string, unknown>; category?: string; stage?: string; lang?: string };
   if (body.action === "stage-complete") return stageComplete(a.db, uid, String(body.category ?? "").slice(0, 100), String(body.stage ?? "").slice(0, 100));
   const examId = String(body.examId ?? "").slice(0, 200);
   if (!examId) return json({ error: "Missing exam" }, 400);
@@ -102,7 +102,8 @@ export async function handleStudyExam(request: Request): Promise<Response> {
     const marks = ids.map((id) => {
       const k = keys.get(id);
       const given = answers[id] as number | boolean | string | undefined;
-      return { id, correct: !late && !!k && isRight(k.answer, given), why: k?.why ?? "" };
+      const lang = typeof body.lang === "string" ? body.lang : "";
+      return { id, correct: !late && !!k && isRight(k.answer, given), why: (lang && k?.whyTr?.[lang]) || k?.why || "" };
     });
     const score = Math.round((marks.filter((m) => m.correct).length / Math.max(1, ids.length)) * 100);
     const passed = score >= Math.max(90, exam.passMark); // 90% is the minimum to pass any exam

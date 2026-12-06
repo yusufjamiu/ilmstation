@@ -44,6 +44,8 @@ export type Syllabus = {
   outline: string;
   /** Optional full syllabus document. */
   pdfUrl?: string;
+  /** The same document in other app languages, keyed by language code ("fr", "ar"…). Learners get theirs, else pdfUrl. */
+  pdfUrls?: Record<string, string>;
   updatedAt?: number;
 };
 
@@ -131,11 +133,18 @@ export const isHtmlLesson = (l: Pick<Lesson, "kind" | "screens">) => (l.kind ? l
    Promotion exam id: promo__<categoryId>__<stage>  — passing it opens the next stage.
    Anyone can take a promotion exam early to skip ahead, once every `waitDays` days. */
 
+/** A question's text in other app languages; options stay in the same order, so the answer index is the same. */
+export type QTr = Record<string, { q?: string; options?: string[] }>;
 export type Question =
-  | { id: string; type: "mcq"; q: string; options: string[] }
-  | { id: string; type: "tf"; q: string }
-  | { id: string; type: "fill"; q: string };
-export type Key = { id: string; answer: number | boolean | string; why?: string };
+  | { id: string; type: "mcq"; q: string; options: string[]; tr?: QTr }
+  | { id: string; type: "tf"; q: string; tr?: QTr }
+  | { id: string; type: "fill"; q: string; tr?: QTr };
+export type Key = { id: string; answer: number | boolean | string; why?: string; whyTr?: Record<string, string> };
+/** The question and options in the learner's language (English if not translated). */
+export const qText = (q: Question, lang: string) => q.tr?.[lang]?.q || q.q;
+export const qOptions = (q: Question, lang: string) => { if (q.type !== "mcq") return []; const t = q.tr?.[lang]?.options; return t && t.length === q.options.length ? t : q.options; };
+/** The syllabus PDF in the learner's language, else the main one. */
+export const sylPdf = (s: Syllabus | undefined, lang: string) => s?.pdfUrls?.[lang] || s?.pdfUrl || "";
 export type Exam = {
   id: string; kind: "subject" | "promotion"; category: string; stage: string; subjectId?: string;
   title: string; passMark: number; minutes: number; perAttempt: number; waitDays: number;

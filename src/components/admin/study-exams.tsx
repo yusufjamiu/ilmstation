@@ -11,7 +11,7 @@ import { Choice, Field, inputCls, Pill, useAudit } from "./ui";
 /* Questions are saved to studyExams (readable by learners, no answers) and the answers to
    studyExamKeys (admins only). The server marks every attempt. */
 
-type Q = Question & { answer: number | boolean | string; why?: string };
+type Q = Question & { answer: number | boolean | string; why?: string; whyTr?: Record<string, string> };
 type Form = Omit<Exam, "questions"> & { questions: Q[]; isNew: boolean };
 const newId = () => `q-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -41,7 +41,7 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
     const e = exams[id];
     if (e) {
       const keys = new Map((((await getDoc(doc(db, "studyExamKeys", id))).get("keys") as Key[] | undefined) ?? []).map((k) => [k.id, k]));
-      setForm({ ...e, isNew: false, questions: e.questions.map((q) => ({ ...q, answer: keys.get(q.id)?.answer ?? (q.type === "tf" ? true : q.type === "mcq" ? 0 : ""), why: keys.get(q.id)?.why ?? "" })) });
+      setForm({ ...e, isNew: false, questions: e.questions.map((q) => ({ ...q, answer: keys.get(q.id)?.answer ?? (q.type === "tf" ? true : q.type === "mcq" ? 0 : ""), why: keys.get(q.id)?.why ?? "", whyTr: keys.get(q.id)?.whyTr })) });
       return;
     }
     setForm({
@@ -57,8 +57,9 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
     if (!f.questions.length) { toast.error("Add at least one question"); return; }
     if (f.questions.some((q) => !q.q.trim() || (q.type === "mcq" && q.options.some((o) => !o.trim())) || (q.type === "fill" && !String(q.answer).trim()))) { toast.error("Fill in every question, option and answer"); return; }
     const { isNew, questions, ...rest } = f;
-    const pub: Question[] = questions.map((q) => (q.type === "mcq" ? { id: q.id, type: q.type, q: q.q, options: q.options } : { id: q.id, type: q.type, q: q.q }));
-    const keys: Key[] = questions.map((q) => ({ id: q.id, answer: q.answer, ...(q.why ? { why: q.why } : {}) }));
+    // translations (tr, whyTr) are kept so learners see the exam in their app language
+    const pub: Question[] = questions.map((q) => ({ ...(q.type === "mcq" ? { id: q.id, type: q.type, q: q.q, options: q.options } : { id: q.id, type: q.type, q: q.q }), ...(q.tr ? { tr: q.tr } : {}) }) as Question);
+    const keys: Key[] = questions.map((q) => ({ id: q.id, answer: q.answer, ...(q.why ? { why: q.why } : {}), ...(q.whyTr ? { whyTr: q.whyTr } : {}) }));
     try {
       const b = writeBatch(db);
       b.set(doc(db, "studyExams", f.id), JSON.parse(JSON.stringify({ ...rest, title: f.title.trim(), questions: pub })));
@@ -81,18 +82,20 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
       const qs: Q[] = [];
       list.forEach((x, n) => {
         const q = String(x.q ?? "").trim(), why = x.why ? String(x.why) : "", bad = () => { throw new Error(`Question ${n + 1} isn't complete`); };
+        // other languages: tr = { fr: { q, options } }, whyTr = { fr: "…" }
+        const extra = { ...(x.tr && typeof x.tr === "object" ? { tr: x.tr as Q["tr"] } : {}), ...(x.whyTr && typeof x.whyTr === "object" ? { whyTr: x.whyTr as Record<string, string> } : {}) };
         if (!q) bad();
         if (x.type === "mcq") {
           const options = Array.isArray(x.options) ? x.options.map(String) : [];
           const answer = Number(x.answer);
           if (options.length < 2 || !Number.isInteger(answer) || answer < 0 || answer >= options.length) bad();
-          qs.push({ id: newId() + n, type: "mcq", q, options, answer, why });
+          qs.push({ id: newId() + n, type: "mcq", q, options, answer, why, ...extra });
         } else if (x.type === "tf") {
           if (typeof x.answer !== "boolean") bad();
-          qs.push({ id: newId() + n, type: "tf", q, answer: x.answer as boolean, why });
+          qs.push({ id: newId() + n, type: "tf", q, answer: x.answer as boolean, why, ...extra });
         } else if (x.type === "fill") {
           if (!String(x.answer ?? "").trim()) bad();
-          qs.push({ id: newId() + n, type: "fill", q, answer: String(x.answer), why });
+          qs.push({ id: newId() + n, type: "fill", q, answer: String(x.answer), why, ...extra });
         } else bad();
       });
       if (!qs.length) { toast.error("No questions found in that file"); return; }
@@ -147,6 +150,7 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
             <ol className="grid gap-2">{form.questions.map((q, i) => <li key={q.id} className="grid gap-2 border-2 border-foreground bg-card p-3">
               <div className="flex items-center gap-2"><span className="text-xs font-bold uppercase">Q{i + 1} · {q.type === "mcq" ? "Multiple choice" : q.type === "tf" ? "True / false" : "Fill in the blank"}</span>
                 <Button size="icon" variant="outline" className="ml-auto" aria-label="Remove question" onClick={() => setForm({ ...form, questions: form.questions.filter((_, k) => k !== i) })}><Trash2 /></Button></div>
+              {q.tr && Object.keys(q.tr).length > 0 && <p className="text-xs text-muted-foreground">Also in: {Object.keys(q.tr).join(", ")} · edit the English text and these translations stay as they are</p>}
               <input dir="auto" aria-label="Question" className={inputCls} value={q.q} onChange={(e) => setQ(i, { ...q, q: e.target.value })} placeholder="Question" />
               {q.type === "mcq" && q.options.map((o, k) => <label key={k} className="flex items-center gap-2"><input type="radio" checked={q.answer === k} onChange={() => setQ(i, { ...q, answer: k })} aria-label="Right answer" />
                 <input dir="auto" className={inputCls} value={o} onChange={(e) => setQ(i, { ...q, options: q.options.map((x, j) => (j === k ? e.target.value : x)) })} placeholder={`Option ${k + 1}`} /></label>)}

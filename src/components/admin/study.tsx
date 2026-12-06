@@ -229,6 +229,28 @@ function Subjects({ cats }: { cats: Category[] }) {
       () => { void getDownloadURL(task.snapshot.ref).then((url) => { setSyl({ pdfUrl: url }); setBusy(""); toast.success("Syllabus file uploaded"); }); });
   };
 
+  /* Syllabus PDFs in several languages at once. The language comes from the end of each file name:
+     "…-syllabus-fr.pdf" → French. The English one ("-en") is also the main PDF. Learners open the one in their app language. */
+  const uploadPdfs = async (files: File[]) => {
+    if (!form || !stage || !files.length) return;
+    const urls: Record<string, string> = {}; const skipped: string[] = [];
+    for (let n = 0; n < files.length; n++) {
+      const f = files[n]!; const lang = f.name.match(/-([a-z]{2,3})\.pdf$/i)?.[1]?.toLowerCase();
+      if (!lang) { skipped.push(f.name); continue; }
+      if (f.size > MAX_MB * 1024 * 1024) { skipped.push(f.name); continue; }
+      setBusy(`Uploading syllabus ${n + 1} of ${files.length} (${lang})`);
+      try {
+        const r = ref(storage, `study/${form.id}/${stage}-${lang}.pdf`);
+        await new Promise<void>((ok, bad) => { const t = uploadBytesResumable(r, f, { contentType: "application/pdf" }); t.on("state_changed", undefined, bad, () => ok()); });
+        urls[lang] = await getDownloadURL(r);
+      } catch { skipped.push(f.name); }
+    }
+    setBusy("");
+    if (Object.keys(urls).length) setForm((cur) => cur && { ...cur, syllabus: { ...cur.syllabus, [stage]: { ...{ outline: "" }, ...cur.syllabus[stage], pdfUrls: { ...cur.syllabus[stage]?.pdfUrls, ...urls }, ...(urls.en ? { pdfUrl: urls.en } : {}), updatedAt: Date.now() } } });
+    if (Object.keys(urls).length) toast.success(`${Object.keys(urls).length} syllabus PDFs uploaded. Press Save.`);
+    if (skipped.length) toast.error(`Skipped (name must end in -en.pdf, -fr.pdf…): ${skipped.join(", ")}`);
+  };
+
   const save = async (f: Form) => {
     if (!f.name.trim()) { toast.error("Add a subject name"); return; }
     if (!f.stages.length) { toast.error("Pick at least one stage"); return; }
@@ -324,6 +346,12 @@ function Subjects({ cats }: { cats: Category[] }) {
                 <label className="inline-flex cursor-pointer items-center gap-2 border-2 border-foreground px-3 py-2 text-sm font-semibold"><Upload className="size-4" /> {syl?.pdfUrl ? "Replace" : "Upload"} PDF (optional)<input type="file" accept="application/pdf" className="hidden" disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadPdf(f); }} /></label>
                 {syl?.pdfUrl && <Button size="sm" variant="outline" onClick={() => setSyl({ pdfUrl: "" })}>Remove</Button>}
               </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 border-2 border-foreground px-3 py-2 text-sm font-semibold"><Upload className="size-4" /> Upload PDFs in all languages<input type="file" accept="application/pdf" multiple className="hidden" disabled={!!busy} onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; void uploadPdfs(fs); }} /></label>
+                {syl?.pdfUrls && Object.keys(syl.pdfUrls).length > 0 && <span className="text-xs text-muted-foreground">In: {Object.keys(syl.pdfUrls).sort().join(", ")}</span>}
+                {syl?.pdfUrls && Object.keys(syl.pdfUrls).length > 0 && <Button size="sm" variant="outline" onClick={() => setSyl({ pdfUrls: {} })}>Remove languages</Button>}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Pick all the files at once. Each name must end with its language: -en.pdf, -fr.pdf, -ar.pdf… Learners open the one in their app language.</p>
             </fieldset>}
 
             <fieldset className="border-2 border-foreground p-3"><legend className="px-1 text-xs font-bold uppercase">Status</legend>
