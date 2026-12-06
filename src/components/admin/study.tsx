@@ -19,7 +19,7 @@ import { ExamsManager } from "./study-exams";
 
 const MAX_MB = 50;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-const hasSyl = (s?: Syllabus) => !!(topics(s).length || s?.pdfUrl);
+const hasSyl = (s?: Syllabus) => !!(topics(s).length || s?.pdfUrl || Object.keys(s?.pdfUrls ?? {}).length);
 const ICON_LABEL: Record<IconKey, string> = { graduation: "Graduation cap", languages: "Languages", sprout: "Growth", palette: "Palette", book: "Book", calculator: "Calculator", code: "Code", heart: "Heart", flask: "Science", globe: "Globe" };
 
 async function deleteFolder(r: StorageReference): Promise<void> {
