@@ -35,15 +35,18 @@ async function gate(db: Db, uid: string, exam: Exam, results: Results): Promise<
   const reached = reachedIndex(results, exam.category, stages);
   const last = results.exams?.[exam.id]?.last ?? 0;
 
-  if (exam.kind === "subject") {
-    if (idx > reached) return { ok: false, reason: "Open this stage first." };
+  if (exam.kind === "subject") { // after the lessons, or early as a skip test (then the wait between tries applies)
     const [lessons, prog] = await Promise.all([
       db.collection("studyLessons").where("subjectId", "==", exam.subjectId).where("stage", "==", exam.stage).where("status", "==", "published").get(),
       db.doc(`studyProgress/${uid}`).get(),
     ]);
     const done = (prog.get("done") as Record<string, number> | undefined) ?? {};
-    if (lessons.docs.some((l) => !done[l.id])) return { ok: false, reason: "Finish all the lessons first." };
-    return { ok: true, early: false };
+    const early = lessons.docs.some((l) => !done[l.id]);
+    if (early && last && Date.now() - last < exam.waitDays * DAY) {
+      const days = Math.ceil((last + exam.waitDays * DAY - Date.now()) / DAY);
+      return { ok: false, reason: `You can try the skip test again in ${days} day${days > 1 ? "s" : ""}.` };
+    }
+    return { ok: true, early };
   }
 
   // promotion: normal once every published subject exam in this stage is passed
