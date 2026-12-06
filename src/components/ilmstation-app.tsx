@@ -215,14 +215,14 @@ export function IlmStationApp() {
       <main data-soft className="min-w-0 flex-1 pb-20 lg:pb-0">
         <header data-topbar className="sticky top-0 z-40 -mt-2 mb-2 sm:mb-6 flex items-center justify-between gap-3 bg-background py-2">
           <Button variant="outline" size="icon" className="lg:hidden" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu /></Button>
-          <div className="hidden sm:block"><p className="text-xs font-semibold uppercase text-muted-foreground">{todayLabel()}</p></div>
+          <div className="hidden min-w-0 min-[1180px]:block"><p className="truncate whitespace-nowrap text-xs font-semibold uppercase text-muted-foreground">{todayLabel()}</p></div>
           <div className="ml-auto flex items-center gap-2">
-            <Button variant="outline" className="hidden sm:inline-flex" onClick={() => setStreak(true)}><Flame /> {streakInfo && streakInfo.count > 0 ? `${streakInfo.count} day streak` : "Start your streak"}</Button>
-            {!isKid && <Button variant={premium ? "secondary" : "outline"} className="hidden sm:inline-flex" onClick={() => selectScreen("rewards")}><Crown /> {premium ? "Premium" : "Go Premium"}</Button>}
+            <Button variant="outline" className="hidden whitespace-nowrap sm:inline-flex" aria-label="Streak" onClick={() => setStreak(true)}><Flame /> {streakInfo && streakInfo.count > 0 ? <>{streakInfo.count}<span className="hidden min-[1180px]:inline"> day streak</span></> : <><span className="min-[1180px]:hidden">0</span><span className="hidden min-[1180px]:inline">Start your streak</span></>}</Button>
+            {!isKid && <Button variant={premium ? "secondary" : "outline"} className="hidden whitespace-nowrap sm:inline-flex" aria-label={premium ? "Premium" : "Go Premium"} onClick={() => selectScreen("rewards")}><Crown /> <span className="hidden min-[1180px]:inline">{premium ? "Premium" : "Go Premium"}</span></Button>}
             <LanguageSelect className="h-10 px-2.5" />
             <NotifBell inboxCount={inbox.length} onInbox={() => setNotifications(true)} go={(sc) => selectScreen(sc as Screen)} />
             <span className="contents max-sm:hidden"><ThemeToggle /></span>
-            <Button variant="secondary" data-avatar className="relative max-sm:size-11 max-sm:p-0" aria-label={inbox.length ? `Profile, ${inbox.length} notifications` : "Profile"} onClick={() => selectScreen(profileScreen)}><span className="grid size-6 place-items-center bg-primary text-primary-foreground max-sm:size-8 max-sm:rounded-full max-sm:text-base max-sm:font-bold">{account?.name?.[0]?.toUpperCase() ?? "?"}</span><span className="hidden sm:inline">{account?.name?.split(/\s+/)[0] ?? "Account"}</span></Button>
+            <Button variant="secondary" data-avatar className="relative max-sm:size-11 max-sm:p-0" aria-label={inbox.length ? `Profile, ${inbox.length} notifications` : "Profile"} onClick={() => selectScreen(profileScreen)}><span className="grid size-6 place-items-center bg-primary text-primary-foreground max-sm:size-8 max-sm:rounded-full max-sm:text-base max-sm:font-bold">{account?.name?.[0]?.toUpperCase() ?? "?"}</span><span className="hidden max-w-[9rem] truncate whitespace-nowrap sm:inline">{account?.name?.split(/\s+/)[0] ?? "Account"}</span></Button>
           </div>
         </header>
         <PresenceBeat />
