@@ -187,10 +187,40 @@ function StagesView({ cat, subjects, flow, reached, onBack, onOpen, onExam }: { 
               {state === "locked" ? <Lock className="size-4" /> : state === "done" ? <CheckCircle2 className="size-5 text-secondary" /> : n ? <ChevronRight className="size-5" /> : null}
             </button>
             {state !== "locked" && n > 0 && <button onClick={() => onOpen(s.id)} className="text-left"><CardAction label={state === "open" ? "Start →" : "Review →"} pulse={s.id === firstOpen} /></button>}
-            {state === "locked" && prev && n > 0 && idx > reached && <Button size="sm" variant="outline" onClick={() => onExam(promoExamId(cat.id, prev.id))}>Test out to here</Button>}
+            {n > 0 && <StageSyllabus stage={s.id} subjects={subjects} flow={flow} />}
+            {state === "locked" && prev && n > 0 && idx > reached && <SkipTest examId={promoExamId(cat.id, prev.id)} prevName={prev.name} onExam={onExam} />}
           </div> };
         })} />
       </section>)}</div>}
+  </div>;
+}
+
+/* What a level covers, subject by subject: the admin's syllabus, or the lesson titles if there isn't one yet. */
+function StageSyllabus({ stage, subjects, flow, defaultOpen = false, label = "What you'll learn" }: { stage: string; subjects: Subject[]; flow: Flow; defaultOpen?: boolean; label?: string }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const rows = subjects.filter((x) => x.stages.includes(stage)).map((x) => {
+    const syl = x.syllabus?.[stage]; const list = topics(syl);
+    return { id: x.id, name: x.name, nameAr: x.nameAr, items: list.length ? list : flow.lessonsOf(x.id, stage).map((l) => l.title), pdf: syl?.pdfUrl };
+  }).filter((r) => r.items.length || r.pdf);
+  if (!rows.length) return null;
+  return <div>
+    <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 text-sm font-semibold underline"><ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} /> {label}</button>
+    {open && <div className="mt-2 grid gap-3 border-2 border-foreground bg-background p-3 text-sm">{rows.map((r) => <div key={r.id}>
+      <b className="block">{r.name} {r.nameAr && <span dir="rtl" className="font-normal text-muted-foreground">{r.nameAr}</span>}</b>
+      <ol className="mt-1 list-decimal space-y-0.5 ps-5 text-muted-foreground">{r.items.map((t, i) => <li key={i}>{t}</li>)}</ol>
+      {r.pdf && <a href={r.pdf} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-bold underline">Full syllabus (PDF)</a>}
+    </div>)}</div>}
+  </div>;
+}
+
+/* The skip test on a locked level: only shown once the admin has made that test. */
+function SkipTest({ examId, prevName, onExam }: { examId: string; prevName: string; onExam: (id: string) => void }) {
+  const exam = useExam(examId);
+  if (!exam) return null;
+  return <div className="border-t-2 border-dashed border-foreground/40 pt-3">
+    <p className="text-sm font-semibold">Already know {prevName}?</p>
+    <p className="text-xs text-muted-foreground">Pass a short test to skip straight to this level.</p>
+    <Button size="sm" variant="outline" className="mt-2" onClick={() => onExam(examId)}>Take the skip test</Button>
   </div>;
 }
 
@@ -207,6 +237,7 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
     <Button variant="ghost" onClick={onBack}><ArrowLeft /> Back</Button>
     <small className="mt-2 block text-xs font-bold uppercase text-muted-foreground">{cat.name}</small>
     <h1 className="font-serif text-4xl sm:text-5xl">{stageName(cat, stage)}</h1>
+    <div className="mt-3"><StageSyllabus stage={stage} subjects={subjects} flow={flow} label="Syllabus: what you'll learn in this level" /></div>
     <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{subjects.map((s) => {
       const ls = lessons.filter((l) => l.subjectId === s.id);
       const d = ls.filter((l) => done[l.id]).length;
@@ -234,10 +265,10 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
     {promo && <div className={cn("mt-8 flex flex-wrap items-center gap-4 border-2 border-foreground p-5 shadow-brutal", promoPassed ? "bg-secondary text-secondary-foreground" : "bg-primary")}>
       <Trophy className="size-10 shrink-0" />
       <div className="min-w-0 flex-1">
-        <h2 className="font-serif text-3xl">Promotion exam</h2>
-        <p className="text-sm">{promoPassed ? "Passed. The next stage is open." : passedAll ? "You've passed every subject. Pass this to move up." : "Pass every subject exam first, or take it now to skip ahead."}</p>
+        <h2 className="font-serif text-3xl">Level test</h2>
+        <p className="text-sm">{promoPassed ? "Passed. The next level is open." : passedAll ? "You've finished every subject. Pass this test to move up." : "Already know this level? Pass this test to skip to the next one."}</p>
       </div>
-      {!promoPassed && <Button variant="outline" onClick={() => onExam(promo.id)}>{passedAll ? "Take the exam" : "Skip ahead"}</Button>}
+      {!promoPassed && <Button variant="outline" onClick={() => onExam(promo.id)}>{passedAll ? "Take the test" : "Skip with a test"}</Button>}
     </div>}
   </div>;
 }
