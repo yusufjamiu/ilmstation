@@ -275,7 +275,7 @@ async function groupImage(gi: GroupInfo): Promise<Blob | null> {
   } catch { return null; }
 }
 /* Daily challenge card: same IlmStation look as the duel card (paper, ink outlines, hard shadows). */
-export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number };
+export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number; mine?: boolean };
 const DCT: Record<string, Record<string, string>> = {
   daily: { en: "DAILY CHALLENGE", ar: "تحدي اليوم", fr: "DÉFI DU JOUR", ur: "آج کا چیلنج", ha: "ƘALUBALEN YAU", id: "TANTANGAN HARIAN", tl: "HAMON NGAYON", bn: "আজকের চ্যালেঞ্জ", ms: "CABARAN HARIAN", yo: "ÌPÈNIJÀ ÒNÍ", ig: "IHE ỊMA AKA TAA" },
   got: { en: "I got", ar: "نتيجتي", fr: "J'ai eu", ur: "میرا اسکور", ha: "Na samu", id: "Skorku", tl: "Nakuha ko", bn: "আমি পেয়েছি", ms: "Skor saya", yo: "Mo gba", ig: "Enwetara m" },
@@ -324,7 +324,7 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     // the score card: big gold box, "I got", score, then a square per question
     const top = 400, bw = W - 180, bh = 560;
     box(90, top, bw, bh, 40, GOLD, 16);
-    const head = [d.name ?? (d.score === d.total ? dct("perfect", lang) : dct("got", lang)), d.rank ? dct("rank", lang, { n: d.rank }) : ""].filter(Boolean).join("  ·  ");
+    const head = [d.name || (d.score === d.total ? dct("perfect", lang) : dct("got", lang)), d.rank ? dct("rank", lang, { n: d.rank }) : ""].filter(Boolean).join("  ·  ");
     x.fillStyle = INK; fitFont(x, head, bw - 80, 40, "bold", SANS); x.fillText(head, W / 2, top + 80);
     const sc = `${d.score}/${d.total}`; x.direction = "ltr"; x.font = `250px ${SERIF}`; x.fillText(sc, W / 2, top + 250); x.direction = rtl ? "rtl" : "ltr";
     const n = Math.min(d.total, 12), s = 46, gap = 62, w0 = (n - 1) * gap;
@@ -339,7 +339,7 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     }
 
     // footer
-    x.fillStyle = INK; const beat = d.name ? dct("them", lang, { name: d.name }) : dct("me", lang); fitFont(x, beat, W - 200, 66, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1110);
+    x.fillStyle = INK; const beat = d.name && !d.mine ? dct("them", lang, { name: d.name }) : dct("me", lang); fitFont(x, beat, W - 200, 66, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1110);
     const play = dt("play", lang); x.font = `bold 34px ${SANS}`; const pbw = Math.min(W - 200, x.measureText(play).width + 90);
     box(W / 2 - pbw / 2, 1160, pbw, 80, 40, GREEN, 8); x.fillStyle = CREAM; fitFont(x, play, pbw - 50, 34, "bold", SANS); x.fillText(play, W / 2, 1201);
     x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toUpperCase(), W / 2, 1295);

@@ -82,6 +82,8 @@ function DailyRun({ qs, streakBefore, onFinish, onClose, board }: { qs: DQ[]; st
   const [score, setScore] = useState(0);
   const [left, setLeft] = useState(SECS);
   const [xp, setXp] = useState<number | null>(null);
+  const { account } = useAuth();
+  const myName = account?.username ? `@${account.username}` : (account?.name ?? "").split(" ")[0] || undefined;
   const q = qs[i];
   useEffect(() => { setLeft(SECS); }, [i]);
   useEffect(() => {
@@ -94,7 +96,7 @@ function DailyRun({ qs, streakBefore, onFinish, onClose, board }: { qs: DQ[]; st
     <p className="text-xs font-bold uppercase">Daily challenge</p>
     <p className="mt-2 font-serif text-6xl">{score} / {qs.length}</p>
     <p className="mt-2 text-sm font-semibold">{xp === null ? "Adding your XP…" : xp > 0 ? `+${xp} XP · 🔥 ${streakBefore + 1}-day streak` : `🔥 ${streakBefore + 1}-day streak`}</p>
-    <div className="mt-5 text-left"><ShareActions card={{ daily: { score, total: qs.length, streak: streakBefore + 1 }, eyebrow: "IlmStation · Daily challenge", headline: `${score}/${qs.length}`, sub: `Today's challenge · 🔥 ${streakBefore + 1} days`, cta: "Can you beat me?",
+    <div className="mt-5 text-left"><ShareActions card={{ daily: { score, total: qs.length, streak: streakBefore + 1, name: myName, mine: true }, eyebrow: "IlmStation · Daily challenge", headline: `${score}/${qs.length}`, sub: `Today's challenge · 🔥 ${streakBefore + 1} days`, cta: "Can you beat me?",
       text: `I got ${score}/${qs.length} in today's IlmStation daily challenge 🔥 ${streakBefore + 1}-day streak. Can you beat me? 👉` }} /></div>
     <div className="mt-4 text-left">{board}</div>
     <Button variant="outline" className="mt-3 bg-white text-[#1c1a17]" onClick={onClose}>Done</Button>
@@ -136,7 +138,7 @@ export function DailyBoard({ tick = 0, me, dark, streak = 0 }: { tick?: number; 
     {mine >= 0 && <p className="mt-1.5 text-[11px] opacity-70">Tap a name to share or download that score card.</p>}
     <Dialog open={!!card} onOpenChange={(o) => !o && setCard(null)}><DialogContent className="border-2 border-foreground bg-background text-foreground shadow-brutal sm:rounded-none">
       <DialogHeader><DialogTitle className="font-serif text-3xl">Daily challenge card</DialogTitle><DialogDescription>{card ? `${mineCard ? "You" : card.row.name} · ${card.row.score}/${card.row.total} · #${card.rank} today` : ""}</DialogDescription></DialogHeader>
-      {card && <ShareActions card={{ daily: { score: card.row.score, total: card.row.total, streak: mineCard ? streak : 0, name: mineCard ? undefined : card.row.name, rank: card.rank }, eyebrow: "IlmStation · Daily challenge", headline: `${card.row.score}/${card.row.total}`, sub: `#${card.rank} today`, cta: "Can you beat me?",
+      {card && <ShareActions card={{ daily: { score: card.row.score, total: card.row.total, streak: mineCard ? streak : 0, name: card.row.name, mine: mineCard, rank: card.rank }, eyebrow: "IlmStation · Daily challenge", headline: `${card.row.score}/${card.row.total}`, sub: `#${card.rank} today`, cta: "Can you beat me?",
         text: mineCard ? `I got ${card.row.score}/${card.row.total} in today's IlmStation daily challenge — #${card.rank} today${streak > 1 ? ` 🔥 ${streak}-day streak` : ""}. Can you beat me? 👉` : `${card.row.name} got ${card.row.score}/${card.row.total} in today's IlmStation daily challenge (#${card.rank}). Can you beat that? 👉` }} onDone={() => setCard(null)} />}
     </DialogContent></Dialog>
   </div>;
