@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Loader2, RotateCcw, Trophy, Volume2 } from "lucide-react";
+import { AudioLines, BookOpenText, ChevronRight, HandHeart, Languages, Loader2, MoonStar, Play as PlayIcon, RotateCcw, Scale, ScrollText, Trophy, Volume2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
@@ -1165,15 +1165,16 @@ const QURAN_GROUPS: [string, Mode[]][] = [
   ]],
 ];
 
-type Pack = { id: string; title: string; arabic: string; emoji: string; tint: string; live: boolean; games: number };
+type Pack = { id: string; title: string; arabic: string; emoji: string; tint: string; live: boolean; games: number; icon: LucideIcon; bg: string; mark: string };
+// each subject has its own colour (the same in light and dark mode), a drawn icon and its Arabic letter
 const PACKS: Pack[] = [
-  { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 13 },
-  { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: true, games: 6 },
-  { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5 },
-  { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 11 },
-  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 8 },
-  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 7 },
-  { id: "dua", title: "Duʿa & Adhkar", arabic: "الأدعية والأذكار", emoji: "🤲", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5 },
+  { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 13, icon: BookOpenText, bg: "#f2c14e", mark: "ق" },
+  { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: true, games: 6, icon: ScrollText, bg: "#7cc79a", mark: "ح" },
+  { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5, icon: AudioLines, bg: "#bfe0f2", mark: "ر" },
+  { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 11, icon: Languages, bg: "#f6b994", mark: "ع" },
+  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 8, icon: MoonStar, bg: "#c8bff2", mark: "س" },
+  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 7, icon: Scale, bg: "#a9dcc9", mark: "ف" },
+  { id: "dua", title: "Duʿa & Adhkar", arabic: "الأدعية والأذكار", emoji: "🤲", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5, icon: HandHeart, bg: "#f5c0cf", mark: "د" },
 ];
 
 /* ---------------- reciter with words lighting up ---------------- */
@@ -1482,6 +1483,8 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Games & quizzes": {ar: "ألعاب ومسابقات", fr: "Jeux et quiz", ur: "گیمز اور کوئز", ha: "Wasanni da tambayoyi", id: "Permainan & kuis", tl: "Mga laro at pagsusulit", yo: "Eré àti ìdánwò", ig: "Egwuregwu na ajụjụ", bn: "গেম ও কুইজ", ms: "Permainan & kuiz"},
   "Pick a subject. Every right answer earns XP.": {ar: "اختر مادة. كل إجابة صحيحة تمنحك نقاط XP.", fr: "Choisis une matière. Chaque bonne réponse rapporte des XP.", ur: "ایک مضمون چنیں۔ ہر درست جواب پر XP ملتے ہیں۔", ha: "Zaɓi darasi. Kowace amsa daidai tana ba ka XP.", id: "Pilih pelajaran. Setiap jawaban benar mendapat XP.", tl: "Pumili ng paksa. Bawat tamang sagot ay may XP.", yo: "Yan ẹ̀kọ́ kan. Gbogbo ìdáhùn tó tọ́ ló ń mú XP wá.", ig: "Họrọ isiokwu. Azịza ọ bụla ziri ezi na-enye XP.", bn: "একটি বিষয় বেছে নিন। প্রতিটি সঠিক উত্তরে XP পাবেন।", ms: "Pilih subjek. Setiap jawapan betul mendapat XP."},
   "Coming soon": {ar: "قريبًا", fr: "Bientôt", ur: "جلد آ رہا ہے", ha: "Nan ba da daɗewa ba", id: "Segera hadir", tl: "Malapit na", yo: "Ó ń bọ̀ láìpẹ́", ig: "Na-abịa n’oge na-adịghị anya", bn: "শীঘ্রই আসছে", ms: "Akan datang"},
+  "{n} games": {ar: "{n} ألعاب", fr: "{n} jeux", ur: "{n} گیمز", ha: "Wasanni {n}", id: "{n} permainan", tl: "{n} laro", yo: "Eré {n}", ig: "Egwuregwu {n}", bn: "{n}টি গেম", ms: "{n} permainan"},
+  "Play": {ar: "العب", fr: "Jouer", ur: "کھیلیں", ha: "Fara", id: "Main", tl: "Laro", yo: "Ṣeré", ig: "Gwuo", bn: "খেলুন", ms: "Main"},
   "{n} games · ▶ Play": {ar: "{n} ألعاب · ▶ العب", fr: "{n} jeux · ▶ Jouer", ur: "{n} گیمز · ▶ کھیلیں", ha: "Wasanni {n} · ▶ Fara", id: "{n} permainan · ▶ Main", tl: "{n} laro · ▶ Laro", yo: "Eré {n} · ▶ Ṣeré", ig: "Egwuregwu {n} · ▶ Gwuo", bn: "{n}টি গেম · ▶ খেলুন", ms: "{n} permainan · ▶ Main"},
   "More games": {ar: "ألعاب أخرى", fr: "Plus de jeux", ur: "مزید گیمز", ha: "Ƙarin wasanni", id: "Permainan lainnya", tl: "Iba pang laro", yo: "Àwọn eré míì", ig: "Egwuregwu ndị ọzọ", bn: "আরও গেম", ms: "Lagi permainan"},
   "{n} from the IlmStation team": {ar: "{n} من فريق IlmStation", fr: "{n} de l’équipe IlmStation", ur: "IlmStation ٹیم کی طرف سے {n}", ha: "{n} daga ƙungiyar IlmStation", id: "{n} dari tim IlmStation", tl: "{n} mula sa IlmStation team", yo: "{n} láti ọ̀dọ̀ ẹgbẹ́ IlmStation", ig: "{n} sitere n’otu IlmStation", bn: "IlmStation টিম থেকে {n}টি", ms: "{n} daripada pasukan IlmStation"},
@@ -1612,12 +1615,20 @@ export function AdultGames() {
     <p className="text-xs font-bold uppercase text-muted-foreground">{tr("Play and learn")}</p>
     <h1 className="font-serif text-5xl leading-none">{tr("Games & quizzes")}</h1>
     <p className="mt-3 text-lg text-muted-foreground">{tr("Pick a subject. Every right answer earns XP.")}</p>
-    <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">{PACKS.map((p) => <button key={p.id} disabled={!p.live} onClick={() => setPack(p)}
-      className={cn("flex min-h-40 flex-col justify-between border-2 border-foreground p-5 text-start shadow-brutal transition", p.tint, p.live ? "hover:-translate-y-1" : "opacity-60")}>
-      <span className="text-5xl">{p.emoji}</span>
-      <span><b className="block font-serif text-3xl leading-none">{tr(p.title)}</b><span dir="rtl" lang="ar" className="font-arabic text-lg">{p.arabic}</span>
-        <span className="mt-1 block text-sm font-semibold">{p.live ? tr("{n} games · ▶ Play", { n: p.games }) : tr("Coming soon")}</span></span>
-    </button>)}</div>
+    <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4">{PACKS.map((p, i) => { const Icon = p.icon; return <button key={p.id} disabled={!p.live} onClick={() => setPack(p)}
+      style={{ background: p.bg, animationDelay: `${i * 50}ms` }} data-wide={i === PACKS.length - 1 && PACKS.length % 2 ? "" : undefined}
+      className={cn("iq-rise group relative isolate flex min-h-44 data-[wide]:col-span-2 sm:data-[wide]:col-span-1 flex-col justify-between overflow-hidden rounded-[1.4rem] border-[2.5px] border-[#1c1a17] p-4 text-start text-[#1c1a17] shadow-[0_5px_0_#1c1a17] transition", p.live ? "hover:-translate-y-1 hover:shadow-[0_8px_0_#1c1a17] active:translate-y-1 active:shadow-[0_1px_0_#1c1a17]" : "opacity-60")}>
+      <span aria-hidden dir="rtl" lang="ar" className="pointer-events-none absolute -bottom-10 right-1 -z-10 font-arabic text-[9.5rem] leading-none text-[#1c1a17] opacity-[0.09] transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110">{p.mark}</span>
+      <span className="flex items-start justify-between gap-2">
+        <span className="grid size-12 place-items-center rounded-2xl border-[2.5px] border-[#1c1a17] bg-[#fffaf0] shadow-[0_3px_0_#1c1a17] transition-transform group-hover:-rotate-6"><Icon className="size-6" strokeWidth={2.25} /></span>
+        <span className="rounded-full border-2 border-[#1c1a17] bg-[#fffaf0]/80 px-2 py-0.5 text-[11px] font-extrabold tabular-nums">{p.live ? tr("{n} games", { n: p.games }) : tr("Coming soon")}</span>
+      </span>
+      <span className="mt-4 block">
+        <b className="block font-serif text-[1.7rem] leading-[1.05] sm:text-3xl">{tr(p.title)}</b>
+        <span dir="rtl" lang="ar" className="inline-block font-arabic text-lg leading-snug opacity-75">{p.arabic}</span>
+        {p.live && <br />}{p.live && <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#1c1a17] px-3 py-1 text-xs font-bold text-[#fffaf0]"><PlayIcon className="size-3 fill-current" /> {tr("Play")}</span>}
+      </span>
+    </button>; })}</div>
     {adminGames.length > 0 && <button onClick={() => setMore(true)} className="mt-6 flex w-full items-center justify-between border-2 border-foreground bg-background p-5 text-start shadow-brutal">
       <span><b className="block font-serif text-2xl">{tr("More games")}</b><span className="text-sm text-muted-foreground">{tr("{n} from the IlmStation team", { n: adminGames.length })}</span></span><ChevronRight />
     </button>}
