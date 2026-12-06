@@ -62,7 +62,7 @@ export function ExamRunner({ exam, onExit }: { exam: Exam; onExit: () => void })
       <ul className="mx-auto mt-4 grid max-w-xs gap-1 text-left text-sm">
         <li>• {exam.perAttempt || exam.questions.length} questions</li>
         {exam.minutes > 0 && <li>• {exam.minutes} minutes</li>}
-        <li>• Pass mark: {exam.passMark}%</li>
+        <li>• Pass mark: {Math.max(90, exam.passMark)}%</li>
         {exam.kind === "promotion" && <li>• Pass to move up to the next stage</li>}
         {exam.kind === "promotion" && <li>• Skipping ahead? You get one try every {exam.waitDays} day{exam.waitDays === 1 ? "" : "s"}</li>}
       </ul>
@@ -77,7 +77,7 @@ export function ExamRunner({ exam, onExit }: { exam: Exam; onExit: () => void })
         {result.passed ? <Trophy className="mx-auto size-14" /> : <X className="mx-auto size-14" />}
         <p className="mt-2 font-serif text-6xl">{result.score}%</p>
         <h1 className="font-serif text-3xl">{result.passed ? "You passed!" : "Not this time"}</h1>
-        <p className="mt-1 text-sm">{result.late ? "Time ran out before you sent your answers." : result.promoted ? "MashaAllah! The next stage is now open." : result.passed ? "Well done." : `You need ${result.passMark}% to pass. Review the lessons and try again.`}</p>
+        <p className="mt-1 text-sm">{result.late ? "Time ran out before you sent your answers." : result.promoted ? "MashaAllah! The next stage is now open." : result.passed ? "Well done. The next level of this subject is open." : `You need ${result.passMark}% to pass. Review the lessons and try again.`}</p>
         {early && !result.passed && <p className="mt-1 text-sm">You can try skipping ahead again after the waiting time.</p>}
       </div>
       <ol className="mt-5 grid gap-2">{qs.map((q, n) => { const m = byId.get(q.id); return <li key={q.id} className="border-2 border-foreground bg-card p-3">

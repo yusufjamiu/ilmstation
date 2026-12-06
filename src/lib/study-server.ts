@@ -105,7 +105,7 @@ export async function handleStudyExam(request: Request): Promise<Response> {
       return { id, correct: !late && !!k && isRight(k.answer, given), why: k?.why ?? "" };
     });
     const score = Math.round((marks.filter((m) => m.correct).length / Math.max(1, ids.length)) * 100);
-    const passed = score >= exam.passMark;
+    const passed = score >= Math.max(90, exam.passMark); // 90% is the minimum to pass any exam
     const prev = results.exams?.[examId];
     const update: Record<string, unknown> = {
       [`exams.${examId}`]: { best: Math.max(prev?.best ?? 0, score), passed: !!prev?.passed || passed, last: Date.now(), tries: (prev?.tries ?? 0) + 1 },
@@ -124,7 +124,7 @@ export async function handleStudyExam(request: Request): Promise<Response> {
     await resRef.set({}, { merge: true });
     await resRef.update(update);
     await attemptRef.delete();
-    return json({ score, passed, passMark: exam.passMark, late, promoted, marks });
+    return json({ score, passed, passMark: Math.max(90, exam.passMark), late, promoted, marks });
   }
 
   return json({ error: "Unknown action" }, 400);
