@@ -244,12 +244,13 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
       const d = ls.filter((l) => done[l.id]).length;
       const passed = results.exams?.[subjectExamId(s.id, stage)]?.passed || (ls.length > 0 && d === ls.length);
       const isOpen = flow.open(s.id, stage), prev = flow.prevStage(s.id, stage);
-      if (!isOpen) return <button key={s.id} onClick={() => toast(`Finish ${s.name} in ${prev?.name ?? "the level before"} first.`)} className="flex flex-col border-2 border-foreground bg-muted p-5 text-left opacity-80 shadow-brutal-sm">
+      const before = stagesOf(cat)[stageIdx - 1];
+      if (!isOpen) return <div key={s.id} className="flex flex-col gap-3 border-2 border-foreground bg-muted p-5 text-left shadow-brutal-sm"><button type="button" onClick={() => toast(`Finish ${s.name} in ${prev?.name ?? "the level before"} first.`)} className="flex flex-col text-left opacity-80">
         <div className="flex items-start justify-between"><span className="grid size-10 place-items-center border-2 border-foreground bg-background"><Lock className="size-5" /></span></div>
         <h2 className="mt-3 font-serif text-3xl leading-tight">{s.name}</h2>
         {s.nameAr && <p dir="rtl" className="text-lg text-muted-foreground">{s.nameAr}</p>}
         <p className="mt-3 text-sm font-semibold">Finish {s.name} in {prev?.name} to open it.</p>
-      </button>;
+      </button>{before && stageIdx > reached && <SkipTest examId={promoExamId(cat.id, before.id)} prevName={before.name} onExam={onExam} />}</div>;
       return <div key={s.id}><button onClick={() => onSubject(s.id)} className="flex w-full items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-card p-3.5 text-left shadow-[0_4px_0_var(--foreground)] sm:hidden">
         <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-[#1c1a17]"><BookOpen className="size-6" /></span>
         <span className="min-w-0 flex-1"><b className="block truncate text-base leading-tight">{s.name}</b>{s.nameAr && <span dir="rtl" className="block text-sm text-muted-foreground">{s.nameAr}</span>}<span className="text-xs text-muted-foreground">{passed ? "Completed ✓" : `${d}/${ls.length}`}</span></span>
