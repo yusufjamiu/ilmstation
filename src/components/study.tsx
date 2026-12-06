@@ -244,7 +244,8 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
         <p className="mt-3 text-sm font-semibold">Finish {s.name} in {prev?.name} to open it.</p>
       </button>
         {sylPdf(s.syllabus?.[stage], lang) && <SyllabusPdf url={sylPdf(s.syllabus?.[stage], lang)} />}
-        {prev && <SkipTest examId={subjectExamId(s.id, prev.id)} title={`Already know ${s.name} in ${prev.name}?`} sub={`Pass a short test to open ${s.name} here.`} onExam={onExam} />}</div>;
+        {/* one level at a time: the skip test only when the level before it is open to them */}
+        {prev && flow.open(s.id, prev.id) && <SkipTest examId={subjectExamId(s.id, prev.id)} title={`Already know ${s.name} in ${prev.name}?`} sub={`Pass a short test to open ${s.name} here.`} onExam={onExam} />}</div>;
       return <div key={s.id}><button onClick={() => onSubject(s.id)} className="flex w-full items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-card p-3.5 text-left shadow-[0_4px_0_var(--foreground)] sm:hidden">
         <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-[#1c1a17]"><BookOpen className="size-6" /></span>
         <span className="min-w-0 flex-1"><b className="block truncate text-base leading-tight">{s.name}</b>{s.nameAr && <span dir="rtl" className="block text-sm text-muted-foreground">{s.nameAr}</span>}<span className="text-xs text-muted-foreground">{passed ? "Completed ✓" : `${d}/${ls.length}`}</span></span>

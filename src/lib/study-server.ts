@@ -41,6 +41,17 @@ async function gate(db: Db, uid: string, exam: Exam, results: Results): Promise<
       db.doc(`studyProgress/${uid}`).get(),
     ]);
     const done = (prog.get("done") as Record<string, number> | undefined) ?? {};
+    // one level at a time: this level's test opens only when the subject's level before it is passed
+    // (all its lessons done, or its own exam passed). Admins can always sit it, to test.
+    if (idx > reached && !(await db.collection("admins").doc(uid).get()).exists) {
+      const sub = await db.doc(`studySubjects/${exam.subjectId}`).get();
+      const mine = stages.filter((st) => ((sub.get("stages") as string[] | undefined) ?? []).includes(st.id));
+      const prev = mine[mine.findIndex((st) => st.id === exam.stage) - 1];
+      if (prev && exam.subjectId && !results.exams?.[subjectExamId(exam.subjectId, prev.id)]?.passed) {
+        const before = await db.collection("studyLessons").where("subjectId", "==", exam.subjectId).where("stage", "==", prev.id).where("status", "==", "published").get();
+        if (!before.size || before.docs.some((l) => !done[l.id])) return { ok: false, reason: `Pass ${String(sub.get("name") ?? "this subject")} in ${prev.name} first.` };
+      }
+    }
     const early = lessons.docs.some((l) => !done[l.id]);
     if (early && last && Date.now() - last < exam.waitDays * DAY) {
       const days = Math.ceil((last + exam.waitDays * DAY - Date.now()) / DAY);
