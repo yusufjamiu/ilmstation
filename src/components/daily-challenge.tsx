@@ -90,7 +90,7 @@ function DailyRun({ qs, streakBefore, onFinish, onClose, board }: { qs: DQ[]; st
     <p className="text-xs font-bold uppercase">Daily challenge</p>
     <p className="mt-2 font-serif text-6xl">{score} / {qs.length}</p>
     <p className="mt-2 text-sm font-semibold">{xp === null ? "Adding your XP…" : xp > 0 ? `+${xp} XP · 🔥 ${streakBefore + 1}-day streak` : `🔥 ${streakBefore + 1}-day streak`}</p>
-    <div className="mt-5 text-left"><ShareActions card={{ eyebrow: "IlmStation · Daily challenge", headline: `${score}/${qs.length}`, sub: `Today's challenge · 🔥 ${streakBefore + 1} days`, cta: "Can you beat me?",
+    <div className="mt-5 text-left"><ShareActions card={{ daily: { score, total: qs.length, streak: streakBefore + 1 }, eyebrow: "IlmStation · Daily challenge", headline: `${score}/${qs.length}`, sub: `Today's challenge · 🔥 ${streakBefore + 1} days`, cta: "Can you beat me?",
       text: `I got ${score}/${qs.length} in today's IlmStation daily challenge 🔥 ${streakBefore + 1}-day streak. Can you beat me? 👉` }} /></div>
     <div className="mt-4 text-left">{board}</div>
     <Button variant="outline" className="mt-3 bg-white text-[#1c1a17]" onClick={onClose}>Done</Button>

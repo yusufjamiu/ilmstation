@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/firebase";
 
 /** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
-export type ShareCard = { group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
+export type ShareCard = { daily?: DailyInfo; group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
 
 export function shareText(c: ShareCard) {
   return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
@@ -274,9 +274,77 @@ async function groupImage(gi: GroupInfo): Promise<Blob | null> {
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
+/* Daily challenge card: same IlmStation look as the duel card (paper, ink outlines, hard shadows). */
+export type DailyInfo = { score: number; total: number; streak: number; name?: string };
+const DCT: Record<string, Record<string, string>> = {
+  daily: { en: "DAILY CHALLENGE", ar: "تحدي اليوم", fr: "DÉFI DU JOUR", ur: "آج کا چیلنج", ha: "ƘALUBALEN YAU", id: "TANTANGAN HARIAN", tl: "HAMON NGAYON", bn: "আজকের চ্যালেঞ্জ", ms: "CABARAN HARIAN", yo: "ÌPÈNIJÀ ÒNÍ", ig: "IHE ỊMA AKA TAA" },
+  got: { en: "I got", ar: "نتيجتي", fr: "J'ai eu", ur: "میرا اسکور", ha: "Na samu", id: "Skorku", tl: "Nakuha ko", bn: "আমি পেয়েছি", ms: "Skor saya", yo: "Mo gba", ig: "Enwetara m" },
+  streak: { en: "{n}-day streak", ar: "{n} أيام متتالية", fr: "{n} jours d'affilée", ur: "{n} دن مسلسل", ha: "Kwana {n} a jere", id: "{n} hari beruntun", tl: "{n} araw sunod-sunod", bn: "টানা {n} দিন", ms: "{n} hari berturut", yo: "Ọjọ́ {n} léraléra", ig: "Ụbọchị {n} n'usoro" },
+  mixed: { en: "Qur'an · Hadith · Seerah · Fiqh · Arabiyyah", ar: "القرآن · الحديث · السيرة · الفقه · العربية" },
+  me: { en: "Can you beat me?", ar: "هل تستطيع هزيمتي؟", fr: "Peux-tu me battre ?", ur: "کیا آپ مجھے ہرا سکتے ہیں؟", ha: "Za ka iya doke ni?", id: "Bisakah kamu mengalahkanku?", tl: "Kaya mo ba akong talunin?", bn: "আমাকে হারাতে পারবে?", ms: "Boleh kalahkan saya?", yo: "Ṣé o lè borí mi?", ig: "Ị nwere ike imeri m?" },
+  perfect: { en: "Perfect score!", ar: "علامة كاملة!", fr: "Score parfait !", ur: "مکمل اسکور!", ha: "Cikakken maki!", id: "Skor sempurna!", tl: "Perpektong iskor!", bn: "পুরো নম্বর!", ms: "Markah penuh!", yo: "Àmì kíkún!", ig: "Akara zuru oke!" },
+};
+const dct = (k: string, lang: string, v: Record<string, string | number> = {}) => (DCT[k]?.[lang] ?? DCT[k]?.en ?? dt(k, lang, v)).replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? ""));
+async function dailyImage(d: DailyInfo): Promise<Blob | null> {
+  try {
+    const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
+    const W = 1080, H = 1350;
+    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#123528", RED = "#e2553d";
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    x.direction = rtl ? "rtl" : "ltr";
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 12) => {
+      rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill();
+      rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+    };
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)";
+    for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
+    x.textBaseline = "middle"; x.textAlign = "center";
+
+    // header: logo + name, and a "×2 XP" sticker
+    box(70, 70, 96, 96, 18, INK, 0);
+    x.fillStyle = CREAM; x.font = `bold 62px ${SERIF}`; x.fillText("I", 118, 120);
+    x.fillStyle = GOLD; x.fillRect(100, 146, 36, 6);
+    x.direction = "ltr"; x.textAlign = "left"; x.fillStyle = INK; x.font = `52px ${SERIF}`; x.fillText("IlmStation", 188, 118); x.direction = rtl ? "rtl" : "ltr";
+    x.textAlign = "center"; x.font = `bold 28px ${SANS}`; const pill = "×2 XP"; const pw = x.measureText(pill).width + 50;
+    x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(0.05); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore();
+
+    // title + date
+    const title = dct("daily", lang); const fsT = fitFont(x, title, W - 180, 70, "bold", SANS);
+    x.fillStyle = INK; x.font = `bold ${fsT}px ${SANS}`; x.fillText(title, W / 2, 270);
+    let date = ""; try { date = new Date().toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" }); } catch { date = new Date().toDateString(); }
+    x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 32px ${SANS}`; x.fillText(date, W / 2, 330);
+
+    // the score card: big gold box, "I got", score, then a square per question
+    const top = 400, bw = W - 180, bh = 560;
+    box(90, top, bw, bh, 40, GOLD, 16);
+    x.fillStyle = INK; x.font = `600 38px ${SANS}`; x.fillText(d.score === d.total ? dct("perfect", lang) : dct("got", lang), W / 2, top + 80);
+    const sc = `${d.score}/${d.total}`; x.direction = "ltr"; x.font = `250px ${SERIF}`; x.fillText(sc, W / 2, top + 250); x.direction = rtl ? "rtl" : "ltr";
+    const n = Math.min(d.total, 12), s = 46, gap = 62, w0 = (n - 1) * gap;
+    for (let i = 0; i < n; i++) { const bx = W / 2 - w0 / 2 + i * gap - s / 2; const by = top + 410; rr(x, bx + 4, by + 4, s, s, 10); x.fillStyle = INK; x.fill(); rr(x, bx, by, s, s, 10); x.fillStyle = i < d.score ? DEEP : CREAM; x.fill(); x.lineWidth = 4; x.strokeStyle = INK; x.stroke();
+      if (i < d.score) { x.strokeStyle = CREAM; x.lineWidth = 5; x.beginPath(); x.moveTo(bx + 12, by + 24); x.lineTo(bx + 20, by + 32); x.lineTo(bx + 34, by + 15); x.stroke(); } }
+    x.fillStyle = "rgba(28,26,23,0.75)"; const sub = dct("mixed", lang); fitFont(x, sub, bw - 80, 26, "600", SANS); x.fillText(sub, W / 2, top + 505);
+
+    // streak badge hanging off the bottom of the box
+    const st = `🔥 ${dct("streak", lang, { n: d.streak })}`; x.font = `bold 38px ${SANS}`; const sw = x.measureText(st).width + 70;
+    x.save(); x.translate(W / 2, top + bh); x.rotate(-0.03); box(-sw / 2, -38, sw, 76, 38, d.streak >= 7 ? RED : CREAM, 7); x.fillStyle = d.streak >= 7 ? CREAM : INK; x.fillText(st, 0, 2); x.restore();
+
+    // footer
+    x.fillStyle = INK; const beat = dct("me", lang); fitFont(x, beat, W - 200, 66, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1110);
+    const play = dt("play", lang); x.font = `bold 34px ${SANS}`; const pbw = Math.min(W - 200, x.measureText(play).width + 90);
+    box(W / 2 - pbw / 2, 1160, pbw, 80, 40, GREEN, 8); x.fillStyle = CREAM; fitFont(x, play, pbw - 50, 34, "bold", SANS); x.fillText(play, W / 2, 1201);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toUpperCase(), W / 2, 1295);
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
 export async function cardImage(c: ShareCard): Promise<Blob | null> {
   if (c.duel) return duelImage(c.duel);
   if (c.group) return groupImage(c.group);
+  if (c.daily) return dailyImage(c.daily);
   try {
     const W = 1080, H = 1350;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
