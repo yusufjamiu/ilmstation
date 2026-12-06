@@ -5,8 +5,9 @@
    Arabic), gender of a noun (m / f; "-" when both are used or it doesn't apply). A verb with "c"
    in place of gender is a regular (sound) verb that can be put in other persons safely:
    كَتَبَ → كَتَبَتْ، كَتَبُوا، كَتَبْتُ، كَتَبْتَ، كَتَبْنَا. Particles with no one-word meaning
-   are only used in the "noun, verb or particle" game. Hausa, Yoruba, Igbo and Tagalog show the
-   English meaning for now. */
+   are only used in the "noun, verb or particle" game. Hausa, Yoruba, Igbo and Tagalog meanings are
+   translated once on the server and kept for everyone (loadArabiyyahMeanings in adult-quiz.tsx);
+   until they arrive, the English meaning shows. */
 export type AWord = { ar: string; t: "n" | "v" | "p"; m: { en: string; fr: string; ur: string; id: string; bn: string } | null; pl?: string; root?: string; g?: "m" | "f"; conj?: boolean };
 type Row = [string, "n" | "v" | "p", string, string, string, string, string, string];
 

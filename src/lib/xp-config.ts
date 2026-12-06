@@ -1,10 +1,11 @@
 /** XP amounts. The admin can change them (saved in siteConfig/xp); these are the defaults. */
-export type XpAction = "quiz" | "daily" | "wisdom" | "duel" | "book" | "hifz" | "ramadan" | "lesson" | "kahf";
+export type XpAction = "dchallenge" | "quiz" | "daily" | "wisdom" | "duel" | "book" | "hifz" | "ramadan" | "lesson" | "kahf";
 export type XpRule = { amount: number; cap: number; on: boolean; bonus?: number; bonus7?: number; bonus30?: number };
 export type XpConfig = Record<XpAction, XpRule>;
 
 export const XP_DEFAULTS: XpConfig = {
   quiz: { amount: 15, cap: 600, on: true },
+  dchallenge: { amount: 30, cap: 300, on: true },
   daily: { amount: 10, cap: 210, on: true, bonus7: 50, bonus30: 200 },
   wisdom: { amount: 5, cap: 5, on: true },
   duel: { amount: 120, cap: 300, on: true },
@@ -17,6 +18,7 @@ export const XP_DEFAULTS: XpConfig = {
 
 export const XP_LABELS: Record<XpAction, { label: string; hint: string; amount: string }> = {
   quiz: { label: "Quiz", hint: "Per correct answer, ×1 / ×1.5 / ×2 for difficulty", amount: "XP per correct answer" },
+  dchallenge: { label: "Daily challenge", hint: "Per correct answer, once a day (double the quiz XP)", amount: "XP per correct answer" },
   daily: { label: "Daily visit", hint: "Once a day, when they open the app", amount: "XP per day" },
   wisdom: { label: "Daily Wisdom", hint: "Once a day: save, copy or make a card", amount: "XP" },
   duel: { label: "Duel (Challenge)", hint: "Depends on the result, up to this much per duel", amount: "Max XP per duel" },

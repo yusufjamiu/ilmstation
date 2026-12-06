@@ -4,15 +4,16 @@ import { DUEL_PACKS, duelSet } from "@/components/adult-quiz";
 import { callPremium, consumeFeature } from "@/components/premium";
 import { awardXp } from "@/lib/xp";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Circle, Clock, Search, Send, Share2, Swords, Trophy, UserPlus, Users } from "lucide-react";
+import { Circle, Clock, Download, Search, Send, Share2, Swords, Trophy, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareActions } from "@/components/share-actions";
+import { isMySetTopic, mySetQuestions, useMySets, setTopic as mySetName } from "@/components/my-questions";
 import { QuizVisual, visualQuestions, type VisualKind } from "@/components/quiz-visual";
 import { onAuthStateChanged } from "firebase/auth";
-import { collection, doc, limit, onSnapshot, orderBy, query as fsQuery, setDoc, updateDoc, where } from "firebase/firestore";
+import { arrayUnion, collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query as fsQuery, setDoc, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/auth";
 import { useFriendIds } from "@/components/friends";
@@ -70,7 +71,8 @@ function usePlayers() {
     return { id: p.uid, name: p.name ?? "Learner", handle: p.username ? `@${p.username}` : "", level: p.level ?? "Beginner", xp: p.xp ?? 50, presence: age <= ONLINE_MS ? "online" : age <= AWAY_MS ? "away" : "offline", record: wins + losses === 0 ? "New" : `${wins}W · ${losses}L` };
   };
   const mine = docs.find((p) => p.uid === myId);
-  return { players: docs.filter((p) => p.uid !== myId).map(toRival), myId, me: { wins: mine?.wins ?? 0, losses: mine?.losses ?? 0, bestRun: mine?.bestRun ?? 0, streak: mine?.streak ?? 0, xp: mine?.xp ?? 50 } };
+  // children (kids zone) are never listed for duels with strangers: Challenge is for teens and adults
+  return { players: docs.filter((p) => p.uid !== myId && (p as { zone?: string }).zone !== "kids").map(toRival), myId, me: { wins: mine?.wins ?? 0, losses: mine?.losses ?? 0, bestRun: mine?.bestRun ?? 0, streak: mine?.streak ?? 0, xp: mine?.xp ?? 50 } };
 }
 
 export function useLeaderboard(kid = false) {
@@ -82,6 +84,43 @@ export function useLeaderboard(kid = false) {
   return { rows };
 }
 
+/** One finished duel, kept in the player's private profile so they can see who they played and get the card again. */
+type DuelRecord = { id?: string; at: number; themId: string; them: string; me: string; you: number; theirs: number; youC?: number; themC?: number; topic: string; level: string; rounds: number };
+const HIST_KEY = "iq_duel_history";
+/** one entry per duel (the same duel can come from the saved list and from the challenge document) */
+function dedupe(list: DuelRecord[]): DuelRecord[] {
+  const byId = new Map<string, DuelRecord>(); const loose: DuelRecord[] = [];
+  for (const r of list) { if (r.id) byId.set(r.id, { ...byId.get(r.id), ...r }); else loose.push(r); }
+  const withId = [...byId.values()];
+  const rest = loose.filter((r, i) => !withId.some((w) => w.themId === r.themId && w.you === r.you && w.theirs === r.theirs && Math.abs(w.at - r.at) < 3 * 3600_000)
+    && loose.findIndex((o) => o.themId === r.themId && o.at === r.at) === i);
+  return [...withId, ...rest].sort((a, b) => b.at - a.at).slice(0, 30);
+}
+function useDuelHistory(myId: string | null): [DuelRecord[], (r: DuelRecord) => void] {
+  const [list, setList] = useState<DuelRecord[]>(() => { try { return JSON.parse(localStorage.getItem(HIST_KEY) ?? "[]") as DuelRecord[]; } catch { return []; } });
+  useEffect(() => {
+    if (!myId) return;
+    // duels played before the list existed: rebuilt from the challenge documents (both players' scores are kept there)
+    const fromDocs = (docs: ChallengeDoc[]) => docs.filter((c) => c.status === "accepted" && c.scores && Object.keys(c.scores).length).map((c): DuelRecord => {
+      const mineFrom = c.from === myId; const themId = mineFrom ? c.to : c.from; const corr = (c as ChallengeDoc & { correct?: Record<string, number> }).correct ?? {};
+      return { id: c.id, at: c.createdAt, themId, them: (mineFrom ? c.toName : c.fromName) || "Player", me: (mineFrom ? c.fromName : c.toName) || "You", you: c.scores?.[myId] ?? 0, theirs: c.scores?.[themId] ?? 0, youC: corr[myId], themC: corr[themId], topic: c.topic, level: c.level, rounds: c.rounds };
+    });
+    const merge = (more: DuelRecord[]) => setList((cur) => { const merged = dedupe([...more, ...cur]); try { localStorage.setItem(HIST_KEY, JSON.stringify(merged)); } catch { /* ignore */ } return merged; });
+    for (const field of ["from", "to"] as const) void getDocs(fsQuery(collection(db, "challenges"), where(field, "==", myId), limit(60)))
+      .then((snap) => merge(fromDocs(snap.docs.map((d) => ({ ...(d.data() as Omit<ChallengeDoc, "id">), id: d.id }))))).catch(() => {});
+    void getDoc(doc(db, "profiles", myId)).then((snap) => {
+      const remote = ((snap.data() as { duelHistory?: DuelRecord[] } | undefined)?.duelHistory ?? []);
+      setList((cur) => { const merged = dedupe([...cur, ...remote]); try { localStorage.setItem(HIST_KEY, JSON.stringify(merged)); } catch { /* ignore */ } return merged; });
+      if (remote.length > 40) void setDoc(doc(db, "profiles", myId), { duelHistory: [...remote].sort((a, b) => b.at - a.at).slice(0, 30) }, { merge: true }).catch(() => {}); // keep it small
+    }).catch(() => {});
+  }, [myId]);
+  const add = (r: DuelRecord) => {
+    setList((cur) => { const next = dedupe([r, ...cur]); try { localStorage.setItem(HIST_KEY, JSON.stringify(next)); } catch { /* ignore */ } return next; });
+    if (myId) void setDoc(doc(db, "profiles", myId), { duelHistory: arrayUnion(r) }, { merge: true }).catch(() => {});
+  };
+  return [list, add];
+}
+const DUEL_LV_NAME: Record<string, string> = { easy: "Beginner", medium: "Intermediate", hard: "Advanced" };
 type ChallengeDoc = { id: string; from: string; to: string; fromName: string; toName: string; topic: string; level: string; seconds: number; rounds: number; status: "pending" | "accepted" | "declined" | "cancelled"; createdAt: number; scores?: Record<string, number>; done?: Record<string, boolean> };
 
 function useIncoming(myId: string | null) {
@@ -107,12 +146,14 @@ const LV: Record<string, string> = { Beginner: "easy", Intermediate: "medium", A
 const thin = (q: Q): Q => { const wrong = q.options.map((_, i) => i).filter((i) => i !== q.a); if (q.options.length < 4 || !wrong.length) return q; const drop = wrong[Math.floor(Math.random() * wrong.length)]!; return { ...q, options: q.options.filter((_, i) => i !== drop), a: drop < q.a ? q.a - 1 : q.a }; };
 const dk = (x: string, lv = "easy") => `${x}|${lv}|${(() => { try { return document.documentElement.lang || "en"; } catch { return "en"; } })()}`;
 function prefetchDuel(topic: string, lv = "easy"): Promise<void> {
+  if (isMySetTopic(topic)) return Promise.resolve(); // the user's own set: nothing to load
   const key = dk(topic, lv);
   if ((duelCache.get(key)?.length ?? 0) >= 20) return Promise.resolve();
-  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 25, lv).then((qs) => { if (qs.length) duelCache.set(key, qs as unknown as Q[]); }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
+  // add new questions to what's left (questions already played are taken out, so a new duel gets new ones)
+  if (!duelLoading.has(key)) duelLoading.set(key, duelSet(topic, 25, lv).then((qs) => { if (qs.length) { const have = duelCache.get(key) ?? []; const seen = new Set(have.map((x) => x.q)); duelCache.set(key, [...have, ...(qs as unknown as Q[]).filter((x) => !seen.has(x.q))]); } }).catch(() => {}).finally(() => { duelLoading.delete(key); }));
   return duelLoading.get(key)!;
 }
-async function duelQuestionsReady(topic: string, rounds: number, lv = "easy"): Promise<Q[]> { await prefetchDuel(topic, lv); return questionsFor(topic, rounds, lv); }
+async function duelQuestionsReady(topic: string, rounds: number, lv = "easy"): Promise<Q[]> { await prefetchDuel(topic, lv); return questionsFor(topic, rounds, lv, true); }
 const INTRO: { icon: string; text?: string }[] = [
   { icon: "✅", text: "Answer correctly to score" },
   { icon: "⚡", text: "Faster answers earn more points" },
@@ -163,9 +204,16 @@ const fallback: Q[] = [
   { q: "“Bismillah” means?", options: ["Praise be to Allah", "In the name of Allah", "Allah is greatest", "There is no god but Allah"], a: 1 },
 ];
 
-function questionsFor(topic: string, rounds: number, lv = "easy"): Q[] {
+/** take: the duel is starting — remove these questions from the pool so the next duel gets new ones. */
+function questionsFor(topic: string, rounds: number, lv = "easy", take = false): Q[] {
+  if (isMySetTopic(topic)) return (mySetQuestions(topic, rounds) ?? []).map((q) => ({ q: q.q, options: q.options, a: q.a, why: q.why })); // "My questions" set
   const cached = duelCache.get(dk(topic, lv));
-  if (cached && cached.length) { const sh = [...cached].sort(() => Math.random() - 0.5); return Array.from({ length: rounds }, (_, i) => sh[i % sh.length]!).map((q) => (lv === "easy" ? thin(q) : q)); }
+  if (cached && cached.length) {
+    // take this duel's questions out of the pool so the next duel doesn't repeat them; refill in the background
+    const sh = [...cached].sort(() => Math.random() - 0.5); const got = sh.splice(0, rounds);
+    if (take) { duelCache.set(dk(topic, lv), sh); if (sh.length < 15) void prefetchDuel(topic, lv); }
+    return Array.from({ length: rounds }, (_, i) => got[i % got.length]!).map((q) => (lv === "easy" ? thin(q) : q));
+  }
   return [];
   const pool = bank[topic] ?? fallback;
   const visual = (visualQuestions as Record<string, import("@/components/quiz-visual").VisualQuestion>)[topic];
@@ -178,12 +226,18 @@ const clockMult = (s: number) => (s <= 10 ? 1.25 : s >= 45 ? 0.8 : 1);
 type Phase = "lobby" | "setup" | "invite" | "duel" | "result";
 
 export function ChallengeScreen() {
+  const { account: acct } = useAuth();
+  if (acct?.zone === "kids") return <section className="border-2 border-foreground bg-background p-6 shadow-brutal"><h2 className="font-serif text-3xl">Challenge is for grown-ups</h2><p className="mt-2 text-sm text-muted-foreground">Play Family Halaqah with your family instead, or try the kids' games.</p></section>;
+  return <ChallengeInner />;
+}
+function ChallengeInner() {
   const [phase, setPhase] = useState<Phase>("lobby");
   const [shareOpen, setShareOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"All" | "Online" | "Friends">("Online");
   const [rival, setRival] = useState<Rival>();
-  const [topic, setTopic] = useState("Seerah");
+  const [topic, setTopic] = useState(() => { try { const t = localStorage.getItem("iq_challenge_topic"); if (t) { localStorage.removeItem("iq_challenge_topic"); return t; } } catch { /* ignore */ } return "Seerah"; }); // a "My questions" set opened from there
+  const { sets: mySets } = useMySets();
   const [level, setLevel] = useState("Intermediate");
   const [seconds, setSeconds] = useState(20);
   const [rounds, setRounds] = useState(5);
@@ -221,6 +275,8 @@ export function ChallengeScreen() {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [live, setLive] = useState<ChallengeDoc | null>(null);
   const meRef = useRef(me); meRef.current = me;
+  const [history, addHistory] = useDuelHistory(myId);
+  const [cardOf, setCardOf] = useState<DuelRecord | null>(null);
   const youRef = useRef(0);
   const correctRef = useRef(0);
   const recorded = useRef(false);
@@ -249,6 +305,7 @@ export function ChallengeScreen() {
     const mine = youRef.current;
     const theirs = liveNow?.scores?.[rival.id] ?? 0;
     const gained = Math.round(mine / 10) + (mine > theirs ? Math.round((20 + 2 * rounds) * levelMult(level) * clockMult(seconds)) : mine === theirs ? 10 : 0); setEarned(gained); void awardXp("duel", { xp: gained });
+    addHistory({ id: challengeId ?? undefined, at: Date.now(), themId: rival.id, them: rival.name, me: account?.name ?? "You", you: mine, theirs, youC: correctRef.current, themC: ((liveNow as unknown as { correct?: Record<string, number> } | null)?.correct ?? {})[rival.id], topic, level, rounds });
     if (mine > theirs) { const s = m.streak + 1; void setDoc(doc(db, "players", myId), { wins: m.wins + 1, streak: s, bestRun: Math.max(m.bestRun, s) }, { merge: true }).catch(() => {}); }
     else if (mine === theirs) void 0;
     else if (mine < theirs) void setDoc(doc(db, "players", myId), { losses: m.losses + 1, streak: 0 }, { merge: true }).catch(() => {});
@@ -386,6 +443,22 @@ export function ChallengeScreen() {
                 <p className="font-serif text-3xl">{v}</p><small className="text-muted-foreground">{l}</small>
               </div>)}
             </div>
+            {/* recent duels: who, what, the score, and the card again */}
+            <h3 className="mt-4 text-xs font-bold uppercase text-muted-foreground">Recent duels</h3>
+            {history.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">Your finished duels will show here.</p> : <ul className="mt-2 grid max-h-80 gap-2 overflow-y-auto">{history.map((h) => {
+              const w = h.youC != null && h.themC != null && h.youC !== h.themC ? Math.sign(h.youC - h.themC) : Math.sign(h.you - h.theirs);
+              return <li key={`${h.at}:${h.themId}`} className="flex items-center gap-2 border-2 border-foreground p-2">
+                <span className={cn("grid size-8 shrink-0 place-items-center border-2 border-foreground text-xs font-extrabold", w > 0 ? "bg-primary" : w < 0 ? "bg-[#fdecef]" : "bg-muted")}>{w > 0 ? "W" : w < 0 ? "L" : "D"}</span>
+                <span className="min-w-0 flex-1"><b className="block truncate text-sm">vs {h.them}</b><small className="block truncate text-muted-foreground">{h.topic} · {DUEL_LV_NAME[h.level] ?? h.level} · {new Date(h.at).toLocaleDateString()}</small></span>
+                <span className="font-mono text-sm font-bold">{h.you}–{h.theirs}</span>
+                <Button size="sm" variant="outline" aria-label="Get the card" onClick={() => setCardOf(h)}><Download /></Button>
+              </li>; })}</ul>}
+            <Dialog open={!!cardOf} onOpenChange={(o) => !o && setCardOf(null)}><DialogContent className="border-2 border-foreground bg-background shadow-brutal sm:rounded-none">
+              <DialogHeader><DialogTitle className="font-serif text-3xl">Duel card</DialogTitle><DialogDescription>{cardOf ? `vs ${cardOf.them} · ${cardOf.topic}` : ""}</DialogDescription></DialogHeader>
+              {cardOf && <ShareActions card={{ eyebrow: "IlmStation · 1 vs 1 duel", headline: `${cardOf.you} – ${cardOf.theirs}`, sub: `${cardOf.topic} · vs ${cardOf.them}`, cta: "Can you beat us?",
+                text: `I played ${cardOf.them.split(" ")[0]} in a ${cardOf.topic} duel on IlmStation: ${cardOf.you}–${cardOf.theirs}. Can you beat us? 👉`,
+                duel: { me: { name: cardOf.me, score: cardOf.you, correct: cardOf.youC }, them: { name: cardOf.them, score: cardOf.theirs, correct: cardOf.themC }, topic: cardOf.topic, level: DUEL_LV_NAME[cardOf.level] ?? cardOf.level, rounds: cardOf.rounds } }} onDone={() => setCardOf(null)} />}
+            </DialogContent></Dialog>
           </section>
         </div>
       </div>}
@@ -399,6 +472,9 @@ export function ChallengeScreen() {
           <div>
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">Topic</h3>
             <div className="mt-2 flex flex-wrap gap-2">{topics.map((t) => <button key={t} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-4 py-2 font-semibold shadow-brutal-sm", topic === t ? "bg-primary" : "bg-background")}>{t}</button>)}</div>
+            <h3 className="mt-4 text-xs font-semibold uppercase text-muted-foreground">📝 My sets</h3>
+            {mySets.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{mySets.map((st) => { const t = mySetName(st); return <button key={st.id} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-4 py-2 font-semibold shadow-brutal-sm", topic === t ? "bg-primary" : "bg-background")}>{t}</button>; })}</div>
+              : <p className="mt-1 text-sm text-muted-foreground">No sets yet. Make one in Play → 📝 My questions, then it shows here.</p>}
           </div>
           <div>
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">Difficulty</h3>

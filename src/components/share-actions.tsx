@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/firebase";
 
 /** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
-export type ShareCard = { eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
+export type ShareCard = { daily?: DailyInfo; group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
 
 export function shareText(c: ShareCard) {
   return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
@@ -61,63 +61,295 @@ function fitFont(x: CanvasRenderingContext2D, text: string, maxW: number, size: 
   let s = size;
   for (;;) { x.font = `${weight} ${s}px ${family}`; if (x.measureText(text).width <= maxW || s <= 20) return s; s -= 2; }
 }
+/* Duel card words in every app language (the picture follows the language the app is in). */
+const DT: Record<string, Record<string, string>> = {
+  duel: { en: "1 VS 1 DUEL", ar: "تحدٍّ ١ ضد ١", fr: "DUEL 1 CONTRE 1", ur: "1 بمقابلہ 1 مقابلہ", ha: "GASAR 1 DA 1", id: "DUEL 1 LAWAN 1", tl: "1 LABAN 1", bn: "১ বনাম ১ লড়াই", ms: "DUEL 1 LAWAN 1", yo: "ÌDÍJE 1 SÍ 1", ig: "ASỌMPI 1 NA 1" },
+  wins: { en: "{name} wins!", ar: "{name} يفوز!", fr: "{name} gagne !", ur: "{name} جیت گئے!", ha: "{name} ya ci!", id: "{name} menang!", tl: "Panalo si {name}!", bn: "{name} জিতেছে!", ms: "{name} menang!", yo: "{name} borí!", ig: "{name} meriri!" },
+  draw: { en: "It's a draw!", ar: "تعادل!", fr: "Égalité !", ur: "مقابلہ برابر!", ha: "Kunnen doki!", id: "Seri!", tl: "Tabla!", bn: "ড্র হয়েছে!", ms: "Seri!", yo: "Ọ̀mì ni!", ig: "Ọ dị nhata!" },
+  by: { en: "Won by {n} points", ar: "بفارق {n} نقطة", fr: "Gagné de {n} points", ur: "{n} پوائنٹس سے جیت", ha: "Ya ci da maki {n}", id: "Menang {n} poin", tl: "Panalo ng {n} puntos", bn: "{n} পয়েন্টে জয়", ms: "Menang {n} mata", yo: "Ó borí pẹ̀lú àmì {n}", ig: "O meriri na akara {n}" },
+  rounds: { en: "{n} rounds", ar: "{n} جولات", fr: "{n} manches", ur: "{n} راؤنڈ", ha: "zagaye {n}", id: "{n} ronde", tl: "{n} round", bn: "{n} রাউন্ড", ms: "{n} pusingan", yo: "ìpele {n}", ig: "agba {n}" },
+  winner: { en: "WINNER", ar: "الفائز", fr: "GAGNANT", ur: "فاتح", ha: "WANDA YA CI", id: "PEMENANG", tl: "PANALO", bn: "বিজয়ী", ms: "PEMENANG", yo: "ẸNI TÓ BORÍ", ig: "ONYE MERIRI" },
+  correct: { en: "{c}/{n} correct", ar: "{c}/{n} صحيحة", fr: "{c}/{n} justes", ur: "{c}/{n} درست", ha: "{c}/{n} daidai", id: "{c}/{n} benar", tl: "{c}/{n} tama", bn: "{c}/{n} সঠিক", ms: "{c}/{n} betul", yo: "{c}/{n} tọ̀nà", ig: "{c}/{n} ziri ezi" },
+  points: { en: "POINTS", ar: "نقاط", fr: "POINTS", ur: "پوائنٹس", ha: "MAKI", id: "POIN", tl: "PUNTOS", bn: "পয়েন্ট", ms: "MATA", yo: "ÀMÌ", ig: "AKARA" },
+  beat: { en: "Can you beat us?", ar: "هل تستطيع هزيمتنا؟", fr: "Pouvez-vous nous battre ?", ur: "کیا آپ ہمیں ہرا سکتے ہیں؟", ha: "Za ka iya doke mu?", id: "Bisakah kamu kalahkan kami?", tl: "Kaya mo ba kaming talunin?", bn: "আমাদের হারাতে পারবে?", ms: "Boleh kalahkan kami?", yo: "Ṣé o lè borí wa?", ig: "Ị nwere ike imeri anyị?" },
+  play: { en: "Play on ilmstation.com", ar: "العب على ilmstation.com", fr: "Jouez sur ilmstation.com", ur: "ilmstation.com پر کھیلیں", ha: "Yi wasa a ilmstation.com", id: "Main di ilmstation.com", tl: "Maglaro sa ilmstation.com", bn: "ilmstation.com-এ খেলো", ms: "Main di ilmstation.com", yo: "Ṣeré lórí ilmstation.com", ig: "Kpọọ na ilmstation.com" },
+  tag: { en: "Seek · Learn · Grow", ar: "اطلب · تعلّم · انمُ", fr: "Chercher · Apprendre · Grandir", ur: "تلاش · سیکھیں · بڑھیں", ha: "Nema · Koya · Girma", id: "Cari · Belajar · Tumbuh", tl: "Maghanap · Matuto · Lumago", bn: "খোঁজো · শেখো · বাড়ো", ms: "Cari · Belajar · Berkembang", yo: "Wá · Kọ́ · Dàgbà", ig: "Chọọ · Mụta · Too" },
+  Beginner: { ar: "مبتدئ", fr: "Débutant", ur: "ابتدائی", ha: "Mafari", id: "Pemula", tl: "Baguhan", bn: "শুরু", ms: "Permulaan", yo: "Olùbẹ̀rẹ̀", ig: "Mbido" },
+  Intermediate: { ar: "متوسط", fr: "Intermédiaire", ur: "درمیانہ", ha: "Matsakaici", id: "Menengah", tl: "Katamtaman", bn: "মাঝারি", ms: "Pertengahan", yo: "Àárín", ig: "Etiti" },
+  Advanced: { ar: "متقدم", fr: "Avancé", ur: "ماہر", ha: "Gwani", id: "Mahir", tl: "Bihasa", bn: "উন্নত", ms: "Lanjutan", yo: "Ọ̀jọ̀gbọ́n", ig: "Ọkachamara" },
+  "Qur’an": { ar: "القرآن", fr: "Coran", ur: "قرآن", ha: "Alƙur'ani", id: "Al-Qur'an", bn: "কুরআন", ms: "Al-Quran", yo: "Kùránì", ig: "Kur'an" },
+  Hadith: { ar: "الحديث", ur: "حدیث", ha: "Hadisi", id: "Hadis", bn: "হাদিস", ms: "Hadis" },
+  "Qira’ah": { ar: "القراءة", fr: "Lecture", ur: "قراءت", ha: "Karatu", id: "Qiraah", bn: "কিরাআত", ms: "Qiraah", yo: "Kíkà", ig: "Ọgụgụ" },
+  Arabiyyah: { ar: "العربية", fr: "Arabe", ur: "عربی", ha: "Larabci", id: "Bahasa Arab", tl: "Arabe", bn: "আরবি", ms: "Bahasa Arab", yo: "Lárúbáwá", ig: "Arabik" },
+  Seerah: { ar: "السيرة", fr: "Sîra", ur: "سیرت", ha: "Sira", id: "Sirah", bn: "সীরাত", ms: "Sirah" },
+  Fiqh: { ar: "الفقه", ur: "فقہ", ha: "Fiƙhu", id: "Fikih", bn: "ফিকহ" },
+  "Duʿa & Adhkar": { ar: "الأدعية والأذكار", fr: "Douâs & Adhkar", ur: "دعائیں و اذکار", ha: "Addu'o'i & Azkar", id: "Doa & Zikir", tl: "Du'a at Adhkar", bn: "দোয়া ও যিকির", ms: "Doa & Zikir", yo: "Àdúà & Adhkar", ig: "Ekpere & Azkar" },
+};
+const duelLang = () => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } };
+const dt = (k: string, lang: string, v: Record<string, string | number> = {}) => (DT[k]?.[lang] ?? DT[k]?.en ?? k).replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? ""));
+/** an 8-point star (two squares) */
+function star8(x: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  x.beginPath();
+  for (let i = 0; i < 16; i++) { const a = (Math.PI / 8) * i - Math.PI / 2; const rr2 = i % 2 ? r * 0.72 : r; x.lineTo(cx + Math.cos(a) * rr2, cy + Math.sin(a) * rr2); }
+  x.closePath();
+}
 async function duelImage(d: DuelInfo): Promise<Blob | null> {
   try {
-    const W = 1080, H = 1350, SANS = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif", SERIF = "Georgia, 'Times New Roman', serif";
+    // IlmStation's own look: cream paper, ink outlines, flat colours and hard offset shadows (like the app's cards)
+    const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
+    const W = 1080, H = 1350;
+    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#123528";
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const x = cv.getContext("2d"); if (!x) return null;
     try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
-    const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1f5a43"); g.addColorStop(1, "#0b2219");
-    x.fillStyle = g; x.fillRect(0, 0, W, H);
-    // faint 8-point stars
-    x.strokeStyle = "rgba(230,184,74,0.08)"; x.lineWidth = 2;
-    for (let yy = 60; yy < H; yy += 150) for (let xx = (yy / 150) % 2 ? 0 : 75; xx < W + 75; xx += 150) {
-      for (const rot of [0, Math.PI / 4]) { x.save(); x.translate(xx, yy); x.rotate(rot); x.strokeRect(-26, -26, 52, 52); x.restore(); }
-    }
-    x.textBaseline = "middle";
-    // header
-    rr(x, 80, 80, 92, 92, 20); x.fillStyle = "#fdf8ec"; x.fill();
-    x.fillStyle = "#123528"; x.font = `bold 60px ${SERIF}`; x.textAlign = "center"; x.fillText("I", 126, 128);
-    x.textAlign = "left"; x.fillStyle = "#fdf8ec"; x.font = `600 52px ${SERIF}`; x.fillText("IlmStation", 196, 128);
-    x.font = `bold 28px ${SANS}`; const pill = "1 VS 1 DUEL"; const pw = x.measureText(pill).width + 48;
-    rr(x, W - 80 - pw, 102, pw, 54, 27); x.strokeStyle = "#e6b84a"; x.lineWidth = 3; x.stroke();
-    x.fillStyle = "#e6b84a"; x.textAlign = "center"; x.fillText(pill, W - 80 - pw / 2, 129);
-    // title
+    x.direction = rtl ? "rtl" : "ltr";
     const byCorrect = d.me.correct != null && d.them.correct != null && d.me.correct !== d.them.correct;
     const win = byCorrect ? (d.me.correct! > d.them.correct! ? d.me : d.them) : d.me.score > d.them.score ? d.me : d.them.score > d.me.score ? d.them : null;
-    const title = win ? `${firstName(win.name).split(" ")[0]} wins! 🏆` : "It's a draw! 🤝";
-    x.fillStyle = "#fdf8ec"; fitFont(x, title, W - 160, 84, "bold", SANS); x.fillText(title, W / 2, 290);
-    x.globalAlpha = 0.85; { const sub = `${win ? `Won by ${Math.abs(d.me.score - d.them.score)} points · ` : ""}${d.topic} · ${d.level} · ${d.rounds} rounds`; fitFont(x, sub, W - 160, 34, "normal", SANS); x.fillText(sub, W / 2, 362); } x.globalAlpha = 1;
-    // player cards
-    const cardW = 410, cardH = 540, top = 440;
-    const side = (p: DuelSide, X: number) => {
-      const isWin = win === p;
-      x.save(); if (isWin) { x.shadowColor = "rgba(230,184,74,0.75)"; x.shadowBlur = 70; } rr(x, X, top, cardW, cardH, 44); x.fillStyle = isWin ? "#e6b84a" : "#fdf8ec"; x.fill(); x.restore();
-      const cx = X + cardW / 2;
-      if (isWin) { x.font = `56px ${SANS}`; x.fillText("👑", cx, top + 62); }
-      x.beginPath(); x.arc(cx, top + 175, 74, 0, Math.PI * 2); x.fillStyle = "#123528"; x.fill();
-      x.fillStyle = "#fdf8ec"; x.font = `bold 72px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, top + 178);
-      const words = p.name.trim().split(/\s+/).filter(Boolean); x.fillStyle = "#2a1c05";
-      let lines = [words.join(" ") || "Player"];
-      if (fitFont(x, lines[0]!, cardW - 50, 44, "bold", SANS) < 34 && words.length > 1) { const h = Math.ceil(words.length / 2); lines = [words.slice(0, h).join(" "), words.slice(h).join(" ")]; }
-      const fs = Math.min(...lines.map((l) => fitFont(x, l, cardW - 50, lines.length > 1 ? 38 : 44, "bold", SANS)));
-      x.font = `bold ${fs}px ${SANS}`;
-      if (lines.length > 1) { x.fillText(lines[0]!, cx, top + 280); x.fillText(lines[1]!, cx, top + 286 + fs); } else x.fillText(lines[0]!, cx, top + 300);
-      const sc = String(p.score); fitFont(x, sc, cardW - 60, lines.length > 1 ? 108 : 128, "normal", SERIF); x.fillText(sc, cx, lines.length > 1 ? top + 420 : top + 410);
-      x.font = `bold 26px ${SANS}`; x.globalAlpha = 0.75; x.fillText(p.correct != null ? `${isWin ? "WINNER · " : ""}${p.correct}/${d.rounds} correct` : isWin ? "WINNER" : "POINTS", cx, top + 500); x.globalAlpha = 1;
+    /** a box with an ink outline and a hard shadow */
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 12) => {
+      rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill();
+      rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
     };
-    side(d.me, 80); side(d.them, W - 80 - cardW);
-    x.beginPath(); x.arc(W / 2, top + cardH / 2, 58, 0, Math.PI * 2); x.fillStyle = "#0f2b22"; x.fill(); x.strokeStyle = "#e6b84a"; x.lineWidth = 5; x.stroke();
-    x.fillStyle = "#e6b84a"; x.font = `bold 40px ${SANS}`; x.fillText("VS", W / 2, top + cardH / 2 + 2);
+
+    // paper with a faint dot grid
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)";
+    for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
+    x.textBaseline = "middle"; x.textAlign = "center";
+
+    // header: logo tile + name, and a sticker for the mode
+    box(70, 70, 96, 96, 18, INK, 0);
+    x.fillStyle = CREAM; x.font = `bold 62px ${SERIF}`; x.fillText("I", 118, 120);
+    x.fillStyle = GOLD; x.fillRect(100, 146, 36, 6);
+    x.direction = "ltr"; x.textAlign = "left"; x.fillStyle = INK; x.font = `52px ${SERIF}`; x.fillText("IlmStation", 188, 118); x.direction = rtl ? "rtl" : "ltr";
+    x.textAlign = "center"; x.font = `bold 26px ${SANS}`; const pill = dt("duel", lang); const pw = x.measureText(pill).width + 50;
+    x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(-0.04); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore();
+
+    // big title, ink on paper, underlined in gold
+    const title = win ? dt("wins", lang, { name: firstName(win.name).split(" ")[0]! }) : dt("draw", lang);
+    const fsT = fitFont(x, title, W - 200, 104, "normal", rtl ? SANS : SERIF);
+    x.fillStyle = INK; x.font = `${rtl ? "bold " : ""}${fsT}px ${rtl ? SANS : SERIF}`; x.fillText(title, W / 2, 290);
+    const tw = Math.min(W - 200, x.measureText(title).width); x.fillStyle = GOLD; x.fillRect(W / 2 - tw / 2, 345, tw, 10);
+    const meta = [win ? dt("by", lang, { n: Math.abs(d.me.score - d.them.score) }) : "", DT[d.topic]?.[lang] ?? d.topic, DT[d.level]?.[lang] ?? d.level, dt("rounds", lang, { n: d.rounds })].filter(Boolean).join("  ·  ");
+    x.fillStyle = "rgba(28,26,23,0.72)"; fitFont(x, meta, W - 180, 32, "600", SANS); x.fillText(meta, W / 2, 400);
+
+    // the two players
+    const cardW = 420, cardH = 560, top = 470;
+    const side = (p: DuelSide, X: number) => {
+      const isWin = win === p; const cx = X + cardW / 2;
+      box(X, top, cardW, cardH, 34, isWin ? GOLD : CREAM, 14);
+      if (isWin) { // a "winner" ribbon across the top
+        x.font = `bold 24px ${SANS}`; const lw = x.measureText(dt("winner", lang)).width + 44;
+        x.save(); x.translate(cx, top); box(-lw / 2, -24, lw, 48, 24, INK, 0); x.fillStyle = GOLD; x.fillText(dt("winner", lang), 0, 1); x.restore();
+      }
+      // avatar
+      x.beginPath(); x.arc(cx, top + 150, 78, 0, Math.PI * 2); x.fillStyle = DEEP; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+      x.fillStyle = CREAM; x.font = `76px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, top + 154);
+      // name
+      const words = p.name.trim().split(/\s+/).filter(Boolean); x.fillStyle = INK;
+      let lines = [words.join(" ") || "Player"];
+      if (fitFont(x, lines[0]!, cardW - 60, 40, "bold", SANS) < 32 && words.length > 1) { const h = Math.ceil(words.length / 2); lines = [words.slice(0, h).join(" "), words.slice(h).join(" ")]; }
+      const fs = Math.min(...lines.map((l) => fitFont(x, l, cardW - 60, lines.length > 1 ? 34 : 40, "bold", SANS)));
+      x.font = `bold ${fs}px ${SANS}`;
+      if (lines.length > 1) { x.fillText(lines[0]!, cx, top + 266); x.fillText(lines[1]!, cx, top + 272 + fs); } else x.fillText(lines[0]!, cx, top + 280);
+      // score
+      const sc = String(p.score); const fsS = fitFont(x, sc, cardW - 70, lines.length > 1 ? 126 : 144, "normal", SERIF);
+      x.font = `${fsS}px ${SERIF}`; x.fillText(sc, cx, lines.length > 1 ? top + 400 : top + 392);
+      // a thin rule, then the correct answers as squares
+      x.fillStyle = "rgba(28,26,23,0.25)"; x.fillRect(X + 50, top + 462, cardW - 100, 2);
+      if (p.correct != null && d.rounds <= 12) {
+        const s = 22, gap = 32, w0 = (d.rounds - 1) * gap;
+        for (let i = 0; i < d.rounds; i++) { const bx = cx - w0 / 2 + i * gap - s / 2; rr(x, bx, top + 482, s, s, 5); x.fillStyle = i < p.correct ? (isWin ? INK : GREEN) : "transparent"; x.fill(); x.lineWidth = 2.5; x.strokeStyle = INK; x.stroke(); }
+        x.fillStyle = INK; x.font = `600 24px ${SANS}`; x.fillText(dt("correct", lang, { c: p.correct, n: d.rounds }), cx, top + 532);
+      } else { x.fillStyle = INK; x.font = `600 24px ${SANS}`; x.fillText(dt("points", lang), cx, top + 505); }
+    };
+    const [left, right] = rtl ? [d.them, d.me] : [d.me, d.them];
+    side(left, 70); side(right, W - 70 - cardW - 14);
+    // VS badge
+    const my = top + cardH / 2;
+    x.beginPath(); x.arc(W / 2 + 6, my + 6, 52, 0, Math.PI * 2); x.fillStyle = INK; x.fill();
+    x.beginPath(); x.arc(W / 2, my, 52, 0, Math.PI * 2); x.fillStyle = CREAM; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+    x.fillStyle = INK; x.font = `italic 46px ${SERIF}`; x.fillText("vs", W / 2, my - 2);
+
+    // footer: the challenge and a button in the app's style
+    x.fillStyle = INK; const beat = dt("beat", lang); fitFont(x, beat, W - 200, 58, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1125);
+    const play = dt("play", lang); x.font = `bold 34px ${SANS}`; const bw = Math.min(W - 200, x.measureText(play).width + 90);
+    box(W / 2 - bw / 2, 1170, bw, 80, 40, GOLD, 8); x.fillStyle = INK; fitFont(x, play, bw - 50, 34, "bold", SANS); x.fillText(play, W / 2, 1211);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toUpperCase(), W / 2, 1300);
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
+/* Family Halaqah results card: podium for the top three, then everyone else (same look as the duel card). */
+export type GroupInfo = { players: { name: string; score: number }[]; topic: string; total: number };
+const GT: Record<string, Record<string, string>> = {
+  halaqah: { en: "FAMILY HALAQAH", ar: "حلقة العائلة", fr: "HALAQA EN FAMILLE", ur: "خاندانی حلقہ", ha: "HALƘAR IYALI", id: "HALAQAH KELUARGA", tl: "HALAQAH NG PAMILYA", bn: "পারিবারিক হালাকা", ms: "HALAQAH KELUARGA", yo: "HALAQA ÌDÍLÉ", ig: "HALAQA EZINAỤLỌ" },
+  tie: { en: "It's a tie!", ar: "تعادل!", fr: "Égalité !", ur: "برابری!", ha: "Kunnen doki!", id: "Seri!", tl: "Tabla!", bn: "সমান সমান!", ms: "Seri!", yo: "Ọ̀mì ni!", ig: "Ọ dị nhata!" },
+  players: { en: "{n} players", ar: "{n} لاعبين", fr: "{n} joueurs", ur: "{n} کھلاڑی", ha: "'yan wasa {n}", id: "{n} pemain", tl: "{n} manlalaro", bn: "{n} জন খেলোয়াড়", ms: "{n} pemain", yo: "òṣèré {n}", ig: "ndị egwuregwu {n}" },
+  questions: { en: "{n} questions", ar: "{n} أسئلة", fr: "{n} questions", ur: "{n} سوالات", ha: "tambayoyi {n}", id: "{n} soal", tl: "{n} tanong", bn: "{n}টি প্রশ্ন", ms: "{n} soalan", yo: "ìbéèrè {n}", ig: "ajụjụ {n}" },
+  more: { en: "+{n} more", ar: "+{n} آخرون", fr: "+{n} autres", ur: "+{n} مزید", ha: "+{n} ƙari", id: "+{n} lainnya", tl: "+{n} pa", bn: "+আরও {n}", ms: "+{n} lagi", yo: "+{n} míràn", ig: "+{n} ọzọ" },
+  join: { en: "Play with your family on ilmstation.com", ar: "العب مع عائلتك على ilmstation.com", fr: "Jouez en famille sur ilmstation.com", ur: "ilmstation.com پر خاندان کے ساتھ کھیلیں", ha: "Yi wasa da iyalinka a ilmstation.com", id: "Main bersama keluarga di ilmstation.com", tl: "Maglaro kasama ang pamilya sa ilmstation.com", bn: "ilmstation.com-এ পরিবারের সাথে খেলো", ms: "Main bersama keluarga di ilmstation.com", yo: "Ṣeré pẹ̀lú ìdílé rẹ lórí ilmstation.com", ig: "Soro ezinaụlọ gị kpọọ na ilmstation.com" },
+};
+const gt = (k: string, lang: string, v: Record<string, string | number> = {}) => (GT[k]?.[lang] ?? GT[k]?.en ?? dt(k, lang, v)).replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? ""));
+async function groupImage(gi: GroupInfo): Promise<Blob | null> {
+  try {
+    const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
+    const W = 1080, H = 1350;
+    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", SILVER = "#d9dde3", BRONZE = "#e2a574", DEEP = "#123528";
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    x.direction = rtl ? "rtl" : "ltr";
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 10) => {
+      if (sh) { rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill(); }
+      rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+    };
+    const ps = [...gi.players].sort((a, b) => b.score - a.score);
+    // ranks with ties (1, 1, 3…)
+    const rank = ps.map((p, i) => ps.findIndex((q) => q.score === p.score) + 1);
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)";
+    for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
+    x.textBaseline = "middle"; x.textAlign = "center";
+    // header
+    box(70, 70, 96, 96, 18, INK, 0);
+    x.fillStyle = CREAM; x.font = `bold 62px ${SERIF}`; x.fillText("I", 118, 120); x.fillStyle = GOLD; x.fillRect(100, 146, 36, 6);
+    x.direction = "ltr"; x.textAlign = "left"; x.fillStyle = INK; x.font = `52px ${SERIF}`; x.fillText("IlmStation", 188, 118); x.direction = rtl ? "rtl" : "ltr";
+    x.textAlign = "center"; x.font = `bold 26px ${SANS}`; const pill = gt("halaqah", lang); const pw = x.measureText(pill).width + 50;
+    x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(-0.04); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore();
+    // title
+    const tie = ps.length > 1 && ps[0]!.score === ps[1]!.score;
+    const title = tie || !ps.length ? gt("tie", lang) : dt("wins", lang, { name: firstName(ps[0]!.name).split(" ")[0]! });
+    const fsT = fitFont(x, title, W - 200, 100, "normal", rtl ? SANS : SERIF);
+    x.fillStyle = INK; x.font = `${rtl ? "bold " : ""}${fsT}px ${rtl ? SANS : SERIF}`; x.fillText(title, W / 2, 280);
+    const tw = Math.min(W - 200, x.measureText(title).width); x.fillStyle = GOLD; x.fillRect(W / 2 - tw / 2, 334, tw, 10);
+    const meta = [DT[gi.topic]?.[lang] ?? gi.topic, gt("questions", lang, { n: gi.total }), gt("players", lang, { n: ps.length })].join("  ·  ");
+    x.fillStyle = "rgba(28,26,23,0.72)"; fitFont(x, meta, W - 180, 32, "600", SANS); x.fillText(meta, W / 2, 388);
+    // podium: 2nd · 1st · 3rd (mirrored for right-to-left)
+    const base = 960, colW = 270, gap = 26;
+    const slots = [{ i: 1, h: 170, fill: SILVER }, { i: 0, h: 230, fill: GOLD }, { i: 2, h: 120, fill: BRONZE }];
+    const order = rtl ? [...slots].reverse() : slots;
+    const x0 = W / 2 - (colW * 3 + gap * 2) / 2;
+    order.forEach((s, k) => {
+      const p = ps[s.i]; if (!p) return;
+      const X = x0 + k * (colW + gap), cx = X + colW / 2, top = base - s.h;
+      box(X, top, colW, s.h, 18, s.fill, 10);
+      x.fillStyle = INK; x.font = `${s.i === 0 ? 96 : 76}px ${SERIF}`; x.fillText(String(rank[s.i]), cx, top + s.h / 2 + 4);
+      // avatar, name and score above the block
+      const ay = top - (s.i === 0 ? 205 : 185), ar = s.i === 0 ? 66 : 56;
+      x.beginPath(); x.arc(cx, ay, ar, 0, Math.PI * 2); x.fillStyle = DEEP; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+      x.fillStyle = CREAM; x.font = `${s.i === 0 ? 66 : 56}px ${SERIF}`; x.fillText((p.name.trim()[0] ?? "?").toUpperCase(), cx, ay + 3);
+      if (rank[s.i] === 1) { x.font = `bold 22px ${SANS}`; const lw = x.measureText(dt("winner", lang)).width + 36; box(cx - lw / 2, ay - ar - 30, lw, 40, 20, INK, 0); x.fillStyle = GOLD; x.fillText(dt("winner", lang), cx, ay - ar - 10); }
+      x.fillStyle = INK; const nm = firstName(p.name); fitFont(x, nm, colW - 10, 34, "bold", SANS); x.fillText(nm, cx, ay + ar + 36);
+      x.fillStyle = "rgba(28,26,23,0.75)"; x.font = `600 26px ${SANS}`; x.fillText(dt("correct", lang, { c: p.score, n: gi.total }), cx, ay + ar + 74);
+    });
+    // floor line
+    x.fillStyle = INK; x.fillRect(x0 - 30, base + 10, colW * 3 + gap * 2 + 70, 6);
+    // everyone else
+    const rest = ps.slice(3);
+    // up to 4 in two columns; more players: three columns of smaller rows (up to 9 more), then "+N more"
+    const cols = rest.length <= 2 ? 1 : rest.length <= 4 ? 2 : 3; const shown = rest.slice(0, cols === 3 ? 9 : 4);
+    let y = base + 52;
+    if (shown.length) {
+      const gapX = 18, cw = cols === 1 ? 620 : cols === 2 ? 440 : 300, ch = cols === 3 ? 46 : 60, fsR = cols === 3 ? 22 : 28;
+      const total = cols * cw + (cols - 1) * gapX; const left0 = W / 2 - total / 2;
+      shown.forEach((p, k) => {
+        const c = k % cols, r0 = Math.floor(k / cols);
+        const col = rtl ? cols - 1 - c : c; const X = left0 + col * (cw + gapX), Y = y + r0 * (ch + 12);
+        box(X, Y, cw, ch, 14, CREAM, 5);
+        x.textAlign = rtl ? "right" : "left"; x.fillStyle = INK;
+        const label = `${rank[3 + k]}. ${firstName(p.name)}`; fitFont(x, label, cw - (cols === 3 ? 92 : 130), fsR, "bold", SANS); x.fillText(label, rtl ? X + cw - 16 : X + 16, Y + ch / 2 + 1);
+        x.textAlign = rtl ? "left" : "right"; x.font = `600 ${fsR - 2}px ${SANS}`; x.fillText(`${p.score}/${gi.total}`, rtl ? X + 16 : X + cw - 16, Y + ch / 2 + 1);
+        x.textAlign = "center";
+      });
+      y += Math.ceil(shown.length / cols) * (ch + 12);
+      if (rest.length > shown.length) { x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 24px ${SANS}`; x.fillText(gt("more", lang, { n: rest.length - shown.length }), W / 2, y + 8); }
+    }
+    // footer button
+    const play = gt("join", lang); x.font = `bold 32px ${SANS}`; const bw = Math.min(W - 160, x.measureText(play).width + 80);
+    box(W / 2 - bw / 2, 1232, bw, 74, 37, GOLD, 8); x.fillStyle = INK; fitFont(x, play, bw - 50, 32, "bold", SANS); x.fillText(play, W / 2, 1270);
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
+/* Daily challenge card: same IlmStation look as the duel card (paper, ink outlines, hard shadows). */
+export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number; mine?: boolean };
+const DCT: Record<string, Record<string, string>> = {
+  daily: { en: "DAILY CHALLENGE", ar: "تحدي اليوم", fr: "DÉFI DU JOUR", ur: "آج کا چیلنج", ha: "ƘALUBALEN YAU", id: "TANTANGAN HARIAN", tl: "HAMON NGAYON", bn: "আজকের চ্যালেঞ্জ", ms: "CABARAN HARIAN", yo: "ÌPÈNIJÀ ÒNÍ", ig: "IHE ỊMA AKA TAA" },
+  got: { en: "I got", ar: "نتيجتي", fr: "J'ai eu", ur: "میرا اسکور", ha: "Na samu", id: "Skorku", tl: "Nakuha ko", bn: "আমি পেয়েছি", ms: "Skor saya", yo: "Mo gba", ig: "Enwetara m" },
+  streak: { en: "{n}-day streak", ar: "{n} أيام متتالية", fr: "{n} jours d'affilée", ur: "{n} دن مسلسل", ha: "Kwana {n} a jere", id: "{n} hari beruntun", tl: "{n} araw sunod-sunod", bn: "টানা {n} দিন", ms: "{n} hari berturut", yo: "Ọjọ́ {n} léraléra", ig: "Ụbọchị {n} n'usoro" },
+  mixed: { en: "Qur'an · Hadith · Seerah · Fiqh · Arabiyyah", ar: "القرآن · الحديث · السيرة · الفقه · العربية" },
+  rank: { en: "#{n} today", ar: "المركز {n} اليوم", fr: "{n}e aujourd'hui", ur: "آج نمبر {n}", ha: "Na {n} a yau", id: "Peringkat {n} hari ini", tl: "Ika-{n} ngayon", bn: "আজ #{n}", ms: "Kedudukan {n} hari ini", yo: "Ipò {n} lónìí", ig: "Nke {n} taa" },
+  them: { en: "Can you beat {name}?", ar: "هل تستطيع هزيمة {name}؟", fr: "Peux-tu battre {name} ?", ur: "کیا آپ {name} کو ہرا سکتے ہیں؟", ha: "Za ka iya doke {name}?", id: "Bisakah kamu kalahkan {name}?", tl: "Kaya mo bang talunin si {name}?", bn: "{name}-কে হারাতে পারবে?", ms: "Boleh kalahkan {name}?", yo: "Ṣé o lè borí {name}?", ig: "Ị nwere ike imeri {name}?" },
+  me: { en: "Can you beat me?", ar: "هل تستطيع هزيمتي؟", fr: "Peux-tu me battre ?", ur: "کیا آپ مجھے ہرا سکتے ہیں؟", ha: "Za ka iya doke ni?", id: "Bisakah kamu mengalahkanku?", tl: "Kaya mo ba akong talunin?", bn: "আমাকে হারাতে পারবে?", ms: "Boleh kalahkan saya?", yo: "Ṣé o lè borí mi?", ig: "Ị nwere ike imeri m?" },
+  perfect: { en: "Perfect score!", ar: "علامة كاملة!", fr: "Score parfait !", ur: "مکمل اسکور!", ha: "Cikakken maki!", id: "Skor sempurna!", tl: "Perpektong iskor!", bn: "পুরো নম্বর!", ms: "Markah penuh!", yo: "Àmì kíkún!", ig: "Akara zuru oke!" },
+};
+const dct = (k: string, lang: string, v: Record<string, string | number> = {}) => (DCT[k]?.[lang] ?? DCT[k]?.en ?? dt(k, lang, v)).replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? ""));
+async function dailyImage(d: DailyInfo): Promise<Blob | null> {
+  try {
+    const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
+    const W = 1080, H = 1350;
+    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#123528", RED = "#e2553d";
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    x.direction = rtl ? "rtl" : "ltr";
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 12) => {
+      rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill();
+      rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+    };
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)";
+    for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
+    x.textBaseline = "middle"; x.textAlign = "center";
+
+    // header: logo + name, and a "×2 XP" sticker
+    box(70, 70, 96, 96, 18, INK, 0);
+    x.fillStyle = CREAM; x.font = `bold 62px ${SERIF}`; x.fillText("I", 118, 120);
+    x.fillStyle = GOLD; x.fillRect(100, 146, 36, 6);
+    x.direction = "ltr"; x.textAlign = "left"; x.fillStyle = INK; x.font = `52px ${SERIF}`; x.fillText("IlmStation", 188, 118); x.direction = rtl ? "rtl" : "ltr";
+    x.textAlign = "center"; x.font = `bold 28px ${SANS}`; const pill = "×2 XP"; const pw = x.measureText(pill).width + 50;
+    x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(0.05); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore();
+
+    // title + date
+    const title = dct("daily", lang); const fsT = fitFont(x, title, W - 180, 70, "bold", SANS);
+    x.fillStyle = INK; x.font = `bold ${fsT}px ${SANS}`; x.fillText(title, W / 2, 270);
+    let date = ""; try { date = new Date().toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" }); } catch { date = new Date().toDateString(); }
+    x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 32px ${SANS}`; x.fillText(date, W / 2, 330);
+
+    // the score card: big gold box, "I got", score, then a square per question
+    const top = 400, bw = W - 180, bh = 560;
+    box(90, top, bw, bh, 40, GOLD, 16);
+    const head = [d.name || (d.score === d.total ? dct("perfect", lang) : dct("got", lang)), d.rank ? dct("rank", lang, { n: d.rank }) : ""].filter(Boolean).join("  ·  ");
+    x.fillStyle = INK; fitFont(x, head, bw - 80, 40, "bold", SANS); x.fillText(head, W / 2, top + 80);
+    const sc = `${d.score}/${d.total}`; x.direction = "ltr"; x.font = `250px ${SERIF}`; x.fillText(sc, W / 2, top + 250); x.direction = rtl ? "rtl" : "ltr";
+    const n = Math.min(d.total, 12), s = 46, gap = 62, w0 = (n - 1) * gap;
+    for (let i = 0; i < n; i++) { const bx = W / 2 - w0 / 2 + i * gap - s / 2; const by = top + 410; rr(x, bx + 4, by + 4, s, s, 10); x.fillStyle = INK; x.fill(); rr(x, bx, by, s, s, 10); x.fillStyle = i < d.score ? DEEP : CREAM; x.fill(); x.lineWidth = 4; x.strokeStyle = INK; x.stroke();
+      if (i < d.score) { x.strokeStyle = CREAM; x.lineWidth = 5; x.beginPath(); x.moveTo(bx + 12, by + 24); x.lineTo(bx + 20, by + 32); x.lineTo(bx + 34, by + 15); x.stroke(); } }
+    x.fillStyle = "rgba(28,26,23,0.75)"; const sub = dct("mixed", lang); fitFont(x, sub, bw - 80, 26, "600", SANS); x.fillText(sub, W / 2, top + 505);
+
+    // streak badge hanging off the bottom of the box
+    if (d.streak > 0) {
+    const st = `🔥 ${dct("streak", lang, { n: d.streak })}`; x.font = `bold 38px ${SANS}`; const sw = x.measureText(st).width + 70;
+    x.save(); x.translate(W / 2, top + bh); x.rotate(-0.03); box(-sw / 2, -38, sw, 76, 38, d.streak >= 7 ? RED : CREAM, 7); x.fillStyle = d.streak >= 7 ? CREAM : INK; x.fillText(st, 0, 2); x.restore();
+    }
+
     // footer
-    x.fillStyle = "#fdf8ec"; x.font = `bold 50px ${SANS}`; x.fillText("Can you beat us?", W / 2, 1090);
-    x.fillStyle = "#e6b84a"; x.font = `bold 40px ${SANS}`; x.fillText("Play on ilmstation.com", W / 2, 1160);
-    x.globalAlpha = 0.7; x.fillStyle = "#fdf8ec"; x.font = `30px ${SANS}`; x.fillText("Seek · Learn · Grow", W / 2, 1225); x.globalAlpha = 1;
+    x.fillStyle = INK; const beat = d.name && !d.mine ? dct("them", lang, { name: d.name }) : dct("me", lang); fitFont(x, beat, W - 200, 66, "normal", rtl ? SANS : SERIF); x.fillText(beat, W / 2, 1110);
+    const play = dt("play", lang); x.font = `bold 34px ${SANS}`; const pbw = Math.min(W - 200, x.measureText(play).width + 90);
+    box(W / 2 - pbw / 2, 1160, pbw, 80, 40, GREEN, 8); x.fillStyle = CREAM; fitFont(x, play, pbw - 50, 34, "bold", SANS); x.fillText(play, W / 2, 1201);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toUpperCase(), W / 2, 1295);
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
 export async function cardImage(c: ShareCard): Promise<Blob | null> {
   if (c.duel) return duelImage(c.duel);
+  if (c.group) return groupImage(c.group);
+  if (c.daily) return dailyImage(c.daily);
   try {
     const W = 1080, H = 1350;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;

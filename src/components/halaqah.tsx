@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { duelQuestionsReady, duelTopics } from "@/components/challenge";
+import { ShareActions } from "@/components/share-actions";
+import { isMySetTopic, useMySets, setTopic as mySetName } from "@/components/my-questions";
 
 type HQ = { q: string; options: string[]; a: number; why?: string };
 type Room = {
@@ -34,11 +36,12 @@ export function FamilyHalaqah() {
   const uid = auth.currentUser?.uid ?? "";
   const [code, setCodeRaw] = useState("");
   const [room, setRoom] = useState<Room | null>(null);
-  const [topic, setTopic] = useState(duelTopics[0]);
+  const [topic, setTopic] = useState(() => { try { const t = localStorage.getItem("iq_halaqah_topic"); if (t) { localStorage.removeItem("iq_halaqah_topic"); return t; } } catch { /* ignore */ } return duelTopics[0]!; }); // a "My questions" set opened from there
+  const { sets: mySets } = useMySets();
   const [rounds, setRounds] = useState(5);
   const [secs, setSecs] = useState(20);
   const { canAccess, config } = usePremium();
-  const topicOpen = (t: string) => canAccess(`topic-${t}`, config.premiumTopics.includes(t) ? "premium" : "free");
+  const topicOpen = (t: string) => isMySetTopic(t) || canAccess(`topic-${t}`, config.premiumTopics.includes(t) ? "premium" : "free");
   const [join, setJoin] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -126,6 +129,9 @@ export function FamilyHalaqah() {
       <h2 className="mt-1 font-serif text-3xl">Create a room</h2>
       <p className="mt-3 text-sm font-semibold">Topic</p>
       <div className="mt-2 flex flex-wrap gap-2">{duelTopics.map((t) => { const open = topicOpen(t); return <button key={t} onClick={() => (open ? setTopic(t) : toast("This topic is Premium. Premium hosts can play it with the whole family."))} className={cn("flex items-center gap-1 border-2 border-foreground px-3 py-1.5 text-sm font-semibold", t === topic && open ? "bg-primary" : "bg-background", !open && "opacity-60")}>{!open && <Lock className="size-3.5" />}{t}</button>; })}</div>
+      <p className="mt-4 text-sm font-semibold">📝 My sets</p>
+      {mySets.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{mySets.map((st) => { const t = mySetName(st); return <button key={st.id} onClick={() => setTopic(t)} className={cn("border-2 border-foreground px-3 py-1.5 text-sm font-semibold", t === topic ? "bg-primary" : "bg-background")}>{t}</button>; })}</div>
+        : <p className="mt-1 text-sm text-muted-foreground">No sets yet. Make one in Play → 📝 My questions, then it shows here.</p>}
       <p className="mt-4 text-sm font-semibold">Questions</p>
       <div className="mt-2 flex gap-2">{[5, 10].map((n) => <button key={n} onClick={() => setRounds(n)} className={cn("border-2 border-foreground px-4 py-1.5 text-sm font-bold", n === rounds ? "bg-primary" : "bg-background")}>{n}</button>)}</div>
       <p className="mt-4 text-sm font-semibold">Time per question</p>
@@ -163,6 +169,10 @@ export function FamilyHalaqah() {
     <h2 className="mt-2 font-serif text-4xl">Family results</h2>
     <ol className="mt-4 grid gap-2">{list.map((p, i) => <li key={p.id} className={cn("flex items-center justify-between border-2 border-foreground px-4 py-3 font-bold", i === 0 && "bg-primary")}>
       <span className="flex items-center gap-2">{i === 0 ? <Crown className="size-5" /> : <span className="w-5 text-center">{i + 1}</span>}{p.name}</span><span>{p.score} / {room.questions.length}</span></li>)}</ol>
+    {/* share the family results: a picture with a podium for the top three and everyone else */}
+    <div className="mt-5"><ShareActions card={{ eyebrow: "IlmStation · Family Halaqah", headline: list[0] ? `${list[0].name} ${list[0].score}/${room.questions.length}` : "", sub: room.topic, cta: "Play with your family",
+      text: `${list[0] ? `${list[0].name.split(" ")[0]} won our Family Halaqah (${room.topic}) on IlmStation with ${list[0].score}/${room.questions.length}!` : `We played a Family Halaqah on IlmStation!`} Can your family beat us? 👉`,
+      group: { players: list.map((p) => ({ name: p.name, score: p.score })), topic: room.topic, total: room.questions.length } }} /></div>
     <div className="mt-5 flex flex-wrap gap-2">
       {host && <Button onClick={again}><Play /> Play again</Button>}
       <Button variant="outline" onClick={leave}><LogOut /> Leave</Button>

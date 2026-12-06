@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Loader2, RotateCcw, Trophy, Volume2 } from "lucide-react";
+import { AlarmClock, AudioLines, Blocks, BookOpen, BookOpenText, Brain, CalendarDays, CaseSensitive, ChevronRight, ChevronsDown, ChevronsUp, CircleCheck, Ear, HandHeart, Hash, Headphones, Hourglass, Image, Images, Landmark, Languages, Library, Lightbulb, Link, Loader2, MapPin, MessageCircle, MoonStar, PenLine, PenTool, PersonStanding, Puzzle, RotateCcw, Scale, ScanSearch, ScrollText, Search, Shuffle, Sprout, SunMoon, Sunrise, Sunset, Tag, TextCursorInput, TriangleAlert, Trophy, UserRound, Users, Volume2, Play as PlayIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
@@ -229,7 +229,11 @@ async function gather<T>(c: Ctx, s: SurahMeta, need: number, from: (all: Verse[]
   const out: T[] = [];
   if (near) { // wrong answers that look like the right one (close enough to make people think), not random words
     const pool: T[] = []; const seen = new Set(skip);
-    for (const n of [s.n, s.n + 1, s.n - 1, s.n + 2, s.n - 2, s.n + 3]) if (n >= 1 && n <= 114) for (const x of from(await loadSurah(n))) { const k = key(x); if (k && !seen.has(k)) { seen.add(k); pool.push(x); } }
+    // this surah, plus nearby surahs only if they are already loaded (never wait on the network for wrong answers)
+    const ed = quranEdition(reelLang);
+    const near6 = [s.n, s.n + 1, s.n - 1, s.n + 2, s.n - 2, s.n + 3].filter((n) => n >= 1 && n <= 114 && (n === s.n || surahCache.has(`${n}:${ed}`)));
+    for (const n of near6) for (const x of from(await loadSurah(n))) { const k = key(x); if (k && !seen.has(k)) { seen.add(k); pool.push(x); } }
+    if (pool.length < need) { for (const n of [s.n + 1, s.n - 1]) if (n >= 1 && n <= 114 && !near6.includes(n)) for (const x of from(await loadSurah(n))) { const k = key(x); if (k && !seen.has(k)) { seen.add(k); pool.push(x); } } } // a tiny surah: one neighbour more
     const best = pool.map((x) => ({ x, sc: likeness(near, String(x)) + c.r() * 0.15 })).sort((a, b) => b.sc - a.sc).slice(0, need + 3);
     for (const { x } of shuffle(c.r, best)) { if (out.length >= need) break; skip.add(key(x)); out.push(x); }
     return out;
@@ -423,7 +427,7 @@ async function onlyHuffaz(c: Ctx): Promise<Q> {
 /** Shows verse k, asks for the verse after (or before). */
 async function neighbourQ(c: Ctx, all: Verse[], k: number, dir: 1 | -1, prompt: string, pk: string): Promise<Q> {
   const cur = all[k]!, right = all[k + dir]!;
-  const others = await gather(c, cur.surah, 3, (list) => list.filter((x) => x.global !== cur.global && x.global !== right.global).map((x) => x.text), (t) => plain(short(t)), new Set([plain(short(right.text)), plain(short(cur.text))]));
+  const others = await gather(c, cur.surah, 3, (list) => list.filter((x) => x.global !== cur.global && x.global !== right.global).map((x) => x.text), (t) => plain(short(t)), new Set([plain(short(right.text)), plain(short(cur.text))]), short(right.text));
   const opts = shuffle(c.r, [right.text, ...others]);
   const opt = (t: string) => (dir === 1 ? short(t, 9) : shortEnd(t));
   const rec = recOf(c, cur);
@@ -547,22 +551,25 @@ const hothers = <T,>(c: HCtx, h: Hadith, of: (x: Hadith) => T | null, key: (x: T
   for (const x of shuffle(c.r, NAWAWI.filter((y) => y.n !== h.n))) { if (out.length >= n) break; const v = of(x); if (v === null || seen.has(key(v))) continue; seen.add(key(v)); out.push(v); }
   return out;
 };
+/** 3 wrong word-groups from other hadith that look like the right one (closest few, picked at random). */
+function hlike(c: HCtx, h: Hadith, right: string, len: number): string[] {
+  const skip = new Set([plain(right)]);
+  const pool = NAWAWI.filter((x) => x.n !== h.n).flatMap((x) => { const ww = hw(x); const o: string[] = []; for (let a = 0; a + len <= ww.length; a += 1) o.push(ww.slice(a, a + len).join(" ")); return o; });
+  const close = pool.map((x) => ({ x, sc: likeness(right, x) + c.r() * 0.15 })).sort((p, q) => q.sc - p.sc).map((o) => o.x);
+  return shuffle(c.r, close.filter((x) => { const k = plain(x); if (skip.has(k)) return false; skip.add(k); return true; }).slice(0, 6)).slice(0, 3);
+}
 function hFinish(c: HCtx): Q {
   const h = hpick(c, (x) => hw(x).length >= 4); const w = hw(h);
   const len = w.length >= 8 ? 3 : 2; const blank = w.length - len; const right = w.slice(blank).join(" ");
-  const opts = shuffle(c.r, [right, ...hothers(c, h, (x) => (hw(x).length >= len + 2 ? hw(x).slice(-len).join(" ") : null), plain)]);
+  const opts = shuffle(c.r, [right, ...hlike(c, h, right, len)]);
   return { kind: "choice", prompt: "Finish the hadith", pk: "hfinish", verse: w, blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
     preAudio: true, tts: { pre: hadithUrl(w.slice(0, blank).join(" ")), ans: hadithUrl(right) }, ...hbase(h) };
 }
 function hFill(c: HCtx): Q {
   const h = hpick(c, (x) => hw(x).length >= 6); const w = hw(h); const len = 2;
-  // gap near the start, so enough other hadith have words in the same place (4 choices)
-  let blank = c.r() < 0.4 ? 0 : 1 + Math.floor(c.r() * Math.min(4, w.length - len - 1));
-  const others = (b: number) => hothers(c, h, (x) => (hw(x).length >= b + len + 1 ? hw(x).slice(b, b + len).join(" ") : null), plain);
-  let wrong = others(blank);
-  if (wrong.length < 3) { blank = 0; wrong = others(0); }
+  const blank = c.r() < 0.3 ? 0 : 1 + Math.floor(c.r() * (w.length - len - 1));
   const right = w.slice(blank, blank + len).join(" ");
-  const opts = shuffle(c.r, [right, ...wrong]);
+  const opts = shuffle(c.r, [right, ...hlike(c, h, right, len)]);
   return { kind: "choice", prompt: "Fill in the missing words", pk: "fill", verse: w, blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
     preAudio: blank > 0, tts: { pre: blank > 0 ? hadithUrl(w.slice(0, blank).join(" ")) : undefined, ans: hadithUrl(w.slice(blank).join(" ")) }, ...hbase(h) };
 }
@@ -847,7 +854,26 @@ const QIRAAH_MODES: Mode[] = [
 /* ---------------- Arabiyyah pack (words of the Qur'an: meaning, grammar, plurals) ---------------- */
 type ACtx = { r: Rng; used: Set<string> };
 /** The meaning in each app language (Malay uses the Indonesian word; others show English for now). */
-const aLoc = (w: AWord) => { const m = w.m!; return { en: m.en, fr: m.fr, ur: m.ur, id: m.id, ms: m.id, bn: m.bn }; };
+/* Hausa, Yoruba, Igbo and Tagalog meanings: translated once on the server (and kept for everyone), loaded when needed. */
+const AR_EXTRA: Record<string, Record<string, string>> = {};
+const AR_LANGS = ["ha", "yo", "ig", "tl"];
+const arLoading: Record<string, Promise<void>> = {};
+export function loadArabiyyahMeanings(lang?: string): Promise<void> {
+  const l = (lang ?? "").slice(0, 2); if (!AR_LANGS.includes(l)) return Promise.resolve();
+  if (AR_EXTRA[l]) return Promise.resolve();
+  const key = `iq_ar_mean_${l}`;
+  try { const c = JSON.parse(localStorage.getItem(key) ?? "null") as Record<string, string> | null; if (c && Object.keys(c).length > 200) { AR_EXTRA[l] = c; return Promise.resolve(); } } catch { /* ignore */ }
+  return (arLoading[l] ??= (async () => {
+    const all = [...new Set(AWORDS.filter((w) => w.m).map((w) => w.m!.en))];
+    const out: Record<string, string> = {};
+    const parts: string[][] = []; for (let i = 0; i < all.length; i += 30) parts.push(all.slice(i, i + 30));
+    await Promise.all(parts.map((texts) => fetch("/api/translate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texts, lang: l, words: true }) })
+      .then((r) => r.json() as Promise<{ t?: Record<string, string> }>).then((j) => Object.assign(out, j.t ?? {})).catch(() => {})));
+    if (Object.keys(out).length) { AR_EXTRA[l] = out; try { if (Object.keys(out).length > 200) localStorage.setItem(key, JSON.stringify(out)); } catch { /* ignore */ } }
+    delete arLoading[l];
+  })());
+}
+const aLoc = (w: AWord): Record<string, string> => { const m = w.m!; const extra: Record<string, string> = {}; for (const l of AR_LANGS) { const v = AR_EXTRA[l]?.[m.en]; if (v) extra[l] = v; } return { en: m.en, fr: m.fr, ur: m.ur, id: m.id, ms: m.id, bn: m.bn, ...extra }; };
 const apick = (c: ACtx, ok: (w: AWord) => boolean) => {
   let list = AWORDS.filter((w) => ok(w) && !c.used.has(w.ar));
   if (!list.length) { for (const w of AWORDS) if (ok(w)) c.used.delete(w.ar); list = AWORDS.filter(ok); }
@@ -1142,16 +1168,38 @@ const QURAN_GROUPS: [string, Mode[]][] = [
   ]],
 ];
 
-type Pack = { id: string; title: string; arabic: string; emoji: string; tint: string; live: boolean; games: number };
+type Pack = { id: string; title: string; arabic: string; emoji: string; tint: string; live: boolean; games: number; icon: LucideIcon; bg: string; mark: string };
+// each subject has its own colour (the same in light and dark mode), a drawn icon and its Arabic letter
 const PACKS: Pack[] = [
-  { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 13 },
-  { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: true, games: 6 },
-  { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5 },
-  { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 11 },
-  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 8 },
-  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 7 },
-  { id: "dua", title: "Duʿa & Adhkar", arabic: "الأدعية والأذكار", emoji: "🤲", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5 },
+  { id: "quran", title: "Qur’an", arabic: "القرآن", emoji: "📖", tint: "bg-primary", live: true, games: 13, icon: BookOpenText, bg: "#f2c14e", mark: "ق" },
+  { id: "hadith", title: "Hadith", arabic: "الحديث", emoji: "📜", tint: "bg-secondary text-secondary-foreground", live: true, games: 6, icon: ScrollText, bg: "#7cc79a", mark: "ح" },
+  { id: "qiraah", title: "Qira’ah", arabic: "القراءة", emoji: "🔤", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5, icon: AudioLines, bg: "#bfe0f2", mark: "ر" },
+  { id: "arabiyyah", title: "Arabiyyah", arabic: "العربية", emoji: "✍️", tint: "bg-[#f7d9c4] text-[#1c1a17]", live: true, games: 11, icon: Languages, bg: "#f6b994", mark: "ع" },
+  { id: "seerah", title: "Seerah", arabic: "السيرة", emoji: "🌙", tint: "bg-background", live: true, games: 8, icon: MoonStar, bg: "#c8bff2", mark: "س" },
+  { id: "fiqh", title: "Fiqh", arabic: "الفقه", emoji: "🕌", tint: "bg-muted", live: true, games: 7, icon: Scale, bg: "#a9dcc9", mark: "ف" },
+  { id: "dua", title: "Duʿa & Adhkar", arabic: "الأدعية والأذكار", emoji: "🤲", tint: "bg-[#d7ecd9] text-[#1c1a17]", live: true, games: 5, icon: HandHeart, bg: "#f5c0cf", mark: "د" },
 ];
+
+
+/* ---------------- game cards inside a subject: drawn icons, the subject's own colour ---------------- */
+const MODE_ICONS: Record<string, LucideIcon> = { finish: PenLine, fill: TextCursorInput, chain: ChevronsDown, huffaz: Brain, prev: ChevronsUp, arrange: Puzzle, first: Sunrise, last: Sunset, mistake: ScanSearch, surah: Headphones, number: Hash, place: Landmark, meaning: MessageCircle, mixed: Shuffle, hfinish: PenLine, hfill: TextCursorInput, hnarr: UserRound, hsource: Library, hteach: Lightbulb, harrange: Puzzle, hmixed: Shuffle, qhear: Ear, qname: CaseSensitive, qsound: Headphones, qread: BookOpen, qmark: PenTool, qsun: SunMoon, qmixed: Shuffle, amatch: Link, apic: Image, apicword: Images, ameaning: MessageCircle, aword: Search, atype: Blocks, aplural: Users, agender: Scale, aconj: PersonStanding, aroot: Sprout, amixed: Shuffle, smatch: Link, swho: UserRound, swhere: MapPin, sorder: Hourglass, syear: CalendarDays, strue: CircleCheck, snum: Hash, smixed: Shuffle, fmatch: Link, fterm: Tag, fmean: MessageCircle, fnum: Hash, fhukm: Scale, fbreak: TriangleAlert, fmixed: Shuffle, dsay: HandHeart, dwhen: AlarmClock, dfill: Puzzle, dmatch: Link, dmixed: Shuffle };
+function IconTile({ icon: Icon, size = "md" }: { icon: LucideIcon; size?: "md" | "lg" }) {
+  return <span className={cn("grid shrink-0 place-items-center border-[2.5px] border-[#1c1a17] bg-[#fffaf0] text-[#1c1a17] shadow-[0_3px_0_#1c1a17]", size === "lg" ? "size-14 rounded-2xl" : "size-12 rounded-xl")}><Icon className={size === "lg" ? "size-7" : "size-6"} strokeWidth={2.25} /></span>;
+}
+const modeCard = "group flex items-center gap-3.5 rounded-[1.4rem] border-[2.5px] border-[#1c1a17] p-4 text-start text-[#1c1a17] shadow-[0_5px_0_#1c1a17] transition hover:-translate-y-1 hover:shadow-[0_8px_0_#1c1a17] active:translate-y-1 active:shadow-[0_1px_0_#1c1a17]";
+function ModeFace({ m }: { m: Mode }) {
+  const tr = useT();
+  return <>
+    <span className="transition-transform group-hover:-rotate-6"><IconTile icon={MODE_ICONS[m.id] ?? Shuffle} /></span>
+    <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm opacity-80">{tr(m.blurb)}</span></span>
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#1c1a17] px-3 py-1.5 text-sm font-bold text-[#fffaf0]"><PlayIcon className="size-3.5 fill-current" /> {tr("Start")}</span>
+  </>;
+}
+const packOf = (id: string) => PACKS.find((p) => p.id === id)!;
+function PackHead({ id }: { id: string }) {
+  const tr = useT(); const p = packOf(id);
+  return <h1 className="mt-4 flex items-center gap-3 font-serif text-5xl leading-none"><span className="rounded-2xl p-0.5" style={{ background: p.bg }}><IconTile icon={p.icon} size="lg" /></span>{tr(p.title)}</h1>;
+}
 
 /* ---------------- reciter with words lighting up ---------------- */
 type Track = { url: string; from: number; to: number; words: number[][] };
@@ -1459,6 +1507,8 @@ const QT: Record<string, Partial<Record<string, string>>> = {
   "Games & quizzes": {ar: "ألعاب ومسابقات", fr: "Jeux et quiz", ur: "گیمز اور کوئز", ha: "Wasanni da tambayoyi", id: "Permainan & kuis", tl: "Mga laro at pagsusulit", yo: "Eré àti ìdánwò", ig: "Egwuregwu na ajụjụ", bn: "গেম ও কুইজ", ms: "Permainan & kuiz"},
   "Pick a subject. Every right answer earns XP.": {ar: "اختر مادة. كل إجابة صحيحة تمنحك نقاط XP.", fr: "Choisis une matière. Chaque bonne réponse rapporte des XP.", ur: "ایک مضمون چنیں۔ ہر درست جواب پر XP ملتے ہیں۔", ha: "Zaɓi darasi. Kowace amsa daidai tana ba ka XP.", id: "Pilih pelajaran. Setiap jawaban benar mendapat XP.", tl: "Pumili ng paksa. Bawat tamang sagot ay may XP.", yo: "Yan ẹ̀kọ́ kan. Gbogbo ìdáhùn tó tọ́ ló ń mú XP wá.", ig: "Họrọ isiokwu. Azịza ọ bụla ziri ezi na-enye XP.", bn: "একটি বিষয় বেছে নিন। প্রতিটি সঠিক উত্তরে XP পাবেন।", ms: "Pilih subjek. Setiap jawapan betul mendapat XP."},
   "Coming soon": {ar: "قريبًا", fr: "Bientôt", ur: "جلد آ رہا ہے", ha: "Nan ba da daɗewa ba", id: "Segera hadir", tl: "Malapit na", yo: "Ó ń bọ̀ láìpẹ́", ig: "Na-abịa n’oge na-adịghị anya", bn: "শীঘ্রই আসছে", ms: "Akan datang"},
+  "{n} games": {ar: "{n} ألعاب", fr: "{n} jeux", ur: "{n} گیمز", ha: "Wasanni {n}", id: "{n} permainan", tl: "{n} laro", yo: "Eré {n}", ig: "Egwuregwu {n}", bn: "{n}টি গেম", ms: "{n} permainan"},
+  "Play": {ar: "العب", fr: "Jouer", ur: "کھیلیں", ha: "Fara", id: "Main", tl: "Laro", yo: "Ṣeré", ig: "Gwuo", bn: "খেলুন", ms: "Main"},
   "{n} games · ▶ Play": {ar: "{n} ألعاب · ▶ العب", fr: "{n} jeux · ▶ Jouer", ur: "{n} گیمز · ▶ کھیلیں", ha: "Wasanni {n} · ▶ Fara", id: "{n} permainan · ▶ Main", tl: "{n} laro · ▶ Laro", yo: "Eré {n} · ▶ Ṣeré", ig: "Egwuregwu {n} · ▶ Gwuo", bn: "{n}টি গেম · ▶ খেলুন", ms: "{n} permainan · ▶ Main"},
   "More games": {ar: "ألعاب أخرى", fr: "Plus de jeux", ur: "مزید گیمز", ha: "Ƙarin wasanni", id: "Permainan lainnya", tl: "Iba pang laro", yo: "Àwọn eré míì", ig: "Egwuregwu ndị ọzọ", bn: "আরও গেম", ms: "Lagi permainan"},
   "{n} from the IlmStation team": {ar: "{n} من فريق IlmStation", fr: "{n} de l’équipe IlmStation", ur: "IlmStation ٹیم کی طرف سے {n}", ha: "{n} daga ƙungiyar IlmStation", id: "{n} dari tim IlmStation", tl: "{n} mula sa IlmStation team", yo: "{n} láti ọ̀dọ̀ ẹgbẹ́ IlmStation", ig: "{n} sitere n’otu IlmStation", bn: "IlmStation টিম থেকে {n}টি", ms: "{n} daripada pasukan IlmStation"},
@@ -1589,12 +1639,20 @@ export function AdultGames() {
     <p className="text-xs font-bold uppercase text-muted-foreground">{tr("Play and learn")}</p>
     <h1 className="font-serif text-5xl leading-none">{tr("Games & quizzes")}</h1>
     <p className="mt-3 text-lg text-muted-foreground">{tr("Pick a subject. Every right answer earns XP.")}</p>
-    <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">{PACKS.map((p) => <button key={p.id} disabled={!p.live} onClick={() => setPack(p)}
-      className={cn("flex min-h-40 flex-col justify-between border-2 border-foreground p-5 text-start shadow-brutal transition", p.tint, p.live ? "hover:-translate-y-1" : "opacity-60")}>
-      <span className="text-5xl">{p.emoji}</span>
-      <span><b className="block font-serif text-3xl leading-none">{tr(p.title)}</b><span dir="rtl" lang="ar" className="font-arabic text-lg">{p.arabic}</span>
-        <span className="mt-1 block text-sm font-semibold">{p.live ? tr("{n} games · ▶ Play", { n: p.games }) : tr("Coming soon")}</span></span>
-    </button>)}</div>
+    <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4">{PACKS.map((p, i) => { const Icon = p.icon; return <button key={p.id} disabled={!p.live} onClick={() => setPack(p)}
+      style={{ background: p.bg, animationDelay: `${i * 50}ms` }} data-wide={i === PACKS.length - 1 && PACKS.length % 2 ? "" : undefined}
+      className={cn("iq-rise group relative isolate flex min-h-44 data-[wide]:col-span-2 sm:data-[wide]:col-span-1 flex-col justify-between overflow-hidden rounded-[1.4rem] border-[2.5px] border-[#1c1a17] p-4 text-start text-[#1c1a17] shadow-[0_5px_0_#1c1a17] transition", p.live ? "hover:-translate-y-1 hover:shadow-[0_8px_0_#1c1a17] active:translate-y-1 active:shadow-[0_1px_0_#1c1a17]" : "opacity-60")}>
+      <span aria-hidden dir="rtl" lang="ar" className="pointer-events-none absolute -bottom-10 right-1 -z-10 font-arabic text-[9.5rem] leading-none text-[#1c1a17] opacity-[0.09] transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110">{p.mark}</span>
+      <span className="flex items-start justify-between gap-2">
+        <span className="grid size-12 place-items-center rounded-2xl border-[2.5px] border-[#1c1a17] bg-[#fffaf0] shadow-[0_3px_0_#1c1a17] transition-transform group-hover:-rotate-6"><Icon className="size-6" strokeWidth={2.25} /></span>
+        {!p.live && <span className="rounded-full border-2 border-[#1c1a17] bg-[#fffaf0]/80 px-2 py-0.5 text-[11px] font-extrabold">{tr("Coming soon")}</span>}
+      </span>
+      <span className="mt-4 block">
+        <b className="block font-serif text-[1.7rem] leading-[1.05] sm:text-3xl">{tr(p.title)}</b>
+        <span dir="rtl" lang="ar" className="inline-block font-arabic text-lg leading-snug opacity-75">{p.arabic}</span>
+        {p.live && <br />}{p.live && <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#1c1a17] px-3 py-1 text-xs font-bold text-[#fffaf0]"><PlayIcon className="size-3 fill-current" /> {tr("Play")}</span>}
+      </span>
+    </button>; })}</div>
     {adminGames.length > 0 && <button onClick={() => setMore(true)} className="mt-6 flex w-full items-center justify-between border-2 border-foreground bg-background p-5 text-start shadow-brutal">
       <span><b className="block font-serif text-2xl">{tr("More games")}</b><span className="text-sm text-muted-foreground">{tr("{n} from the IlmStation team", { n: adminGames.length })}</span></span><ChevronRight />
     </button>}
@@ -1621,7 +1679,7 @@ function QuranPack({ onBack }: { onBack: () => void }) {
 
   if (choosingSurah) return <div className="iq-rise">
     <Button variant="outline" onClick={() => setChoosingSurah(false)}>← {tr("Qur’an")}</Button>
-    <h1 className="mt-4 font-serif text-4xl">📿 {tr("Pick the next verse: which surah?")}</h1>
+    <h1 className="mt-4 flex items-center gap-3 font-serif text-4xl"><span className="rounded-xl" style={{ background: packOf("quran").bg }}><IconTile icon={ChevronsDown} /></span>{tr("Pick the next verse: which surah?")}</h1>
     <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
       <button onClick={() => { setChoosingSurah(false); setMode({ id: "chain", title: "Pick the next verse", emoji: "📿", blurb: "" }); }} className="border-2 border-foreground bg-primary p-3 font-bold">🎲 {tr("Surprise me")}</button>
       {levelSurahs(level).filter((s) => s.ayahs >= 3).map((s) => <button key={s.n} onClick={() => { setSurah(s.n); setChoosingSurah(false); setMode({ id: "chain", title: `${tr("Next verse")} · ${s.name}`, emoji: "📿", blurb: "" }); }}
@@ -1631,10 +1689,10 @@ function QuranPack({ onBack }: { onBack: () => void }) {
 
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">📖 {tr("Qur’an")}</h1>
+    <PackHead id="quran" />
 
     <div className="mt-5 flex items-center gap-3 border-2 border-foreground bg-secondary p-3 text-secondary-foreground shadow-brutal">
-      <span className="text-3xl">🏆</span>
+      <IconTile icon={Trophy} />
       <span className="min-w-0 flex-1"><b className="block font-serif text-xl leading-tight">{tr("Daily challenge")}</b>
         <span className="text-xs opacity-90">{played !== null ? tr("You scored {s}/{n} today · new one tomorrow", { s: played, n: DAILY_N }) : tr("{n} questions · one try a day", { n: DAILY_N })}</span></span>
       {played === null
@@ -1650,10 +1708,8 @@ function QuranPack({ onBack }: { onBack: () => void }) {
     {QURAN_GROUPS.map(([group, modes]) => <section key={group} className="mt-6">
       <h2 className="font-serif text-3xl">{tr(group)}</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">{modes.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); if (m.id === "chain") setChoosingSurah(true); else setMode(m); }}
-        className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-        <span className="text-4xl">{m.emoji}</span>
-        <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-        <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+        className={modeCard} style={{ background: packOf("quran").bg }}>
+        <ModeFace m={m} />
       </button>)}</div>
     </section>)}
   </div>;
@@ -1721,17 +1777,15 @@ function QiraahPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => qiraahSession(mode.id, level)} xpLevel="Beginner" topic={`Qira’ah: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🔤 {tr("Qira’ah")}</h1>
+    <PackHead id="qiraah" />
     <p className="mt-2 text-muted-foreground">{tr("Reading practice (Nour al-Bayan)")}</p>
     <div className="mt-5 border-2 border-foreground bg-background p-4">
       <p className="text-xs font-bold uppercase">{tr("Level")}</p>
       <div className="mt-2 flex flex-wrap gap-2">{QLEVELS.map(([id, label]) => <Button key={id} size="sm" variant={level === id ? "default" : "outline"} onClick={() => setLevel(id)}>{tr(label)}</Button>)}</div>
     </div>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{QIRAAH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("qiraah").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1773,13 +1827,11 @@ function DuaPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => duaSession(mode.id)} xpLevel="Beginner" topic={`Dua: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🤲 {tr("Duʿa & Adhkar")}</h1>
+    <PackHead id="dua" />
     <p className="mt-2 text-muted-foreground">{tr("Authentic duʿas for every day")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{DUA_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("dua").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1790,13 +1842,11 @@ function FiqhPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => fiqhSession(mode.id)} xpLevel="Beginner" topic={`Fiqh: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🕌 {tr("Fiqh")}</h1>
+    <PackHead id="fiqh" />
     <p className="mt-2 text-muted-foreground">{tr("Rulings the four madhhabs agree on")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{FIQH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("fiqh").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1807,30 +1857,27 @@ function SeerahPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => seerahSession(mode.id)} xpLevel="Beginner" topic={`Seerah: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">🌙 {tr("Seerah")}</h1>
+    <PackHead id="seerah" />
     <p className="mt-2 text-muted-foreground">{tr("The life of the Prophet ﷺ")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{SEERAH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("seerah").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
 
 function ArabiyyahPack({ onBack }: { onBack: () => void }) {
-  const tr = useT();
+  const tr = useT(); const { lang: appLang } = useLanguage();
+  useEffect(() => { void loadArabiyyahMeanings(appLang); }, [appLang]);
   const [mode, setMode] = useState<Mode | null>(null);
-  if (mode) return <QuizRun title={mode.title} guide start={() => arabiyyahSession(mode.id)} xpLevel="Beginner" topic={`Arabiyyah: ${mode.title}`} onExit={() => setMode(null)} />;
+  if (mode) return <QuizRun title={mode.title} guide start={() => loadArabiyyahMeanings(appLang).then(() => arabiyyahSession(mode.id))} xpLevel="Beginner" topic={`Arabiyyah: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">✍️ {tr("Arabiyyah")}</h1>
+    <PackHead id="arabiyyah" />
     <p className="mt-2 text-muted-foreground">{tr("Words of the Qur’an")}</p>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{ARABIYYAH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("arabiyyah").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -1844,17 +1891,15 @@ function HadithPack({ onBack }: { onBack: () => void }) {
   if (mode) return <QuizRun title={mode.title} guide start={() => hadithSession(mode.id, only)} xpLevel="Beginner" topic={`Hadith: ${mode.title}`} onExit={() => setMode(null)} />;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
-    <h1 className="mt-4 font-serif text-5xl leading-none">📜 {tr("Hadith")}</h1>
+    <PackHead id="hadith" />
     <p className="mt-2 text-muted-foreground">{tr("Forty Hadith of Imam an-Nawawi")}</p>
     <div className="mt-5 border-2 border-foreground bg-background p-4">
       <p className="text-xs font-bold uppercase">{tr("Questions from")}</p>
       <HadithPicker value={only} onChange={setOnly} open={picking} setOpen={setPicking} />
     </div>
     <div className="mt-5 grid gap-3 sm:grid-cols-2">{HADITH_MODES.map((m, i) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
-      className={cn("flex items-center gap-4 border-2 border-foreground p-4 text-start shadow-brutal transition hover:-translate-y-1", ["bg-primary", "bg-secondary text-secondary-foreground", "bg-[#d7ecd9] text-[#1c1a17]", "bg-background"][i % 4])}>
-      <span className="text-4xl">{m.emoji}</span>
-      <span className="min-w-0 flex-1"><b className="block font-serif text-2xl leading-tight">{tr(m.title)}</b><span className="text-sm">{tr(m.blurb)}</span></span>
-      <span className="shrink-0 border-2 border-foreground bg-background px-3 py-1 text-sm font-bold text-foreground">▶ {tr("Start")}</span>
+      className={modeCard} style={{ background: packOf("hadith").bg }}>
+        <ModeFace m={m} />
     </button>)}</div>
   </div>;
 }
@@ -2007,7 +2052,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
       {q && <>
         <h2 dir="auto" className="mt-2 font-serif text-2xl leading-tight sm:text-3xl">{shown || q.prompt}{speaking && <Volume2 className="ms-2 inline size-6 animate-pulse" />}</h2>
 
-        {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className={cn("mt-3 flex flex-wrap justify-center gap-x-2 border-2 border-foreground bg-[#fdf8ec] px-3 py-2 font-arabic leading-[1.9] text-[#1c1a17]", q.big ? "py-4 text-6xl leading-[1.6]" : "text-[26px] sm:text-4xl")}>
+        {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className={cn("iq-mushaf mt-3 flex flex-wrap justify-center gap-x-2 px-4 pb-3 pt-6 font-arabic leading-[1.9]", q.big ? "pb-5 text-6xl leading-[1.6]" : "text-[26px] sm:text-4xl")}>
           {q.context && <span className="w-full text-center text-lg leading-[1.8]">{q.context.map((w, i) => {
             const lit = ctxPlaying && i === rc.active;
             return <span key={i} className={cn("px-0.5", ctxPlaying ? (i > rc.active ? "opacity-35" : "") : "opacity-50")} style={lit ? { background: `${GOLD}aa` } : undefined}>{w} </span>;
@@ -2016,7 +2061,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
           {q.verse.slice(q.vFrom ?? 0, q.vTo ?? q.verse.length).map((w, j) => {
             const i = j + (q.vFrom ?? 0);
             if (blankIdx !== undefined && i > blankIdx && i < blankIdx + blankLen) return null;
-            if (i === blankIdx) return blankShow ? <span key={i} className="bg-[#c9f2dc] px-1 text-[#2f7352]">{blankShow}</span> : <span key={i} className="inline-block min-w-20 border-b-4" style={{ borderColor: GOLD }}>&nbsp;</span>;
+            if (i === blankIdx) return blankShow ? <span key={i} className="iq-pop rounded-lg bg-[#c9f2dc] px-1.5 text-[#2f7352]">{blankShow}</span> : <span key={i} className="iq-gap self-center" aria-label="missing words" />;
             if (q.kind === "tap") {
               const st = !done ? "hover:bg-primary/50" : i === q.answer ? "bg-[#fdecef] text-[#c94653] line-through" : "";
               return <button key={i} data-plain disabled={done} onClick={() => { unlockAudio(); setPicked(i); mark(i === q.answer); }} className={cn("px-1 transition", st)}>{w}</button>;
@@ -2039,12 +2084,12 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
         {q.kind === "choice" && <div className={cn("mt-3 grid gap-2", q.options.every((o) => !o.sub && (o.arabic ? o.label.split(" ").length <= 2 : o.label.length < 24)) && !q.optRecs && "grid-cols-2")}>{q.options.map((o, k) => {
           const listen = q.optRecs?.[k];
-          const st = !done ? "bg-background" : k === q.answer ? "bg-[#2f7352] text-white" : picked === k ? "bg-[#c94653] text-white" : "bg-background opacity-50";
+          const st = !done ? "bg-background hover:-translate-y-0.5 hover:shadow-[0_5px_0_var(--foreground)]" : k === q.answer ? "bg-[#2f7352] text-white iq-pop" : picked === k ? "bg-[#c94653] text-white iq-shake" : "bg-background opacity-50";
           return <div key={`${k}-${o.label}`} className="flex items-center gap-2">
             <button data-plain disabled={done} onClick={() => { unlockAudio(); setPicked(k); mark(k === q.answer); }}
               className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-2xl border-2 border-foreground px-2.5 py-1.5 text-start shadow-[0_3px_0_var(--foreground)] transition active:translate-y-0.5", st)}>
               <span className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-current text-xs font-bold">{"ABCD"[k]}</span>
-              {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-xl leading-[1.9]">{o.label}</span>}
+              {o.arabic && (!o.sub || lang === "ar" || lang === "ur") && <span dir="rtl" lang="ar" className="min-w-0 flex-1 text-right font-arabic text-2xl leading-[1.85]">{o.label}</span>}
               {o.arabic && o.sub && lang !== "ar" && lang !== "ur" && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span className="text-sm font-semibold">{o.sub}</span><span dir="rtl" lang="ar" className="font-arabic text-xl leading-[1.9]">{o.label}</span></span>}
               {o.emoji && <span className="shrink-0 text-4xl leading-none">{o.emoji}</span>}
               {!o.arabic && <span className="flex min-w-0 flex-1 items-center justify-between gap-3"><span dir="auto" className="font-semibold">{o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || (lang === "ur" && !QT[o.label]?.ur)) && o.ar ? o.ar : /^Ayah \d+$/.test(o.label) ? tr("Ayah {n}", { n: o.label.slice(5) }) : tr(o.label)}</span>{o.sub && lang !== "ar" && lang !== "ur" && <span dir="rtl" lang="ar" className="font-arabic text-lg">{o.sub}</span>}</span>}
@@ -2259,6 +2304,7 @@ export function markReelUsed(pack: string, qs: ReelQ[]) {
 /** How many questions of a subject have already been used in reels. */
 export const reelUsedCount = (pack: string) => reelUsed(pack).size;
 export async function reelQuestions(pack: string, mode: string, level: string, n = 4, lang?: string, ansLen?: AnsLen, inOrder = false, plan?: FlowStop[], span?: { fromWord: number; toWord?: number }): Promise<ReelQ[]> {
+  if (pack === "arabiyyah") await loadArabiyyahMeanings(lang);
   reelLang = lang; reelAns = ansLen; reelInOrder = inOrder; reelPlan = plan?.length ? plan : undefined; reelSpan = span;
   try { return await reelQuestionsIn(pack, lang && pack === "quran" && !hasQuranTranslation(lang) && mode === "meaning" ? "next" : mode, level, n, lang); } finally { reelLang = undefined; reelAns = undefined; reelInOrder = false; reelPlan = undefined; reelSpan = undefined; }
 }
@@ -2384,21 +2430,27 @@ function duelSessionFor(pack: string, mode: string, level = "easy"): Promise<Ses
 const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("slow")), ms))]);
 export async function duelSet(packTitle: string, n: number, level = "easy"): Promise<{ q: string; options: string[]; a: number; why: string }[]> {
   const pack = DUEL_PACKS.find((p) => p.title === packTitle)?.id;
+  if (pack === "arabiyyah") await loadArabiyyahMeanings(typeof document !== "undefined" ? document.documentElement.lang : "");
   const modes = pack ? duelModes(pack) : [];
   const out: { q: string; options: string[]; a: number; why: string }[] = [];
   if (!pack || !modes.length) return out;
   const sessions = new Map<string, Session>();
   const seen = new Set<string>();
+  // questions this device had in earlier duels: used only if there aren't enough new ones
+  const histKey = `iq_duel_seen_${pack}`; let hist: string[] = []; try { hist = JSON.parse(localStorage.getItem(histKey) ?? "[]") as string[]; } catch { /* ignore */ }
+  const old = new Set(hist); const spare: typeof out = [];
+  const hk = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
   const skipped: Record<string, number> = {};
-  for (let tries = 0; out.length < n && tries < n * 6; tries++) {
+  for (let tries = 0; out.length < n && tries < n * 8; tries++) {
     const mode = modes[Math.floor(Math.random() * modes.length)]!;
     try {
       let ses = sessions.get(mode);
       if (!ses) { ses = await within(duelSessionFor(pack, mode, level), 8000); sessions.set(mode, ses); }
       const q = await within(ses.next(), 8000);
-      const hasText = !!((q.verse && q.verse.length) || (q.context && q.context.length) || q.fullArabic);
+      const qv = "verse" in q ? q.verse : undefined; const hasText = !!((qv && qv.length) || (q.context && q.context.length) || q.fullArabic);
       const why = q.kind !== "choice" ? `kind:${q.kind}` : (q.optRecs && q.optRecs.length) ? "audio options" : (!hasText && (q.rec || q.preRec)) ? "audio only" : (pack !== "quran" && (q.preAudio || /\b(hear|listen)\b/i.test(q.prompt))) ? "listening" : "";
       if (why) { skipped[why] = (skipped[why] ?? 0) + 1; continue; }
+      if (q.kind !== "choice") continue; // (already counted above; tells TypeScript it's a choice question)
       const lang = (() => { try { return (document.documentElement.lang || "en").slice(0, 2); } catch { return "en"; } })();
       const opts = q.options.map((o) => [o.emoji, o.loc ? (o.loc[lang] ?? o.label) : (lang === "ar" || lang === "ur") && o.ar ? o.ar : trIn(lang, o.label || o.ar || o.sub || "")].filter(Boolean).join(" ").trim());
       if (opts.length < 2 || opts.some((o) => !o)) { skipped["empty option"] = (skipped["empty option"] ?? 0) + 1; continue; }
@@ -2414,9 +2466,13 @@ export async function duelSet(packTitle: string, n: number, level = "easy"): Pro
       else if (q.context && q.context.length) text += "\n" + q.context.join(" ");
       const key = text + "|" + opts.join("|");
       if (seen.has(key)) continue; seen.add(key);
-      out.push({ q: text, options: opts, a: q.answer, why: [q.meaning, q.ref].filter(Boolean).join(" · ") });
+      const item = { q: text, options: opts, a: q.answer, why: [q.meaning, q.ref].filter(Boolean).join(" · ") };
+      if (old.has(hk(text))) { spare.push(item); continue; }
+      out.push(item);
     } catch (e) { console.warn("[duel]", pack, mode, e); }
   }
+  for (const x of spare) { if (out.length >= n) break; out.push(x); } // not enough new ones: some from before
+  try { localStorage.setItem(histKey, JSON.stringify([...hist, ...out.map((x) => hk(x.q))].slice(-400))); } catch { /* ignore */ }
   if (!out.length || Object.keys(skipped).length) console.warn("[duel]", packTitle, level, "made", out.length, "skipped", skipped);
   return out;
 }

@@ -62,6 +62,29 @@ async function applyPayment(a: Admin, uid: string, ref: string): Promise<{ ok: b
   return { ok: true, until };
 }
 
+/** Counts one use of a daily-limited feature (Lagos day). Used by the app and by servers that spend AI credit. */
+export async function useFeature(a: Admin, uid: string, key: string): Promise<{ ok: boolean; left: number; premium?: boolean; error?: string }> {
+  const cfg = mergePremium((await a.db.doc("siteConfig/premium").get()).data());
+  const f = cfg.features[key];
+  if (!f || !f.on) return { ok: true, left: -1 };
+  const now = Date.now();
+  const e = await a.db.doc(`entitlements/${uid}`).get();
+  const isPrem = Math.max(Number(e.get("premiumUntil") ?? 0), Number(e.get("familyUntil") ?? 0)) > now;
+  const limit = isPrem ? f.premium : f.free;
+  if (!limit) return { ok: true, left: -1 };
+  const label = FEATURE_LIMITS.find((x) => x.id === key)?.label.toLowerCase() ?? key;
+  const uref = a.db.doc(`usage/${uid}`);
+  return a.db.runTransaction(async (tx) => {
+    const u = await tx.get(uref);
+    const today = new Date(now + 3_600_000).toISOString().slice(0, 10);
+    const counts = u.get("day") === today ? ((u.get("counts") as Record<string, number>) ?? {}) : {};
+    const used = Number(counts[key] ?? 0);
+    if (used >= limit) return { ok: false, left: 0, premium: isPrem, error: `You’ve used today’s ${limit} ${label}.` };
+    tx.set(uref, { day: today, counts: { ...counts, [key]: used + 1 } });
+    return { ok: true, left: limit - used - 1 };
+  });
+}
+
 export async function handlePremium(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "POST only" }, 405);
   const a = await admin();
@@ -224,7 +247,7 @@ export async function handlePremium(request: Request): Promise<Response> {
   if (action === "pushRegister" || action === "pushGet" || action === "pushPrefs") {
     const pref = a.db.doc(`push/${uid}`);
     const cur = (await pref.get()).data() ?? {};
-    const defaults = { wisdom: true, prayer: true, streak: true, kahf: true, ramadan: true, tilawah: false };
+    const defaults = { wisdom: true, prayer: true, streak: true, kahf: true, ramadan: true, tilawah: false, challenge: true };
     const prefsNow = { ...defaults, ...((cur.prefs as object) ?? {}) };
     if (action === "pushGet") return json({ ok: true, on: ((cur.tokens as string[]) ?? []).length > 0, prefs: prefsNow, hasLocation: typeof cur.lat === "number", tilawahAt: cur.tilawahAt ?? "05:30", tilawahDays: cur.tilawahDays ?? [0, 1, 2, 3, 4, 5, 6] });
     if (action === "pushPrefs") {
@@ -245,27 +268,7 @@ export async function handlePremium(request: Request): Promise<Response> {
   }
 
   // daily limits (IlmBot questions, quick quizzes, duels, lessons, cards)
-  if (action === "use") {
-    const key = String(data.feature ?? "");
-    const f = cfg.features[key];
-    if (!f || !f.on) return json({ ok: true, left: -1 });
-    const e = await ref.get();
-    const isPrem = Math.max(Number(e.get("premiumUntil") ?? 0), Number(e.get("familyUntil") ?? 0)) > now;
-    const limit = isPrem ? f.premium : f.free;
-    if (!limit) return json({ ok: true, left: -1 });
-    const label = FEATURE_LIMITS.find((x) => x.id === key)?.label.toLowerCase() ?? key;
-    const uref = a.db.doc(`usage/${uid}`);
-    const r = await a.db.runTransaction(async (tx) => {
-      const u = await tx.get(uref);
-      const today = new Date(now + 3_600_000).toISOString().slice(0, 10);
-      const counts = u.get("day") === today ? ((u.get("counts") as Record<string, number>) ?? {}) : {};
-      const used = Number(counts[key] ?? 0);
-      if (used >= limit) return { ok: false, left: 0, premium: isPrem, error: `You’ve used today’s ${limit} ${label}.` };
-      tx.set(uref, { day: today, counts: { ...counts, [key]: used + 1 } });
-      return { ok: true, left: limit - used - 1 };
-    });
-    return json(r);
-  }
+  if (action === "use") return json(await useFeature(a, uid, String(data.feature ?? "")));
 
   // daily play time for games (admin sets the minutes)
   if (action === "playtime") {

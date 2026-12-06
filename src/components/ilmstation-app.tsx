@@ -13,6 +13,8 @@ import { BookOpen as HBook, Target as HTarget, Users as HUsers, Bot as HBot, Che
 import { useRef } from "react";
 import { doc as docLB, setDoc as setDocLB } from "firebase/firestore";
 import { FamilyHalaqah as FamilyHalaqahLive } from "@/components/halaqah";
+import { MyQuestions } from "@/components/my-questions";
+import { DailyChallengeCard } from "@/components/daily-challenge";
 import { QuestMap as QuestMapReal } from "@/components/study";
 import { TrendingUp as YTrend, Target as YTarget, Award as YAward, Wallet as YWallet, Users as YUsers, Baby as YFamily, Crown as YCrown, Share2 as YShare, BookOpen as YBook, Settings as YCog, HelpCircle as YHelp, FileText as YDoc, LogOut as YLogOut, ChevronRight as YChevron, Star as YStar, Zap as YZap, Flame as YFlame } from "lucide-react";
 import { doc as yDoc, getDoc as yGet } from "firebase/firestore";
@@ -142,7 +144,7 @@ function AchievementsTab() {
 import { cn } from "@/lib/utils";
 import { awardXp } from "@/lib/xp";
 
-type Screen = "home" | "you" | "kidrank" | "study" | "play" | "quests" | "hifz" | "halaqah" | "chatrooms" | "challenge" | "library" | "wisdom" | "bot" | "community" | "progress" | "rewards" | "ramadan" | "family" | "settings" | "cards" | "kidgames" | "games" | "kidprogress" | "kidquran";
+type Screen = "myquiz" | "home" | "you" | "kidrank" | "study" | "play" | "quests" | "hifz" | "halaqah" | "chatrooms" | "challenge" | "library" | "wisdom" | "bot" | "community" | "progress" | "rewards" | "ramadan" | "family" | "settings" | "cards" | "kidgames" | "games" | "kidprogress" | "kidquran";
 type QuizStep = "choose" | "topics" | "difficulty" | "lobby" | "question" | "reveal" | "results" | "badge";
 
 const topics = ["Aqeedah", "Hadith", "Seerah", "Fiqh", "Arabic", "Qur’an", "Tafsir", "Dua"];
@@ -192,6 +194,7 @@ export function IlmStationApp() {
   useEffect(() => { let r = ""; try { r = localStorage.getItem("iq_ref") ?? ""; } catch { /* */ } if (r) void refCall("refClaim", { ref: r }).finally(() => { try { localStorage.removeItem("iq_ref"); } catch { /* */ } }); }, []);
   useEffect(() => { try { if (localStorage.getItem("iq_promo_code")) { sessionStorage.setItem("iq_rewards_tab", "Premium"); selectScreen("rewards"); } } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { if (localStorage.getItem("iq_halaqah_invite")) selectScreen("halaqah"); } catch { /* ignore */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { try { if (localStorage.getItem("iq_shared_set")) selectScreen("myquiz"); } catch { /* ignore */ } }, []); // a shared set link opens My questions
   // let pop-ups elsewhere (like the unlock pop-up) switch pages without reloading the app
   useEffect(() => { (window as unknown as { __ilmGo?: (s: string) => void }).__ilmGo = (sc: string) => selectScreen(sc as Screen); return () => { delete (window as unknown as { __ilmGo?: unknown }).__ilmGo; }; });
   const profileScreen: Screen = "you";
@@ -201,7 +204,7 @@ export function IlmStationApp() {
   // links from the homepage open a screen directly: /app?s=hifz
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("s");
-    const ok = ["home", "study", "play", "quests", "hifz", "halaqah", "chatrooms", "challenge", "library", "bot", "community", "progress", "rewards", "ramadan", "family", "settings", "cards", "games"];
+    const ok = ["myquiz", "home", "study", "play", "quests", "hifz", "halaqah", "chatrooms", "challenge", "library", "bot", "community", "progress", "rewards", "ramadan", "family", "settings", "cards", "games"];
     if (s && ok.includes(s)) { setScreen(s as Screen); window.history.replaceState(null, "", window.location.pathname); }
   }, []);
 
@@ -231,6 +234,9 @@ export function IlmStationApp() {
         {!isKid && <PremiumEnded go={selectScreen} />}
         {screen === "kidgames" && <KidGames />}
         {screen === "games" && <AdultGames />}
+        {screen === "myquiz" && <Frame eyebrow="Play & learn" title="My questions"><MyQuestions
+          onHalaqah={(t) => { try { localStorage.setItem("iq_halaqah_topic", t); } catch { /* ignore */ } selectScreen("halaqah"); }}
+          onChallenge={(t) => { try { localStorage.setItem("iq_challenge_topic", t); } catch { /* ignore */ } selectScreen("challenge"); }} /></Frame>}
         {screen === "play" && <PlayScreen go={selectScreen} onShare={openShare} />}
         {screen === "quests" && <QuestScreen onShare={openShare} />}
         {screen === "hifz" && <QuranScreen />}
@@ -288,6 +294,7 @@ function HomeScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
     <div className="mt-4 grid gap-4"><RamadanMini onOpen={() => go("ramadan")} /><KahfReminder /></div>
     <div className="mt-4 grid gap-4 md:grid-cols-2">
       <HCard tone="dark" title="Pick up where you left off" className="md:col-span-2"><ContinueCard onLibrary={() => go("library")} onPlay={() => go("play")} /></HCard>
+      <DailyChallengeCard />
       <LevelCard onOpen={() => go("progress")} />
       <button onClick={() => go("rewards")} className="rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-left shadow-[0_4px_0_var(--foreground)] active:translate-y-1">
         <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider opacity-70"><span>Points balance</span><span className="flex items-center gap-1 normal-case tracking-normal opacity-100">View wallet <HChev className="size-4" /></span></span>
@@ -347,6 +354,12 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
         <p className="mt-2 text-sm">Aqeedah, Hadith, Seerah, Fiqh, Arabic, Qur’an and more. Short quizzes, XP for every right answer, and challenges with friends.</p>
         <span className="mt-5 inline-flex items-center gap-1 text-sm font-bold">Choose a topic <ChevronRight className="size-4" /></span>
       </button>}
+      <DailyChallengeCard place="top" />
+      <button onClick={() => go("myquiz")} className="flex items-center gap-4 border-2 border-foreground bg-background p-5 text-left shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
+        <span className="grid size-14 shrink-0 place-items-center border-2 border-foreground bg-primary text-3xl">📝</span>
+        <span className="min-w-0 flex-1"><strong className="block font-serif text-3xl font-normal leading-none">My questions</strong><span className="mt-1 block text-sm text-muted-foreground">Turn your notes, a PDF or a photo into a quiz — or write your own. Practise, challenge a friend, or host a Halaqah with it.</span></span>
+        <ChevronRight className="size-5 shrink-0" />
+      </button>
       <button onClick={() => go("games")} className="group relative block overflow-hidden border-2 border-foreground bg-[#123528] text-left text-[#fdf8ec] shadow-brutal transition hover:-translate-y-0.5 md:col-span-2">
         <div className="relative grid aspect-[9/5] w-full grid-cols-3 items-center gap-2 overflow-hidden bg-[radial-gradient(circle_at_30%_20%,#1f5a43,#0f2b22)] px-3 pb-3 pt-10 sm:gap-4 sm:px-8">
           <div className="rotate-[-5deg] rounded-xl bg-[#fdf8ec] p-2 text-[#10201e] shadow-lg transition group-hover:rotate-[-2deg] sm:p-3">
@@ -378,6 +391,7 @@ function PlayScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
           <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#e6b84a]">Enter IlmWorld <ChevronRight className="size-4" /></span>
         </div>
       </a>
+      <DailyChallengeCard place="bottom" />
     </div>
   </Frame>;
   return <Frame eyebrow="Play & learn" title="Quick Quiz" actions={step !== "topics" ? <Button variant="outline" onClick={reset}>Exit quiz</Button> : <><Button variant="outline" onClick={() => setStep("choose")}>Back</Button><Button onClick={() => go("challenge")}><Swords /> Challenge a friend</Button></>}>
