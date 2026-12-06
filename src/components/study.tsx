@@ -80,7 +80,7 @@ function StudyScreenInner() {
   const cat = cats.find((c) => c.id === view.cat);
   const stages = stagesOf(cat);
   const reached = cat ? reachedIndex(results, cat.id, stages) : 0;
-  const flow = makeFlow(cat, subjects ?? [], catLessons ?? [], progress.done ?? {}, reached);
+  const flow = makeFlow(cat, subjects ?? [], catLessons ?? [], progress.done ?? {}, reached, results);
 
   /* an exam */
   if (view.exam) return examView ? <ExamRunner exam={examView} onExit={() => setView({ ...view, exam: undefined })} />
@@ -134,18 +134,23 @@ function StudyScreenInner() {
    Qira'ah in Beginner 1 is done (its last lesson is the level's final exam). Arabiyyah keeps its own pace.
    Stages opened the old way (promotion exam / test out) stay open. */
 type Flow = ReturnType<typeof makeFlow>;
-function makeFlow(cat: Category | undefined, subjects: Subject[], lessons: Lesson[], done: Record<string, number>, reached: number) {
+function makeFlow(cat: Category | undefined, subjects: Subject[], lessons: Lesson[], done: Record<string, number>, reached: number, results: Results = {}) {
   const stages = stagesOf(cat);
   const idxOf = (id: string) => stages.findIndex((s) => s.id === id);
   const lessonsOf = (sid: string, stage: string) => lessons.filter((l) => l.subjectId === sid && l.stage === stage);
-  const complete = (sid: string, stage: string) => { const ls = lessonsOf(sid, stage); return ls.length > 0 && ls.every((l) => done[l.id]); };
+  // a subject's level is complete when all its lessons are done, or its exam was passed (skipped with the test)
+  const complete = (sid: string, stage: string) => { if (results.exams?.[subjectExamId(sid, stage)]?.passed) return true; const ls = lessonsOf(sid, stage); return ls.length > 0 && ls.every((l) => done[l.id]); };
   const prevStage = (sid: string, stage: string) => {
     const sub = subjects.find((s) => s.id === sid);
     const mine = stages.filter((st) => sub?.stages.includes(st.id));
     const j = mine.findIndex((st) => st.id === stage);
     return j > 0 ? mine[j - 1] : undefined;
   };
-  const open = (sid: string, stage: string) => { const p = prevStage(sid, stage); return testOn() || !p || idxOf(stage) <= reached || complete(sid, p.id); };
+  // the stage before this one that has lessons; it's done when every subject in it is finished
+  const stageDone = (stage: string) => { const subs = subjects.filter((x) => x.stages.includes(stage) && lessonsOf(x.id, stage).length); return subs.every((x) => complete(x.id, stage)); };
+  const prevDone = (stage: string) => { for (let i = idxOf(stage) - 1; i >= 0; i--) { const st = stages[i]!.id; if (subjects.some((x) => x.stages.includes(st) && lessonsOf(x.id, st).length)) return stageDone(st); } return true; };
+  // locked for everyone (Premium too) until the previous step is finished, or skipped with the placement exam
+  const open = (sid: string, stage: string) => { const p = prevStage(sid, stage); return testOn() || idxOf(stage) <= reached || (p ? complete(sid, p.id) : prevDone(stage)); };
   const earnedAt = (sid: string, stage: string) => Math.max(0, ...lessonsOf(sid, stage).map((l) => done[l.id] ?? 0)) || Date.now();
   const inStage = (stage: string) => subjects.filter((s) => s.stages.includes(stage));
   const stageState = (stage: string): "done" | "open" | "locked" => {
@@ -176,17 +181,46 @@ function StagesView({ cat, subjects, flow, reached, onBack, onOpen, onExam }: { 
           const prev = stages[idx - 1];
           const pg = flow.stageProgress(s.id);
           return { key: s.id, state: !n ? "soon" as const : state, current: s.id === firstOpen, node: <div className={cn("flex flex-col justify-between gap-3 border-2 border-foreground bg-card p-4 shadow-brutal-sm", state === "locked" && "bg-muted", s.id === firstOpen && "shadow-brutal")}>
-            <button disabled={state === "locked" || !n} onClick={() => onOpen(s.id)} className="flex items-center justify-between text-left disabled:cursor-default">
+            <button disabled={!n} onClick={() => onOpen(s.id)} className="flex items-center justify-between text-left disabled:cursor-default">
               <span><span className="block font-serif text-2xl">{s.name}</span>
                 <span className="text-xs text-muted-foreground">{state === "done" ? "Completed ✓" : !n ? "Coming soon" : `${n} subject${n > 1 ? "s" : ""}`}</span>
                 {n > 0 && state !== "locked" && <ProgressBar done={pg.done} total={pg.total} />}</span>
               {state === "locked" ? <Lock className="size-4" /> : state === "done" ? <CheckCircle2 className="size-5 text-secondary" /> : n ? <ChevronRight className="size-5" /> : null}
             </button>
-            {state !== "locked" && n > 0 && <button onClick={() => onOpen(s.id)} className="text-left"><CardAction label={state === "open" ? "Start →" : "Review →"} pulse={s.id === firstOpen} /></button>}
-            {state === "locked" && prev && n > 0 && idx > reached && <Button size="sm" variant="outline" onClick={() => onExam(promoExamId(cat.id, prev.id))}>Test out to here</Button>}
+            {n > 0 && <button onClick={() => onOpen(s.id)} className="text-left"><CardAction label={state === "locked" ? "See subjects →" : state === "open" ? "Start →" : "Review →"} pulse={s.id === firstOpen} /></button>}
           </div> };
         })} />
       </section>)}</div>}
+  </div>;
+}
+
+/* What a level covers, subject by subject: the admin's syllabus, or the lesson titles if there isn't one yet. */
+function StageSyllabus({ stage, subjects, flow, defaultOpen = false, label = "What you'll learn" }: { stage: string; subjects: Subject[]; flow: Flow; defaultOpen?: boolean; label?: string }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const rows = subjects.filter((x) => x.stages.includes(stage)).map((x) => {
+    const syl = x.syllabus?.[stage]; const list = topics(syl);
+    return { id: x.id, name: x.name, nameAr: x.nameAr, items: list.length ? list : flow.lessonsOf(x.id, stage).map((l) => l.title), pdf: syl?.pdfUrl };
+  }).filter((r) => r.items.length || r.pdf);
+  if (!rows.length) return null;
+  return <div>
+    <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 text-sm font-semibold underline"><ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} /> {label}</button>
+    {open && <div className="mt-2 grid gap-3 border-2 border-foreground bg-background p-3 text-sm">{rows.map((r) => <div key={r.id}>
+      <b className="block">{r.name} {r.nameAr && <span dir="rtl" className="font-normal text-muted-foreground">{r.nameAr}</span>}</b>
+      <ol className="mt-1 list-decimal space-y-0.5 ps-5 text-muted-foreground">{r.items.map((t, i) => <li key={i}>{t}</li>)}</ol>
+      {r.pdf && <a href={r.pdf} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-bold underline">Full syllabus (PDF)</a>}
+    </div>)}</div>}
+  </div>;
+}
+
+/* The skip test on a locked level: only shown once the admin has made that test. */
+function SkipTest({ examId, title, sub, onExam }: { examId: string; title: string; sub: string; onExam: (id: string) => void }) {
+  const exam = useExam(examId);
+  if (!exam) return null;
+  return <div className="border-t-2 border-dashed border-foreground/40 pt-3">
+    <p className="text-sm font-semibold">{title}</p>
+    <p className="text-xs text-muted-foreground">{sub}</p>
+    <p className="mt-1 text-xs font-semibold">{[`${Math.min(exam.perAttempt || exam.questions.length, exam.questions.length)} questions`, exam.minutes ? `${exam.minutes} min` : "", `pass mark ${Math.max(90, exam.passMark)}%`, exam.waitDays ? `retry after ${exam.waitDays} day${exam.waitDays > 1 ? "s" : ""}` : "you can try again"].filter(Boolean).join(" · ")}</p>
+    <Button size="sm" variant="outline" className="mt-2" onClick={() => onExam(examId)}>Take the skip test</Button>
   </div>;
 }
 
@@ -196,9 +230,6 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
   cat: Category; stage: string; stageIdx: number; reached: number; subjects: Subject[]; flow: Flow; lessons: Lesson[]; done: Record<string, number>; results: Results;
   onBack: () => void; onSubject: (id: string) => void; onExam: (id: string) => void;
 }) {
-  const promo = useExam(promoExamId(cat.id, stage));
-  const passedAll = subjects.every((s) => results.exams?.[subjectExamId(s.id, stage)]?.passed);
-  const promoPassed = !!results.exams?.[promoExamId(cat.id, stage)]?.passed || stageIdx < reached;
   return <div className="iq-rise">
     <Button variant="ghost" onClick={onBack}><ArrowLeft /> Back</Button>
     <small className="mt-2 block text-xs font-bold uppercase text-muted-foreground">{cat.name}</small>
@@ -208,12 +239,14 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
       const d = ls.filter((l) => done[l.id]).length;
       const passed = results.exams?.[subjectExamId(s.id, stage)]?.passed || (ls.length > 0 && d === ls.length);
       const isOpen = flow.open(s.id, stage), prev = flow.prevStage(s.id, stage);
-      if (!isOpen) return <button key={s.id} onClick={() => toast(`Finish ${s.name} in ${prev?.name ?? "the level before"} first.`)} className="flex flex-col border-2 border-foreground bg-muted p-5 text-left opacity-80 shadow-brutal-sm">
+      if (!isOpen) return <div key={s.id} className="flex flex-col gap-3 border-2 border-foreground bg-muted p-5 text-left shadow-brutal-sm"><button type="button" onClick={() => toast(`Finish ${s.name} in ${prev?.name ?? "the level before"} first.`)} className="flex flex-col text-left opacity-80">
         <div className="flex items-start justify-between"><span className="grid size-10 place-items-center border-2 border-foreground bg-background"><Lock className="size-5" /></span></div>
         <h2 className="mt-3 font-serif text-3xl leading-tight">{s.name}</h2>
         {s.nameAr && <p dir="rtl" className="text-lg text-muted-foreground">{s.nameAr}</p>}
         <p className="mt-3 text-sm font-semibold">Finish {s.name} in {prev?.name} to open it.</p>
-      </button>;
+      </button>
+        <StageSyllabus stage={stage} subjects={[s]} flow={flow} label="Syllabus" />
+        {prev && <SkipTest examId={subjectExamId(s.id, prev.id)} title={`Already know ${s.name} in ${prev.name}?`} sub={`Pass a short test to open ${s.name} here.`} onExam={onExam} />}</div>;
       return <div key={s.id}><button onClick={() => onSubject(s.id)} className="flex w-full items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-card p-3.5 text-left shadow-[0_4px_0_var(--foreground)] sm:hidden">
         <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-[#1c1a17]"><BookOpen className="size-6" /></span>
         <span className="min-w-0 flex-1"><b className="block truncate text-base leading-tight">{s.name}</b>{s.nameAr && <span dir="rtl" className="block text-sm text-muted-foreground">{s.nameAr}</span>}<span className="text-xs text-muted-foreground">{passed ? "Completed ✓" : `${d}/${ls.length}`}</span></span>
@@ -227,14 +260,6 @@ function StageView({ cat, stage, stageIdx, reached, subjects, flow, lessons, don
       </button></div>;
     })}</div>
 
-    {promo && <div className={cn("mt-8 flex flex-wrap items-center gap-4 border-2 border-foreground p-5 shadow-brutal", promoPassed ? "bg-secondary text-secondary-foreground" : "bg-primary")}>
-      <Trophy className="size-10 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <h2 className="font-serif text-3xl">Promotion exam</h2>
-        <p className="text-sm">{promoPassed ? "Passed. The next stage is open." : passedAll ? "You've passed every subject. Pass this to move up." : "Pass every subject exam first, or take it now to skip ahead."}</p>
-      </div>
-      {!promoPassed && <Button variant="outline" onClick={() => onExam(promo.id)}>{passedAll ? "Take the exam" : "Skip ahead"}</Button>}
-    </div>}
   </div>;
 }
 
@@ -282,7 +307,7 @@ function SubjectView({ cat, stage, subject, lessons, done, results, uid, flow, p
     <h2 className="mt-6 font-serif text-2xl">Lessons</h2>
     {lessons.length === 0 ? <p className="mt-2 border-2 border-dashed border-foreground p-4 text-sm text-muted-foreground">Lessons are being prepared. Check back soon.</p>
       : <LessonPath lessons={lessons} isDone={(id) => !!done[id]} firstOpen={firstOpen} levelName={stageName(cat, stage)}
-          canOpen={(i) => testOn() || !!done[lessons[i]!.id] || i === firstOpen || firstOpen === -1}
+          canOpen={(i) => testOn() || !!r?.passed || !!done[lessons[i]!.id] || i === firstOpen || firstOpen === -1}
           premiumLocked={(l) => !canAccess(l.id, l.tier as Lesson["tier"])}
           onOpen={(l) => (!canAccess(l.id, l.tier as Lesson["tier"]) ? toast("This lesson is for Premium members.") : onLesson(l.id))}
           certificate={flow.complete(subject.id, stage) ? "earned" : "locked"} />}
@@ -290,8 +315,9 @@ function SubjectView({ cat, stage, subject, lessons, done, results, uid, flow, p
     {exam && <div className={cn("mt-6 flex flex-wrap items-center gap-4 border-2 border-foreground p-5 shadow-brutal", r?.passed ? "bg-secondary text-secondary-foreground" : "bg-card")}>
       <GraduationCap className="size-9 shrink-0" />
       <div className="min-w-0 flex-1"><h2 className="font-serif text-2xl">{subject.name} exam</h2>
-        <p className="text-sm">{r?.passed ? `Passed · best score ${r.best}%` : allDone ? `Pass mark ${exam.passMark}%${r ? ` · best so far ${r.best}%` : ""}` : "Finish all the lessons to unlock the exam."}</p></div>
-      {!r?.passed && <Button disabled={!allDone} onClick={() => onExam(exam.id)}>{r ? "Try again" : "Take the exam"}</Button>}
+        <p className="text-sm">{r?.passed ? `Passed · best score ${r.best}%` : allDone ? `Pass mark ${Math.max(90, exam.passMark)}%${r ? ` · best so far ${r.best}%` : ""}` : `Already know ${subject.name} in ${stageName(cat, stage)}? Pass this test to skip the lessons and open the next level.`}</p>
+        {!r?.passed && !allDone && <p className="mt-1 text-xs font-semibold">{[`${Math.min(exam.perAttempt || exam.questions.length, exam.questions.length)} questions`, exam.minutes ? `${exam.minutes} min` : "", `pass mark ${Math.max(90, exam.passMark)}%`, exam.waitDays ? `retry after ${exam.waitDays} day${exam.waitDays > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</p>}</div>
+      {!r?.passed && <Button onClick={() => onExam(exam.id)}>{allDone ? (r ? "Try again" : "Take the exam") : "Take the skip test"}</Button>}
     </div>}
   </div>;
 }

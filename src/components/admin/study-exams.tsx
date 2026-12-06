@@ -47,7 +47,7 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
     setForm({
       id, isNew: true, kind, category: cat!.id, stage, ...(subject ? { subjectId: subject.id } : {}),
       title: kind === "promotion" ? `${stageName(cat, stage)} promotion exam` : `${subject?.name} · ${stageName(cat, stage)} exam`,
-      passMark: kind === "promotion" ? 70 : 60, minutes: kind === "promotion" ? 30 : 15, perAttempt: kind === "promotion" ? 30 : 10, waitDays: 7,
+      passMark: 90, minutes: kind === "promotion" ? 30 : 15, perAttempt: kind === "promotion" ? 30 : 10, waitDays: 3,
       status: "draft", questions: [],
     });
   };
@@ -123,11 +123,10 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
       <Choice label="Category" value={cat?.id ?? ""} onChange={setCatId} options={cats.map((c) => [c.id, c.name] as const)} />
       <Choice label="Stage" value={stage} onChange={setStage} options={stages.map((s) => [s.id, s.name] as const)} />
     </div>
-    <p className="mb-4 text-sm text-muted-foreground">Each subject has an exam per stage. The promotion exam covers the whole stage. Passing it opens the next stage, and learners can take it early to skip ahead.</p>
+    <p className="mb-4 text-sm text-muted-foreground">Each subject has one exam per level. Learners take it after the lessons, or early as a skip test. Passing it (90% or more) opens that subject in the next level.</p>
     <div className="grid gap-2">
       {inStage.length === 0 ? <p className="border-2 border-dashed border-foreground p-4 text-sm text-muted-foreground">No subjects in this stage yet.</p>
         : inStage.map((s) => row(subjectExamId(s.id, stage), `${s.name} exam`, "subject", s))}
-      {cat && stage && row(promoExamId(cat.id, stage), `${stageName(cat, stage)} promotion exam`, "promotion")}
     </div>
 
     <Dialog open={!!form} onOpenChange={(o) => { if (!o) setForm(null); }}>
@@ -137,10 +136,10 @@ export function ExamsManager({ cats }: { cats: Category[] }) {
           <div className="grid gap-3">
             <Field label="Title"><input className={inputCls} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>
             <div className="grid gap-3 sm:grid-cols-5">
-              <Field label="Pass mark %"><input type="number" min={1} max={100} className={inputCls} value={form.passMark} onChange={(e) => setForm({ ...form, passMark: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })} /></Field>
+              <Field label="Pass mark %"><input type="number" min={90} max={100} className={inputCls} value={form.passMark} onChange={(e) => setForm({ ...form, passMark: Math.min(100, Math.max(90, Number(e.target.value) || 90)) })} /></Field>
               <Field label="Minutes (0 = none)"><input type="number" min={0} className={inputCls} value={form.minutes} onChange={(e) => setForm({ ...form, minutes: Math.max(0, Number(e.target.value) || 0) })} /></Field>
               <Field label="Questions per try"><input type="number" min={1} className={inputCls} value={form.perAttempt} onChange={(e) => setForm({ ...form, perAttempt: Math.max(1, Number(e.target.value) || 1) })} /></Field>
-              {form.kind === "promotion" && <Field label="Skip-ahead wait (days)"><input type="number" min={0} className={inputCls} value={form.waitDays} onChange={(e) => setForm({ ...form, waitDays: Math.max(0, Number(e.target.value) || 0) })} /></Field>}
+              {<Field label="Wait before retrying a failed skip test (days)"><input type="number" min={0} className={inputCls} value={form.waitDays} onChange={(e) => setForm({ ...form, waitDays: Math.max(0, Number(e.target.value) || 0) })} /></Field>}
               <Field label="Status"><select className={inputCls} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as Exam["status"] })}><option value="draft">Draft</option><option value="published">Published</option></select></Field>
             </div>
             <p className="text-xs text-muted-foreground">Each try picks {form.perAttempt} random questions from the {form.questions.length} below, so add more questions than "per try" to keep exams fresh.</p>

@@ -35,15 +35,18 @@ async function gate(db: Db, uid: string, exam: Exam, results: Results): Promise<
   const reached = reachedIndex(results, exam.category, stages);
   const last = results.exams?.[exam.id]?.last ?? 0;
 
-  if (exam.kind === "subject") {
-    if (idx > reached) return { ok: false, reason: "Open this stage first." };
+  if (exam.kind === "subject") { // after the lessons, or early as a skip test (then the wait between tries applies)
     const [lessons, prog] = await Promise.all([
       db.collection("studyLessons").where("subjectId", "==", exam.subjectId).where("stage", "==", exam.stage).where("status", "==", "published").get(),
       db.doc(`studyProgress/${uid}`).get(),
     ]);
     const done = (prog.get("done") as Record<string, number> | undefined) ?? {};
-    if (lessons.docs.some((l) => !done[l.id])) return { ok: false, reason: "Finish all the lessons first." };
-    return { ok: true, early: false };
+    const early = lessons.docs.some((l) => !done[l.id]);
+    if (early && last && Date.now() - last < exam.waitDays * DAY) {
+      const days = Math.ceil((last + exam.waitDays * DAY - Date.now()) / DAY);
+      return { ok: false, reason: `You can try the skip test again in ${days} day${days > 1 ? "s" : ""}.` };
+    }
+    return { ok: true, early };
   }
 
   // promotion: normal once every published subject exam in this stage is passed
@@ -102,7 +105,7 @@ export async function handleStudyExam(request: Request): Promise<Response> {
       return { id, correct: !late && !!k && isRight(k.answer, given), why: k?.why ?? "" };
     });
     const score = Math.round((marks.filter((m) => m.correct).length / Math.max(1, ids.length)) * 100);
-    const passed = score >= exam.passMark;
+    const passed = score >= Math.max(90, exam.passMark); // 90% is the minimum to pass any exam
     const prev = results.exams?.[examId];
     const update: Record<string, unknown> = {
       [`exams.${examId}`]: { best: Math.max(prev?.best ?? 0, score), passed: !!prev?.passed || passed, last: Date.now(), tries: (prev?.tries ?? 0) + 1 },
@@ -121,7 +124,7 @@ export async function handleStudyExam(request: Request): Promise<Response> {
     await resRef.set({}, { merge: true });
     await resRef.update(update);
     await attemptRef.delete();
-    return json({ score, passed, passMark: exam.passMark, late, promoted, marks });
+    return json({ score, passed, passMark: Math.max(90, exam.passMark), late, promoted, marks });
   }
 
   return json({ error: "Unknown action" }, 400);
