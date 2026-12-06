@@ -427,7 +427,7 @@ async function onlyHuffaz(c: Ctx): Promise<Q> {
 /** Shows verse k, asks for the verse after (or before). */
 async function neighbourQ(c: Ctx, all: Verse[], k: number, dir: 1 | -1, prompt: string, pk: string): Promise<Q> {
   const cur = all[k]!, right = all[k + dir]!;
-  const others = await gather(c, cur.surah, 3, (list) => list.filter((x) => x.global !== cur.global && x.global !== right.global).map((x) => x.text), (t) => plain(short(t)), new Set([plain(short(right.text)), plain(short(cur.text))]));
+  const others = await gather(c, cur.surah, 3, (list) => list.filter((x) => x.global !== cur.global && x.global !== right.global).map((x) => x.text), (t) => plain(short(t)), new Set([plain(short(right.text)), plain(short(cur.text))]), short(right.text));
   const opts = shuffle(c.r, [right.text, ...others]);
   const opt = (t: string) => (dir === 1 ? short(t, 9) : shortEnd(t));
   const rec = recOf(c, cur);
@@ -551,22 +551,25 @@ const hothers = <T,>(c: HCtx, h: Hadith, of: (x: Hadith) => T | null, key: (x: T
   for (const x of shuffle(c.r, NAWAWI.filter((y) => y.n !== h.n))) { if (out.length >= n) break; const v = of(x); if (v === null || seen.has(key(v))) continue; seen.add(key(v)); out.push(v); }
   return out;
 };
+/** 3 wrong word-groups from other hadith that look like the right one (closest few, picked at random). */
+function hlike(c: HCtx, h: Hadith, right: string, len: number): string[] {
+  const skip = new Set([plain(right)]);
+  const pool = NAWAWI.filter((x) => x.n !== h.n).flatMap((x) => { const ww = hw(x); const o: string[] = []; for (let a = 0; a + len <= ww.length; a += 1) o.push(ww.slice(a, a + len).join(" ")); return o; });
+  const close = pool.map((x) => ({ x, sc: likeness(right, x) + c.r() * 0.15 })).sort((p, q) => q.sc - p.sc).map((o) => o.x);
+  return shuffle(c.r, close.filter((x) => { const k = plain(x); if (skip.has(k)) return false; skip.add(k); return true; }).slice(0, 6)).slice(0, 3);
+}
 function hFinish(c: HCtx): Q {
   const h = hpick(c, (x) => hw(x).length >= 4); const w = hw(h);
   const len = w.length >= 8 ? 3 : 2; const blank = w.length - len; const right = w.slice(blank).join(" ");
-  const opts = shuffle(c.r, [right, ...hothers(c, h, (x) => (hw(x).length >= len + 2 ? hw(x).slice(-len).join(" ") : null), plain)]);
+  const opts = shuffle(c.r, [right, ...hlike(c, h, right, len)]);
   return { kind: "choice", prompt: "Finish the hadith", pk: "hfinish", verse: w, blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
     preAudio: true, tts: { pre: hadithUrl(w.slice(0, blank).join(" ")), ans: hadithUrl(right) }, ...hbase(h) };
 }
 function hFill(c: HCtx): Q {
   const h = hpick(c, (x) => hw(x).length >= 6); const w = hw(h); const len = 2;
-  // gap near the start, so enough other hadith have words in the same place (4 choices)
-  let blank = c.r() < 0.4 ? 0 : 1 + Math.floor(c.r() * Math.min(4, w.length - len - 1));
-  const others = (b: number) => hothers(c, h, (x) => (hw(x).length >= b + len + 1 ? hw(x).slice(b, b + len).join(" ") : null), plain);
-  let wrong = others(blank);
-  if (wrong.length < 3) { blank = 0; wrong = others(0); }
+  const blank = c.r() < 0.3 ? 0 : 1 + Math.floor(c.r() * (w.length - len - 1));
   const right = w.slice(blank, blank + len).join(" ");
-  const opts = shuffle(c.r, [right, ...wrong]);
+  const opts = shuffle(c.r, [right, ...hlike(c, h, right, len)]);
   return { kind: "choice", prompt: "Fill in the missing words", pk: "fill", verse: w, blank, blankLen: len, blankWord: right, options: opts.map((o) => ({ label: o, arabic: true })), answer: opts.indexOf(right),
     preAudio: blank > 0, tts: { pre: blank > 0 ? hadithUrl(w.slice(0, blank).join(" ")) : undefined, ans: hadithUrl(w.slice(blank).join(" ")) }, ...hbase(h) };
 }
