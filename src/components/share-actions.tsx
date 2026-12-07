@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/firebase";
 
 /** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
-export type ShareCard = { board?: BoardInfo; daily?: DailyInfo; group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
+export type ShareCard = { invite?: InviteInfo; board?: BoardInfo; daily?: DailyInfo; group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
 
 export function shareText(c: ShareCard) {
   return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
@@ -400,11 +400,55 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
   } catch { return null; }
 }
 
+/* Competition invite card: what it is, when, and the code to join. */
+export type InviteInfo = { title: string; host?: string; code: string; count: number; secs: number; startAt: number; endAt: number; bonus?: string; players?: number };
+async function inviteImage(d: InviteInfo): Promise<Blob | null> {
+  try {
+    const W = 1080, H = 1350;
+    const SANS = "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#1f4d3a";
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 10) => { rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill(); rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke(); };
+    const when = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)"; for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
+    x.textBaseline = "middle";
+    box(70, 60, 86, 86, 16, INK, 0); x.textAlign = "center"; x.fillStyle = CREAM; x.font = `bold 56px ${SERIF}`; x.fillText("I", 113, 105); x.fillStyle = GOLD; x.fillRect(96, 128, 34, 5);
+    x.textAlign = "left"; x.fillStyle = INK; x.font = `48px ${SERIF}`; x.fillText("IlmStation", 176, 104);
+    const tag = "YOU'RE INVITED"; x.font = `bold 26px ${SANS}`; const tw = x.measureText(tag).width + 44;
+    x.save(); x.translate(W - 70 - tw / 2, 104); x.rotate(0.04); box(-tw / 2, -28, tw, 56, 28, GOLD, 5); x.textAlign = "center"; x.fillStyle = INK; x.fillText(tag, 0, 1); x.restore();
+    // big green card
+    box(80, 200, W - 160, 640, 40, DEEP, 14);
+    x.textAlign = "center"; x.fillStyle = GOLD; x.font = `bold 32px ${SANS}`; x.fillText("🏆 QUIZ COMPETITION", W / 2, 270);
+    x.fillStyle = CREAM; const lines = (() => { x.font = `92px ${SERIF}`; const words = d.title.split(/\s+/); const out: string[] = []; let cur = ""; for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (x.measureText(t).width > W - 260 && cur) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out.slice(0, 2); })();
+    lines.forEach((l, i) => { fitFont(x, l, W - 260, 92, "normal", SERIF); x.fillText(l, W / 2, (lines.length > 1 ? 365 : 400) + i * 92); });
+    x.font = `600 30px ${SANS}`; x.fillStyle = "rgba(253,248,236,0.8)"; if (d.host) x.fillText(`Hosted by ${d.host}`, W / 2, 530);
+    const chips = [`${d.count} questions`, `${d.secs}s each`, ...(d.bonus ? [d.bonus] : [])];
+    x.font = `bold 28px ${SANS}`; const cw = chips.map((c) => x.measureText(c).width + 44); const tot = cw.reduce((a, b) => a + b, 0) + (chips.length - 1) * 16; let cx = W / 2 - tot / 2;
+    chips.forEach((c, i) => { rr(x, cx, 580, cw[i]!, 56, 28); x.strokeStyle = CREAM; x.lineWidth = 3; x.stroke(); x.fillStyle = CREAM; x.fillText(c, cx + cw[i]! / 2, 609); cx += cw[i]! + 16; });
+    x.fillStyle = GOLD; x.font = `bold 34px ${SANS}`; x.fillText(Date.now() < d.startAt ? `Starts ${when(d.startAt)}` : "Live now!", W / 2, 700);
+    x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(`Ends ${when(d.endAt)}`, W / 2, 755);
+    // code
+    x.fillStyle = INK; x.font = `600 30px ${SANS}`; x.fillText("Join with this code", W / 2, 920);
+    box(W / 2 - 260, 955, 520, 130, 26, CREAM, 10);
+    x.fillStyle = INK; const codeTxt = d.code.split("").join(" "); fitFont(x, codeTxt, 440, 80, "bold", "ui-monospace, Menlo, Consolas, monospace"); x.fillText(codeTxt, W / 2, 1022);
+    x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 26px ${SANS}`; x.fillText("or open the link in the post", W / 2, 1125);
+    const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const bw = x.measureText(cta).width + 90;
+    box(W / 2 - bw / 2, H - 170, bw, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 129);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 50);
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
+
 export async function cardImage(c: ShareCard): Promise<Blob | null> {
   if (c.duel) return duelImage(c.duel);
   if (c.group) return groupImage(c.group);
   if (c.daily) return dailyImage(c.daily);
   if (c.board) return boardImage(c.board);
+  if (c.invite) return inviteImage(c.invite);
   try {
     const W = 1080, H = 1350;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
