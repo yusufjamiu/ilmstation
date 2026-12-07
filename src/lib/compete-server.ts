@@ -10,6 +10,10 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 const okCode = (c: string) => /^[A-Z0-9]{6}$/.test(c);
 const DAY = 86_400_000;
 // the host's invite bonus: points per friend who joins and plays, and the most bonus points anyone can get
+// the prize the host announces (IlmStation doesn't hold or pay it)
+const CURS = ["NGN", "USD", "GBP", "EUR", "SAR", "AED", "QAR", "KWD", "GHS", "KES", "ZAR", "CAD", "PKR", "INR", "MYR", "IDR"];
+const prizeOf = (v: unknown) => { const o = v as { amount?: number; cur?: string; note?: string } | null; if (!o) return null; const amount = Math.round(Number(o.amount)); const cur = String(o.cur ?? ""); const note = String(o.note ?? "").trim().slice(0, 80);
+  return amount > 0 && amount < 1e10 && CURS.includes(cur) ? { amount, cur, ...(note ? { note } : {}) } : null; };
 const inviteOf = (v: unknown): Invite => { const o = v as { per?: number; max?: number } | null; if (!o) return null; const per = Math.round(Number(o.per)); const max = Math.round(Number(o.max)); return per >= 1 && per <= 3 && max >= 1 && max <= 10 ? { per, max } : null; };
 
 type Invite = { per: number; max: number } | null;
@@ -34,7 +38,7 @@ export async function handleCompete(request: Request): Promise<Response> {
     const status = now < c.startAt ? "soon" : now >= c.endAt ? "ended" : "live";
     // with "show real names" on, everyone sees the name people signed up with (players are told before they play)
     const rows = (await board(db, code, c.invite ?? null)).slice(0, 100).map(({ uid, name, fullName, score, total, ms, bonus }) => ({ uid, name: c.realNames && fullName ? fullName : name, user: c.realNames ? name : undefined, score, total, ms, bonus }));
-    return json({ code, owner: c.owner, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, realNames: !!c.realNames, invite: c.invite ?? null, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
+    return json({ code, owner: c.owner, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, realNames: !!c.realNames, invite: c.invite ?? null, prize: c.prize ?? null, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
       questions: status === "soon" ? [] : c.questions ?? [] });
   }
   if (request.method !== "POST") return json({ error: "method" }, 405);
@@ -65,7 +69,7 @@ export async function handleCompete(request: Request): Promise<Response> {
     for (let i = 0; i < 5; i++) {
       const c = newCode(); const ref = db.doc(`competitions/${c}`);
       if ((await ref.get()).exists) continue;
-      await ref.set({ owner: uid, ownerName: (await fullName()) || (await myName()), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, realNames: body.realNames === true, invite: inviteOf(body.invite), startAt, endAt, createdAt: now });
+      await ref.set({ owner: uid, ownerName: (await fullName()) || (await myName()), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, realNames: body.realNames === true, invite: inviteOf(body.invite), prize: prizeOf(body.prize), startAt, endAt, createdAt: now });
       return json({ code: c });
     }
     return json({ error: "Couldn't make a code. Try again." }, 500);

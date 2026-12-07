@@ -347,7 +347,7 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
   } catch { return null; }
 }
 /* Competition leaderboard card: same IlmStation look; top 3 on a podium, then the rest of the top 10. */
-export type BoardInfo = { title: string; host?: string; ended: boolean; players: number; rows: { name: string; score: number; total: number; ms: number; bonus?: number }[]; from?: number }; // from: a later page (e.g. 11 = places 11–20), list only
+export type BoardInfo = { title: string; host?: string; ended: boolean; players: number; rows: { name: string; score: number; total: number; ms: number; bonus?: number }[]; from?: number; prize?: string }; // from: a later page (e.g. 11 = places 11–20), list only
 async function boardImage(d: BoardInfo): Promise<Blob | null> {
   try {
     const W = 1080, H = 1350;
@@ -368,7 +368,7 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
     x.save(); x.translate(W - 70 - tw / 2, 104); x.rotate(0.04); box(-tw / 2, -28, tw, 56, 28, d.ended ? GOLD : CREAM, 5); x.textAlign = "center"; x.fillStyle = INK; x.fillText(tag, 0, 1); x.restore();
     x.textAlign = "center"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.fillText("🏆 COMPETITION", W / 2, 210);
     fitFont(x, d.title, W - 160, 76, "normal", SERIF); x.fillText(d.title, W / 2, 275);
-    x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 28px ${SANS}`; x.fillText([d.host ? `Hosted by ${d.host}` : "", `${d.players} player${d.players === 1 ? "" : "s"}`].filter(Boolean).join("  ·  "), W / 2, 330);
+    x.fillStyle = "rgba(28,26,23,0.65)"; const hl = [d.host ? `Hosted by ${d.host}` : "", `${d.players} player${d.players === 1 ? "" : "s"}`, d.prize ? `💰 ${d.prize}` : ""].filter(Boolean).join("  ·  "); fitFont(x, hl, W - 120, 28, "600", SANS); x.fillText(hl, W / 2, 330);
     if (d.from && d.from > 1) { // a later page: places from…from+9 as a list
       x.fillStyle = INK; x.font = `bold 40px ${SANS}`; x.fillText(`Places ${d.from}–${d.from + d.rows.length - 1}`, W / 2, 410);
       let yy = 470; box(90, yy, W - 180, d.rows.length * 64 + 30, 24, CREAM, 8); yy += 47;
@@ -401,7 +401,7 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
 }
 
 /* Competition invite card: what it is, when, and the code to join. */
-export type InviteInfo = { url: string; title: string; host?: string; code: string; count: number; secs: number; startAt: number; endAt: number; bonus?: string; players?: number };
+export type InviteInfo = { url: string; title: string; host?: string; code: string; count: number; secs: number; startAt: number; endAt: number; bonus?: string; players?: number; prize?: string };
 async function inviteImage(d: InviteInfo): Promise<Blob | null> {
   try {
     const W = 1080, H = 1350;
@@ -429,8 +429,14 @@ async function inviteImage(d: InviteInfo): Promise<Blob | null> {
     const chips = [`${d.count} questions`, `${d.secs}s each`, ...(d.bonus ? [d.bonus] : [])];
     x.font = `bold 28px ${SANS}`; const cw = chips.map((c) => x.measureText(c).width + 44); const tot = cw.reduce((a, b) => a + b, 0) + (chips.length - 1) * 16; let cx = W / 2 - tot / 2;
     chips.forEach((c, i) => { rr(x, cx, 580, cw[i]!, 56, 28); x.strokeStyle = CREAM; x.lineWidth = 3; x.stroke(); x.fillStyle = CREAM; x.fillText(c, cx + cw[i]! / 2, 609); cx += cw[i]! + 16; });
+    if (d.prize) { // prize ribbon
+      x.font = `bold 40px ${SANS}`; const pt = `💰 Prize: ${d.prize}`; fitFont(x, pt, W - 340, 40, "bold", SANS); const pw2 = Math.min(W - 270, x.measureText(pt).width + 60);
+      x.save(); x.translate(W / 2, 690); x.rotate(-0.02); box(-pw2 / 2, -36, pw2, 72, 36, GOLD, 6); x.fillStyle = INK; x.fillText(pt, 0, 2); x.restore();
+      x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(`${Date.now() < d.startAt ? `Starts ${when(d.startAt)}` : "Live now"} · ends ${when(d.endAt)}`, W / 2, 775);
+    } else {
     x.fillStyle = GOLD; x.font = `bold 34px ${SANS}`; x.fillText(Date.now() < d.startAt ? `Starts ${when(d.startAt)}` : "Live now!", W / 2, 700);
     x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(`Ends ${when(d.endAt)}`, W / 2, 755);
+    }
     // QR code: scan with the phone camera to open the competition
     const QR = 250, qy = 872;
     const qx = W / 2 - 200; box(qx - 22, qy, QR + 44, QR + 44, 26, "#ffffff", 10);
@@ -440,7 +446,7 @@ async function inviteImage(d: InviteInfo): Promise<Blob | null> {
       x.drawImage(q, qx, qy + 22, QR, QR);
     } catch { x.fillStyle = INK; x.font = `bold 60px ${SANS}`; x.fillText(d.code, qx + QR / 2, qy + 22 + QR / 2); }
     x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText("Scan to join", qx + QR + 60, qy + 115);
-    x.font = `600 26px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.65)"; x.fillText("with your phone", qx + QR + 60, qy + 157); 
+    x.font = `600 26px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.65)"; x.fillText("with your phone,", qx + QR + 60, qy + 157); x.fillText("or tap the link", qx + QR + 60, qy + 197); x.fillText("in the post", qx + QR + 60, qy + 237); 
     x.textAlign = "center";
     const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const bw = x.measureText(cta).width + 90;
     box(W / 2 - bw / 2, H - 125, bw, 70, 35, GREEN, 7); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 89);

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 /* Competitions: a host picks one of their sets, a start and an end, and shares the link.
    Players take it (one try by default); everyone sees the leaderboard; the leaderboard card can be downloaded. */
 type Row = { uid: string; name: string; user?: string; score: number; total: number; ms: number; bonus?: number };
-type Comp = { code: string; owner?: string; title: string; host: string; count: number; secs: number; oneTry: boolean; realNames?: boolean; invite?: { per: number; max: number } | null; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
+type Comp = { code: string; owner?: string; title: string; host: string; count: number; secs: number; oneTry: boolean; realNames?: boolean; invite?: { per: number; max: number } | null; prize?: Prize | null; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
 
 const link = (code: string, ref?: string) => `${typeof window !== "undefined" ? window.location.origin : "https://www.ilmstation.com"}/app?comp=${code}${ref ? `&ref=${ref}` : ""}`;
 async function api(body: object) {
@@ -25,6 +25,10 @@ async function shareComp(title: string, code: string, ref?: string) {
   try { if (navigator.share) { await navigator.share({ title, text, url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(`${text} ${url}`); toast.success("Link copied — paste it in WhatsApp or anywhere"); } catch { window.prompt("Copy this link:", url); }
 }
+type Prize = { amount: number; cur: string; note?: string };
+const CURS = ["NGN", "USD", "GBP", "EUR", "SAR", "AED", "QAR", "KWD", "GHS", "KES", "ZAR", "CAD", "PKR", "INR", "MYR", "IDR"];
+export const money = (p: Prize) => { try { return new Intl.NumberFormat(undefined, { style: "currency", currency: p.cur, currencyDisplay: "narrowSymbol", maximumFractionDigits: 0 }).format(p.amount); } catch { return `${p.cur} ${p.amount.toLocaleString()}`; } };
+const prizeText = (p: Prize) => `${money(p)}${p.note ? ` · ${p.note}` : ""}`;
 const time = (ms: number) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
 function left(ms: number) {
   if (ms <= 0) return "now";
@@ -45,6 +49,10 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
   const [oneTry, setOneTry] = useState(true);
   const [realNames, setRealNames] = useState(false);
   const [bonusOn, setBonusOn] = useState(false);
+  const [prizeOn, setPrizeOn] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [cur, setCur] = useState("NGN");
+  const [note, setNote] = useState("");
   const [per, setPer] = useState(1);
   const [maxB, setMaxB] = useState(3);
   const [busy, setBusy] = useState(false);
@@ -58,7 +66,7 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
     const set = usable.find((s) => s.id === setId); if (!set) { toast.error("Pick a set first."); return; }
     setBusy(true);
     try {
-      const j = await api({ action: "create", set: { title: set.title, questions: set.questions, secs }, startAt: new Date(start).getTime(), endAt: new Date(end).getTime(), oneTry, realNames, invite: bonusOn ? { per, max: maxB } : null });
+      const j = await api({ action: "create", set: { title: set.title, questions: set.questions, secs }, startAt: new Date(start).getTime(), endAt: new Date(end).getTime(), oneTry, realNames, invite: bonusOn ? { per, max: maxB } : null, prize: prizeOn && Number(amount) > 0 ? { amount: Number(amount), cur, note } : null });
       toast.success("Competition ready"); await shareComp(set.title, String(j.code)); onOpen(String(j.code));
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't create it."); } finally { setBusy(false); }
   }
@@ -85,6 +93,17 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
           <input type="checkbox" checked={realNames} onChange={(e) => setRealNames(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
           <span><b className="block text-sm">Show real names on the leaderboard</b><span className="text-xs opacity-80">{realNames ? "Everyone sees players' real names (players are told before they start)." : "Off: everyone sees @usernames. You still see real names."}</span></span>
         </label>
+        <div className="rounded-xl border-[1.5px] border-[#fdf8ec]/60 p-3 text-[#fdf8ec]">
+          <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" checked={prizeOn} onChange={(e) => setPrizeOn(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
+            <span><b className="block text-sm">💰 Prize</b><span className="text-xs opacity-80">{prizeOn ? "Shown on the page and on the invite and results cards." : "Off: no prize shown."}</span></span></label>
+          {prizeOn && <div className="mt-3 grid gap-2 ps-7">
+            <div className="flex gap-2"><select value={cur} onChange={(e) => setCur(e.target.value)} className="rounded-xl border-[1.5px] border-foreground bg-background px-2 py-2 text-sm text-foreground" aria-label="Currency">{CURS.map((c) => <option key={c}>{c}</option>)}</select>
+              <input type="number" inputMode="numeric" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="20000" className="min-w-0 flex-1 rounded-xl border-[1.5px] border-foreground bg-background px-3 py-2 text-sm text-foreground" aria-label="Amount" /></div>
+            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Optional, e.g. 1st ₦10k · 2nd ₦6k · 3rd ₦4k" className="rounded-xl border-[1.5px] border-foreground bg-background px-3 py-2 text-sm text-foreground" aria-label="Prize details" />
+            {Number(amount) > 0 && <p className="text-xs font-semibold">Shows as: 💰 {prizeText({ amount: Number(amount), cur, note: note.trim() || undefined })}</p>}
+            <p className="text-xs opacity-80">You give the prize yourself. IlmStation doesn't collect or pay prize money.</p>
+          </div>}
+        </div>
         <div className="rounded-xl border-[1.5px] border-[#fdf8ec]/60 p-3 text-[#fdf8ec]">
           <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" checked={bonusOn} onChange={(e) => setBonusOn(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
             <span><b className="block text-sm">🎁 Invite bonus</b><span className="text-xs opacity-80">{bonusOn ? "Players get extra points when a friend joins from their link and plays." : "Off: only quiz scores count."}</span></span></label>
@@ -147,6 +166,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
     <section className="rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-5 text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)]">
       <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Competition{c.host ? ` · by ${c.host}` : ""}</p>
       <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{c.title}</h2>
+      {c.prize && <p className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[#e8b94a] px-3 py-1.5 font-bold text-[#1c1a17]">💰 Prize: {prizeText(c.prize)}</p>}
       <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">{[`${c.count} questions`, `⏱ ${c.secs}s each`, c.oneTry ? "One try" : "Best score counts", `${c.players} player${c.players === 1 ? "" : "s"}`].filter(Boolean).map((t) => <span key={t} className="rounded-full border-[1.5px] border-[#fdf8ec]/70 px-2.5 py-0.5">{t}</span>)}</div>
       {c.invite && status !== "ended" && <p className="mt-3 text-xs">🎁 Invite bonus: share your own link with the Invite button. Each friend who joins and plays gives you +{c.invite.per} (up to +{c.invite.max}).</p>}
       {c.realNames && status !== "ended" && !played && <p className="mt-3 text-xs">ℹ️ The host shows real names: your name will appear on the leaderboard.</p>}
@@ -162,8 +182,8 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
     </section>
     {status !== "ended" && <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
       <button type="button" onClick={() => setCard(!card)} className="flex w-full items-center justify-between text-left"><span><b className="block font-serif text-2xl">📣 Invite card</b><small className="text-muted-foreground">A picture with the name, time and join code, to post anywhere</small></span><span className="text-sm font-bold">{card ? "Hide" : "Open"}</span></button>
-      {card && <div className="mt-3"><ShareActions card={{ invite: { url: link(c.code, c.invite ? me : undefined), title: c.title, host: c.host, code: c.code, count: c.count, secs: c.secs, startAt: c.startAt, endAt: c.endAt, bonus: c.invite ? `🎁 +${c.invite.per} per friend` : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Join",
-        text: `🏆 Join the quiz competition “${c.title}” on IlmStation! ${status === "soon" ? `Starts ${when(c.startAt)}` : "Live now"} — ends ${when(c.endAt)}. 👉 ${link(c.code, c.invite ? me : undefined)}` }} /></div>}
+      {card && <div className="mt-3"><ShareActions card={{ invite: { url: link(c.code, c.invite ? me : undefined), title: c.title, host: c.host, code: c.code, count: c.count, secs: c.secs, startAt: c.startAt, endAt: c.endAt, bonus: c.invite ? `🎁 +${c.invite.per} per friend` : undefined, prize: c.prize ? prizeText(c.prize) : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Join",
+        text: `🏆 Join the quiz competition “${c.title}” on IlmStation!${c.prize ? ` 💰 Prize: ${prizeText(c.prize)}.` : ""} ${status === "soon" ? `Starts ${when(c.startAt)}` : "Live now"} — ends ${when(c.endAt)}. 👉 ${link(c.code, c.invite ? me : undefined)}` }} /></div>}
     </section>}
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
       <div className="flex items-center justify-between"><h3 className="font-serif text-2xl">{status === "ended" ? "Final results" : "Leaderboard"}</h3>{status === "live" && <small className="text-muted-foreground">updates live</small>}</div>
@@ -182,7 +202,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
       {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">
         <p className="mb-2 text-sm font-semibold">{status === "ended" ? "Share the final results" : "Share the leaderboard so far"}</p>
         {c.rows.length > 10 && <div className="mb-3 flex flex-wrap gap-1.5">{Array.from({ length: Math.ceil(c.rows.length / 10) }, (_, p) => p * 10 + 1).map((from) => <button key={from} type="button" onClick={() => setFrom(from)} className={cn("rounded-full border-[1.5px] border-foreground px-3 py-1 text-xs font-bold", from === page && "bg-primary text-[#1c1a17]")}>{from === 1 ? "Top 10" : `${from}–${Math.min(from + 9, c.rows.length)}`}</button>)}</div>}
-        <ShareActions key={page} card={{ board: { title: c.title, host: c.host, ended: status === "ended", players: c.players, rows: c.rows.slice(page - 1, page + 9), from: page }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Play on ilmstation.com",
+        <ShareActions key={page} card={{ board: { title: c.title, host: c.host, ended: status === "ended", players: c.players, rows: c.rows.slice(page - 1, page + 9), from: page, prize: c.prize ? prizeText(c.prize) : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Play on ilmstation.com",
           text: status === "ended" ? `🏆 Final results: “${c.title}” on IlmStation${page > 1 ? ` (places ${page}–${Math.min(page + 9, c.rows.length)})` : `. Winner: ${c.rows[0]?.name} (${c.rows[0]?.score}/${c.rows[0]?.total})!`}` : `🏆 “${c.title}” on IlmStation — ${c.players} playing. Join before it ends 👉 ${link(c.code)}` }} />
         {c.rows.length > 10 && <p className="mt-2 text-xs text-muted-foreground">One card holds 10 places. Pick another set of places above for the next card.</p>}
       </div>}
