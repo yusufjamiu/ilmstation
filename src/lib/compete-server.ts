@@ -5,7 +5,7 @@ import { cleanQs, newCode } from "./myquiz-server";
     from the link, and a leaderboard ranks score, then time.
     GET  /api/compete?c=CODE            → details, status, leaderboard (questions only once it has started)
     POST /api/compete {action:"create"|"submit"|"mine"|"end"|"delete", ...} with the user's ID token */
-type Entry = { name: string; score: number; total: number; ms: number; at: number; tries: number };
+type Entry = { name: string; fullName?: string; score: number; total: number; ms: number; at: number; tries: number }; // fullName: only the host sees it
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const okCode = (c: string) => /^[A-Z0-9]{6}$/.test(c);
 const DAY = 86_400_000;
@@ -28,7 +28,7 @@ export async function handleCompete(request: Request): Promise<Response> {
     const c = snap.data()!; const now = Date.now();
     const status = now < c.startAt ? "soon" : now >= c.endAt ? "ended" : "live";
     const rows = (await board(db, code)).slice(0, 100).map(({ uid, name, score, total, ms }) => ({ uid, name, score, total, ms }));
-    return json({ code, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
+    return json({ code, owner: c.owner, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
       questions: status === "soon" ? [] : c.questions ?? [] });
   }
   if (request.method !== "POST") return json({ error: "method" }, 405);
@@ -36,6 +36,7 @@ export async function handleCompete(request: Request): Promise<Response> {
   try { const t = await a.auth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); uid = t.uid; tokenName = String(t.name ?? ""); } catch { return json({ error: "Please log in first." }, 401); }
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const code = String(body.code ?? "").toUpperCase();
+  const fullName = async () => { try { return String((await db.doc(`profiles/${uid}`).get()).get("name") ?? tokenName ?? "").slice(0, 80); } catch { return tokenName.slice(0, 80); } };
   const myName = async () => { try { const p = await db.doc(`profiles/${uid}`).get(); const un = String(p.get("username") ?? ""); return (un ? `@${un}` : String(p.get("name") ?? tokenName ?? "Player")).slice(0, 40); } catch { return (tokenName || "Player").slice(0, 40); } };
 
   if (body.action === "create") {
@@ -88,7 +89,7 @@ export async function handleCompete(request: Request): Promise<Response> {
       if (e.exists && c.oneTry) return { ok: false, error: "You've already played. One try only." };
       const old = e.exists ? (e.data() as Entry) : null;
       const better = !old || score > old.score || (score === old.score && ms < old.ms);
-      tx.set(eref, better ? { name: await myName(), score, total, ms, at: now, tries: (old?.tries ?? 0) + 1 } : { ...old, tries: (old?.tries ?? 0) + 1 });
+      tx.set(eref, better ? { name: await myName(), fullName: await fullName(), score, total, ms, at: now, tries: (old?.tries ?? 0) + 1 } : { ...old, tries: (old?.tries ?? 0) + 1 });
       return { ok: true };
     });
     if (!res.ok) return json(res, 400);
@@ -97,6 +98,10 @@ export async function handleCompete(request: Request): Promise<Response> {
   }
 
   if (c.owner !== uid) return json({ error: "Only the host can do that." }, 403);
+  if (body.action === "results") { // the host's full list with real names, for prizes
+    const rows = (await board(db, code)).map((r, i) => ({ rank: i + 1, uid: r.uid, name: r.name, fullName: r.fullName ?? "", score: r.score, total: r.total, ms: r.ms, at: r.at, tries: r.tries }));
+    return json({ rows });
+  }
   if (body.action === "end") { await ref.update({ endAt: Math.min(c.endAt, Date.now()) }); return json({ ok: true }); }
   if (body.action === "delete") {
     const es = await ref.collection("entries").get(); const b = db.batch(); es.docs.forEach((d) => b.delete(d.ref)); b.delete(ref); await b.commit();

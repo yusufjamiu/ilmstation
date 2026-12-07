@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 /* Competitions: a host picks one of their sets, a start and an end, and shares the link.
    Players take it (one try by default); everyone sees the leaderboard; the leaderboard card can be downloaded. */
 type Row = { uid: string; name: string; score: number; total: number; ms: number };
-type Comp = { code: string; title: string; host: string; count: number; secs: number; oneTry: boolean; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
+type Comp = { code: string; owner?: string; title: string; host: string; count: number; secs: number; oneTry: boolean; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
 
 const link = (code: string) => `${typeof window !== "undefined" ? window.location.origin : "https://www.ilmstation.com"}/app?comp=${code}`;
 async function api(body: object) {
@@ -99,6 +99,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
   const [play, setPlay] = useState(false);
   const [mine, setMine] = useState<{ score: number; total: number; rank: number } | null>(null);
   const [page, setFrom] = useState(1);
+  const [real, setReal] = useState<Record<string, string> | null>(null); // host only: uid → real name
   const now = useNow(15_000);
   const me = auth.currentUser?.uid;
   const load = () => void fetch(`/api/compete?c=${encodeURIComponent(code)}`).then(async (r) => { const j = (await r.json().catch(() => ({}))) as Comp & { error?: string }; if (!r.ok) setErr(j.error ?? "Couldn't open it."); else setC(j); }).catch(() => setErr("Couldn't open it. Check your connection."));
@@ -111,6 +112,17 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
   const status = now < c.startAt ? "soon" : now >= c.endAt ? "ended" : "live";
   const myRow = c.rows.find((r) => r.uid === me); const myRank = myRow ? c.rows.indexOf(myRow) + 1 : 0;
   const played = !!myRow;
+  const isHost = !!me && c.owner === me;
+  async function realNames() {
+    try { const j = await api({ action: "results", code }); const rows = (j.rows as { uid: string; fullName: string }[]) ?? []; setReal(Object.fromEntries(rows.map((r) => [r.uid, r.fullName]))); return j.rows as { rank: number; name: string; fullName: string; score: number; total: number; ms: number; at: number }[]; }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't load names."); return null; }
+  }
+  async function downloadCsv() {
+    const rows = await realNames(); if (!rows) return;
+    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const csv = ["Rank,Real name,Username,Score,Out of,Time (s),Finished", ...rows.map((r) => [r.rank, r.fullName, r.name, r.score, r.total, Math.round(r.ms / 1000), new Date(r.at).toLocaleString()].map(esc).join(","))].join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = `${c!.title.replace(/[^\w ]+/g, "").trim() || "competition"} results.csv`; a.click();
+  }
   return <div className="grid gap-4">
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-5 text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)]">
@@ -129,10 +141,15 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
     </section>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
       <div className="flex items-center justify-between"><h3 className="font-serif text-2xl">{status === "ended" ? "Final results" : "Leaderboard"}</h3>{status === "live" && <small className="text-muted-foreground">updates live</small>}</div>
+      {isHost && c.rows.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border-[1.5px] border-dashed border-foreground/50 p-3 text-sm">
+        <b className="w-full text-xs uppercase text-muted-foreground">Only you (the host) see this</b>
+        <Button size="sm" variant="outline" onClick={() => (real ? setReal(null) : void realNames())}>{real ? "Hide real names" : "Show real names"}</Button>
+        <Button size="sm" variant="outline" onClick={() => void downloadCsv()}>Download full results (Excel/CSV)</Button>
+      </div>}
       {!c.rows.length ? <p className="mt-2 text-sm text-muted-foreground">{status === "soon" ? "The leaderboard opens when it starts." : "No one has played yet. Be the first!"}</p>
         : <ol className="mt-3 grid max-h-[60vh] gap-1.5 overflow-y-auto pe-1">{c.rows.map((r, k) => <li key={r.uid} className={cn("flex items-center gap-3 rounded-xl border-[1.5px] border-foreground px-3 py-2", r.uid === me && "bg-primary text-[#1c1a17]")}>
           <span className="w-7 text-center font-bold">{k === 0 ? "🥇" : k === 1 ? "🥈" : k === 2 ? "🥉" : k + 1}</span>
-          <span className="min-w-0 flex-1 truncate font-semibold">{r.name}{r.uid === me ? " (you)" : ""}</span>
+          <span className="min-w-0 flex-1 truncate font-semibold">{r.name}{r.uid === me ? " (you)" : ""}{real?.[r.uid] && <small className="block truncate font-normal opacity-75">{real[r.uid]}</small>}</span>
           <span className="font-mono text-xs opacity-75">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>
         </li>)}</ol>}
       {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">
