@@ -49,6 +49,11 @@ export async function handleCompete(request: Request): Promise<Response> {
     if (endAt > startAt + 31 * DAY) return json({ error: "A competition can run for up to 31 days." }, 400);
     const mine = await db.collection("competitions").where("owner", "==", uid).get();
     if (mine.docs.filter((d) => Number(d.get("endAt")) > now).length >= 10) return json({ error: "You have 10 competitions running already." }, 400);
+    { // free: 1 competition a day (set in Admin → Premium); Premium: unlimited
+      const { useFeature } = await import("./premium-server");
+      const u = await useFeature(a, uid, "compete");
+      if (!u.ok) return json({ error: u.premium ? `${u.error} Try again tomorrow.` : `${u.error} Go Premium to host more.`, limit: true }, 429);
+    }
     const secs = Number(set.secs);
     for (let i = 0; i < 5; i++) {
       const c = newCode(); const ref = db.doc(`competitions/${c}`);

@@ -98,6 +98,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
   const [err, setErr] = useState("");
   const [play, setPlay] = useState(false);
   const [mine, setMine] = useState<{ score: number; total: number; rank: number } | null>(null);
+  const [page, setFrom] = useState(1);
   const now = useNow(15_000);
   const me = auth.currentUser?.uid;
   const load = () => void fetch(`/api/compete?c=${encodeURIComponent(code)}`).then(async (r) => { const j = (await r.json().catch(() => ({}))) as Comp & { error?: string }; if (!r.ok) setErr(j.error ?? "Couldn't open it."); else setC(j); }).catch(() => setErr("Couldn't open it. Check your connection."));
@@ -136,8 +137,10 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
         </li>)}</ol>}
       {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">
         <p className="mb-2 text-sm font-semibold">{status === "ended" ? "Share the final results" : "Share the leaderboard so far"}</p>
-        <ShareActions card={{ board: { title: c.title, host: c.host, ended: status === "ended", players: c.players, rows: c.rows.slice(0, 10) }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Play on ilmstation.com",
-          text: status === "ended" ? `🏆 Final results: “${c.title}” on IlmStation. Winner: ${c.rows[0]?.name} (${c.rows[0]?.score}/${c.rows[0]?.total})!` : `🏆 “${c.title}” on IlmStation — ${c.players} playing. Join before it ends 👉 ${link(c.code)}` }} />
+        {c.rows.length > 10 && <div className="mb-3 flex flex-wrap gap-1.5">{Array.from({ length: Math.ceil(c.rows.length / 10) }, (_, p) => p * 10 + 1).map((from) => <button key={from} type="button" onClick={() => setFrom(from)} className={cn("rounded-full border-[1.5px] border-foreground px-3 py-1 text-xs font-bold", from === page && "bg-primary text-[#1c1a17]")}>{from === 1 ? "Top 10" : `${from}–${Math.min(from + 9, c.rows.length)}`}</button>)}</div>}
+        <ShareActions key={page} card={{ board: { title: c.title, host: c.host, ended: status === "ended", players: c.players, rows: c.rows.slice(page - 1, page + 9), from: page }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Play on ilmstation.com",
+          text: status === "ended" ? `🏆 Final results: “${c.title}” on IlmStation${page > 1 ? ` (places ${page}–${Math.min(page + 9, c.rows.length)})` : `. Winner: ${c.rows[0]?.name} (${c.rows[0]?.score}/${c.rows[0]?.total})!`}` : `🏆 “${c.title}” on IlmStation — ${c.players} playing. Join before it ends 👉 ${link(c.code)}` }} />
+        {c.rows.length > 10 && <p className="mt-2 text-xs text-muted-foreground">One card holds 10 places. Pick another set of places above for the next card.</p>}
       </div>}
     </section>
   </div>;
