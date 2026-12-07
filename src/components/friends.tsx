@@ -57,7 +57,7 @@ export function FriendsPanel({ tab }: { tab: string }) {
       setBusy(true);
       try {
         const token = await auth.currentUser?.getIdToken();
-        const r = await fetch(`/api/find-users?q=${encodeURIComponent(normaliseUsername(text))}`, { headers: { authorization: `Bearer ${token ?? ""}` } });
+        const r = await fetch(`/api/find-users?q=${encodeURIComponent(text.trim())}`, { headers: { authorization: `Bearer ${token ?? ""}` } });
         const j = (await r.json()) as { users?: Found[] };
         if (n === seq.current) setList(j.users ?? []);
       } catch { if (n === seq.current) setList([]); } finally { if (n === seq.current) setBusy(false); }
@@ -90,10 +90,10 @@ export function FriendsPanel({ tab }: { tab: string }) {
       </div>}
 
       {tab === "Find friends" && <div>
-        <label className="flex h-11 items-center gap-2 border-2 border-foreground px-3"><Search className="size-4 shrink-0" /><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search by username" className="w-full bg-transparent outline-none" aria-label="Search by username" autoComplete="off" />{busy && <Loader2 className="size-4 shrink-0 animate-spin" />}</label>
-        <p className="mt-2 text-xs text-muted-foreground">{text ? "Matching usernames" : "People on IlmStation"}</p>
+        <label className="flex h-11 items-center gap-2 border-2 border-foreground px-3"><Search className="size-4 shrink-0" /><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search by name or username" className="w-full bg-transparent outline-none" aria-label="Search by username" autoComplete="off" />{busy && <Loader2 className="size-4 shrink-0 animate-spin" />}</label>
+        <p className="mt-2 text-xs text-muted-foreground">{text ? "Matching names and usernames" : "People on IlmStation"}</p>
         {list === null ? <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
-          : !list.length ? <p className="mt-3 text-sm text-muted-foreground">{text ? "No one with that username yet." : "No one to show yet."}</p>
+          : !list.length ? <p className="mt-3 text-sm text-muted-foreground">{text ? "No one found with that name or username." : "No one to show yet."}</p>
           : <div className="mt-3 max-h-[60vh] space-y-2 overflow-y-auto pe-1">{list.map((f) => { const rel = relationOf(f); return <div key={f.uid} className={row}>{avatar(f.name)}<div className="min-w-0 flex-1"><b className="block truncate">{f.name}</b><p className="truncate text-xs text-muted-foreground">@{f.username} · {f.level}</p></div>
             {!rel || rel.status === "declined" ? <Button size="sm" onClick={() => void addFriend(f)}><UserPlus /> Add</Button> : rel.status === "accepted" ? <span className="text-sm font-semibold">Friends ✓</span> : rel.to === myId ? <Button size="sm" onClick={() => void respond(rel, "accepted")}>Accept</Button> : <span className="text-sm font-semibold">Pending</span>}
           </div>; })}</div>}
