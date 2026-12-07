@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 
 /* Competitions: a host picks one of their sets, a start and an end, and shares the link.
    Players take it (one try by default); everyone sees the leaderboard; the leaderboard card can be downloaded. */
-type Row = { uid: string; name: string; user?: string; score: number; total: number; ms: number };
-type Comp = { code: string; owner?: string; title: string; host: string; count: number; secs: number; oneTry: boolean; realNames?: boolean; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
+type Row = { uid: string; name: string; user?: string; score: number; total: number; ms: number; bonus?: number };
+type Comp = { code: string; owner?: string; title: string; host: string; count: number; secs: number; oneTry: boolean; realNames?: boolean; invite?: { per: number; max: number } | null; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
 
-const link = (code: string) => `${typeof window !== "undefined" ? window.location.origin : "https://www.ilmstation.com"}/app?comp=${code}`;
+const link = (code: string, ref?: string) => `${typeof window !== "undefined" ? window.location.origin : "https://www.ilmstation.com"}/app?comp=${code}${ref ? `&ref=${ref}` : ""}`;
 async function api(body: object) {
   const u = auth.currentUser; if (!u) throw new Error("Please log in first.");
   const r = await fetch("/api/compete", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify(body) });
@@ -20,8 +20,8 @@ async function api(body: object) {
   if (!r.ok) throw new Error(String(j.error ?? "Something went wrong."));
   return j;
 }
-async function shareComp(title: string, code: string) {
-  const url = link(code), text = `Join my quiz competition “${title}” on IlmStation 🏆`;
+async function shareComp(title: string, code: string, ref?: string) {
+  const url = link(code, ref), text = `Join the quiz competition “${title}” on IlmStation 🏆`;
   try { if (navigator.share) { await navigator.share({ title, text, url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(`${text} ${url}`); toast.success("Link copied — paste it in WhatsApp or anywhere"); } catch { window.prompt("Copy this link:", url); }
 }
@@ -44,6 +44,9 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
   const [secs, setSecs] = useState(20);
   const [oneTry, setOneTry] = useState(true);
   const [realNames, setRealNames] = useState(false);
+  const [bonusOn, setBonusOn] = useState(false);
+  const [per, setPer] = useState(1);
+  const [maxB, setMaxB] = useState(3);
   const [busy, setBusy] = useState(false);
   const [mine, setMine] = useState<{ code: string; title: string; startAt: number; endAt: number; count: number }[] | null>(null);
   const now = useNow();
@@ -55,7 +58,7 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
     const set = usable.find((s) => s.id === setId); if (!set) { toast.error("Pick a set first."); return; }
     setBusy(true);
     try {
-      const j = await api({ action: "create", set: { title: set.title, questions: set.questions, secs }, startAt: new Date(start).getTime(), endAt: new Date(end).getTime(), oneTry, realNames });
+      const j = await api({ action: "create", set: { title: set.title, questions: set.questions, secs }, startAt: new Date(start).getTime(), endAt: new Date(end).getTime(), oneTry, realNames, invite: bonusOn ? { per, max: maxB } : null });
       toast.success("Competition ready"); await shareComp(set.title, String(j.code)); onOpen(String(j.code));
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't create it."); } finally { setBusy(false); }
   }
@@ -82,6 +85,15 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
           <input type="checkbox" checked={realNames} onChange={(e) => setRealNames(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
           <span><b className="block text-sm">Show real names on the leaderboard</b><span className="text-xs opacity-80">{realNames ? "Everyone sees players' real names (players are told before they start)." : "Off: everyone sees @usernames. You still see real names."}</span></span>
         </label>
+        <div className="rounded-xl border-[1.5px] border-[#fdf8ec]/60 p-3 text-[#fdf8ec]">
+          <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" checked={bonusOn} onChange={(e) => setBonusOn(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
+            <span><b className="block text-sm">🎁 Invite bonus</b><span className="text-xs opacity-80">{bonusOn ? "Players get extra points when a friend joins from their link and plays." : "Off: only quiz scores count."}</span></span></label>
+          {bonusOn && <div className="mt-3 grid gap-2 ps-7 text-xs font-semibold">
+            <div>Points per friend<div className="mt-1 flex gap-1.5">{[1, 2, 3].map((n) => <button key={n} type="button" onClick={() => setPer(n)} className={cn("rounded-full border-[1.5px] border-[#fdf8ec] px-3 py-0.5 text-sm font-bold", per === n ? "bg-[#e8b94a] text-[#1c1a17]" : "")}>+{n}</button>)}</div></div>
+            <div>Most bonus points anyone can get<div className="mt-1 flex gap-1.5">{[3, 5, 10].map((n) => <button key={n} type="button" onClick={() => setMaxB(n)} className={cn("rounded-full border-[1.5px] border-[#fdf8ec] px-3 py-0.5 text-sm font-bold", maxB === n ? "bg-[#e8b94a] text-[#1c1a17]" : "")}>{n}</button>)}</div></div>
+            <p className="font-normal opacity-80">Example: 9/10 with 2 friends = 9 + {Math.min(maxB, 2 * per)} = {9 + Math.min(maxB, 2 * per)} points.</p>
+          </div>}
+        </div>
         <Button size="lg" variant="secondary" className="w-full" disabled={busy} onClick={() => void create()}>{busy ? <Loader2 className="animate-spin" /> : <Trophy />} Create and share the link</Button>
         <p className="text-xs text-[#fdf8ec]/80">Players can't save the questions. The leaderboard ranks score, then fastest time.</p>
       </div>}
@@ -104,6 +116,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
   const [play, setPlay] = useState(false);
   const [mine, setMine] = useState<{ score: number; total: number; rank: number } | null>(null);
   const [page, setFrom] = useState(1);
+  const [refBy] = useState(() => { try { return localStorage.getItem(`iq_comp_ref_${code}`) ?? ""; } catch { return ""; } });
   const [real, setReal] = useState<Record<string, string> | null>(null); // host only: uid → real name
   const now = useNow(15_000);
   const me = auth.currentUser?.uid;
@@ -111,7 +124,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
   useEffect(load, [code]);
   useEffect(() => { const t = setInterval(load, 30_000); return () => clearInterval(t); }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
   if (play && c) return <PractiseRun set={{ id: c.code, title: c.title, questions: c.questions, at: 0 }} secs={c.secs} onBack={() => setPlay(false)}
-    onFinish={(score, total, ms) => { void api({ action: "submit", code, score, total, ms }).then((j) => { setMine({ score, total, rank: Number(j.rank) || 0 }); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't save your score.")).finally(() => setPlay(false)); }} />;
+    onFinish={(score, total, ms) => { void api({ action: "submit", code, score, total, ms, ref: refBy || undefined }).then((j) => { setMine({ score, total, rank: Number(j.rank) || 0 }); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't save your score.")).finally(() => setPlay(false)); }} />;
   if (err) return <div className="grid gap-4"><button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button><p className="rounded-2xl border-[1.5px] border-foreground p-5 font-semibold">{err}</p></div>;
   if (!c) return <p className="flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Opening…</p>;
   const status = now < c.startAt ? "soon" : now >= c.endAt ? "ended" : "live";
@@ -119,13 +132,13 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
   const played = !!myRow;
   const isHost = !!me && c.owner === me;
   async function realNames() {
-    try { const j = await api({ action: "results", code }); const rows = (j.rows as { uid: string; fullName: string }[]) ?? []; setReal(Object.fromEntries(rows.map((r) => [r.uid, r.fullName]))); return j.rows as { rank: number; name: string; fullName: string; score: number; total: number; ms: number; at: number }[]; }
+    try { const j = await api({ action: "results", code }); const rows = (j.rows as { uid: string; fullName: string }[]) ?? []; setReal(Object.fromEntries(rows.map((r) => [r.uid, r.fullName]))); return j.rows as { rank: number; name: string; fullName: string; score: number; total: number; bonus?: number; ms: number; at: number }[]; }
     catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't load names."); return null; }
   }
   async function downloadCsv() {
     const rows = await realNames(); if (!rows) return;
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = ["Rank,Real name,Username,Score,Out of,Time (s),Finished", ...rows.map((r) => [r.rank, r.fullName, r.name, r.score, r.total, Math.round(r.ms / 1000), new Date(r.at).toLocaleString()].map(esc).join(","))].join("\n");
+    const csv = ["Rank,Real name,Username,Score,Out of,Invite bonus,Total,Time (s),Finished", ...rows.map((r) => [r.rank, r.fullName, r.name, r.score, r.total, r.bonus ?? 0, r.score + (r.bonus ?? 0), Math.round(r.ms / 1000), new Date(r.at).toLocaleString()].map(esc).join(","))].join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = `${c!.title.replace(/[^\w ]+/g, "").trim() || "competition"} results.csv`; a.click();
   }
   return <div className="grid gap-4">
@@ -134,6 +147,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
       <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Competition{c.host ? ` · by ${c.host}` : ""}</p>
       <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{c.title}</h2>
       <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">{[`${c.count} questions`, `⏱ ${c.secs}s each`, c.oneTry ? "One try" : "Best score counts", `${c.players} player${c.players === 1 ? "" : "s"}`].filter(Boolean).map((t) => <span key={t} className="rounded-full border-[1.5px] border-[#fdf8ec]/70 px-2.5 py-0.5">{t}</span>)}</div>
+      {c.invite && status !== "ended" && <p className="mt-3 text-xs">🎁 Invite bonus: share your own link with the Invite button. Each friend who joins and plays gives you +{c.invite.per} (up to +{c.invite.max}).</p>}
       {c.realNames && status !== "ended" && !played && <p className="mt-3 text-xs">ℹ️ The host shows real names: your name will appear on the leaderboard.</p>}
       <p className={cn("mt-4 inline-block rounded-full px-3 py-1 text-sm font-bold", status === "live" ? "bg-[#e8b94a] text-[#1c1a17]" : "bg-[#fdf8ec]/15")}>
         {status === "soon" ? `Starts in ${left(c.startAt - now)} · ${when(c.startAt)}` : status === "live" ? `● Live · ends in ${left(c.endAt - now)}` : `Ended ${when(c.endAt)}`}</p>
@@ -141,8 +155,8 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
       <div className="mt-4 flex flex-wrap gap-2">
         {status === "live" && (!played || !c.oneTry) && <Button size="lg" variant="secondary" onClick={() => { if (!auth.currentUser) { toast("Log in first so your score counts."); return; } setPlay(true); }}><Play /> {played ? "Play again" : "Start"}</Button>}
         {status === "live" && played && c.oneTry && <span className="rounded-full bg-[#fdf8ec]/15 px-3 py-2 text-sm font-semibold">You've played ✓ #{myRank}</span>}
-        <Button variant="outline" className="border-[#fdf8ec] bg-transparent text-[#fdf8ec] hover:bg-[#fdf8ec]/10" onClick={() => void shareComp(c.title, c.code)}><Share2 /> Invite</Button>
-        <Button variant="outline" className="border-[#fdf8ec] bg-transparent text-[#fdf8ec] hover:bg-[#fdf8ec]/10" onClick={() => { void navigator.clipboard?.writeText(link(c.code)).then(() => toast.success("Link copied")); }}><Copy /> Copy link</Button>
+        <Button variant="outline" className="border-[#fdf8ec] bg-transparent text-[#fdf8ec] hover:bg-[#fdf8ec]/10" onClick={() => void shareComp(c.title, c.code, c.invite ? me : undefined)}><Share2 /> {c.invite ? `Invite (+${c.invite.per} each)` : "Invite"}</Button>
+        <Button variant="outline" className="border-[#fdf8ec] bg-transparent text-[#fdf8ec] hover:bg-[#fdf8ec]/10" onClick={() => { void navigator.clipboard?.writeText(link(c.code, c.invite ? me : undefined)).then(() => toast.success("Link copied")); }}><Copy /> Copy link</Button>
       </div>
     </section>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
@@ -157,7 +171,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
           <span className="w-7 text-center font-bold">{k === 0 ? "🥇" : k === 1 ? "🥈" : k === 2 ? "🥉" : k + 1}</span>
           {(() => { const top = real?.[r.uid] || r.name; const under = real?.[r.uid] ? r.name : r.user; // real name on top, @username under it
             return <span className="min-w-0 flex-1 truncate font-semibold">{top}{r.uid === me ? " (you)" : ""}{under && <small className="block truncate font-normal opacity-75">{under}</small>}</span>; })()}
-          <span className="font-mono text-xs opacity-75">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>
+          <span className="font-mono text-xs opacity-75">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>{!!r.bonus && <span className="rounded-full bg-[#e8b94a] px-1.5 text-xs font-bold text-[#1c1a17]">+{r.bonus} 🎁</span>}
         </li>)}</ol>}
       {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">
         <p className="mb-2 text-sm font-semibold">{status === "ended" ? "Share the final results" : "Share the leaderboard so far"}</p>

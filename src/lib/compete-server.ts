@@ -9,11 +9,16 @@ type Entry = { name: string; fullName?: string; score: number; total: number; ms
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const okCode = (c: string) => /^[A-Z0-9]{6}$/.test(c);
 const DAY = 86_400_000;
+// the host's invite bonus: points per friend who joins and plays, and the most bonus points anyone can get
+const inviteOf = (v: unknown): Invite => { const o = v as { per?: number; max?: number } | null; if (!o) return null; const per = Math.round(Number(o.per)); const max = Math.round(Number(o.max)); return per >= 1 && per <= 3 && max >= 1 && max <= 10 ? { per, max } : null; };
 
-async function board(db: FirebaseFirestore.Firestore, code: string) {
-  const s = await db.collection(`competitions/${code}/entries`).get();
-  return s.docs.map((d) => ({ uid: d.id, ...(d.data() as Entry) }))
-    .sort((a, b) => b.score / Math.max(1, b.total) - a.score / Math.max(1, a.total) || a.ms - b.ms || a.at - b.at);
+type Invite = { per: number; max: number } | null;
+/** Everyone ranked: quiz score plus any invite bonus (capped by the host), then fastest time. */
+async function board(db: FirebaseFirestore.Firestore, code: string, invite: Invite = null) {
+  const [s, r] = await Promise.all([db.collection(`competitions/${code}/entries`).get(), invite ? db.collection(`competitions/${code}/refs`).get() : Promise.resolve(null)]);
+  const refs: Record<string, number> = {}; r?.docs.forEach((d) => { refs[d.id] = ((d.get("uids") as string[] | undefined) ?? []).length; });
+  return s.docs.map((d) => { const e = d.data() as Entry; const invites = refs[d.id] ?? 0; const bonus = invite ? Math.min(invite.max, invites * invite.per) : 0; return { uid: d.id, ...e, invites, bonus }; })
+    .sort((a, b) => b.score + b.bonus - (a.score + a.bonus) || a.ms - b.ms || a.at - b.at);
 }
 
 export async function handleCompete(request: Request): Promise<Response> {
@@ -28,8 +33,8 @@ export async function handleCompete(request: Request): Promise<Response> {
     const c = snap.data()!; const now = Date.now();
     const status = now < c.startAt ? "soon" : now >= c.endAt ? "ended" : "live";
     // with "show real names" on, everyone sees the name people signed up with (players are told before they play)
-    const rows = (await board(db, code)).slice(0, 100).map(({ uid, name, fullName, score, total, ms }) => ({ uid, name: c.realNames && fullName ? fullName : name, user: c.realNames ? name : undefined, score, total, ms }));
-    return json({ code, owner: c.owner, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, realNames: !!c.realNames, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
+    const rows = (await board(db, code, c.invite ?? null)).slice(0, 100).map(({ uid, name, fullName, score, total, ms, bonus }) => ({ uid, name: c.realNames && fullName ? fullName : name, user: c.realNames ? name : undefined, score, total, ms, bonus }));
+    return json({ code, owner: c.owner, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, realNames: !!c.realNames, invite: c.invite ?? null, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
       questions: status === "soon" ? [] : c.questions ?? [] });
   }
   if (request.method !== "POST") return json({ error: "method" }, 405);
@@ -60,7 +65,7 @@ export async function handleCompete(request: Request): Promise<Response> {
     for (let i = 0; i < 5; i++) {
       const c = newCode(); const ref = db.doc(`competitions/${c}`);
       if ((await ref.get()).exists) continue;
-      await ref.set({ owner: uid, ownerName: await myName(), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, realNames: body.realNames === true, startAt, endAt, createdAt: now });
+      await ref.set({ owner: uid, ownerName: await myName(), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, realNames: body.realNames === true, invite: inviteOf(body.invite), startAt, endAt, createdAt: now });
       return json({ code: c });
     }
     return json({ error: "Couldn't make a code. Try again." }, 500);
@@ -90,22 +95,28 @@ export async function handleCompete(request: Request): Promise<Response> {
       if (e.exists && c.oneTry) return { ok: false, error: "You've already played. One try only." };
       const old = e.exists ? (e.data() as Entry) : null;
       const better = !old || score > old.score || (score === old.score && ms < old.ms);
+      const first = !e.exists;
       tx.set(eref, better ? { name: await myName(), fullName: await fullName(), score, total, ms, at: now, tries: (old?.tries ?? 0) + 1 } : { ...old, tries: (old?.tries ?? 0) + 1 });
-      return { ok: true };
+      return { ok: true, first };
     });
     if (!res.ok) return json(res, 400);
-    const rows = await board(db, code);
+    const by = String(body.ref ?? "");
+    if (c.invite && res.first && by && by !== uid && /^[A-Za-z0-9]{10,40}$/.test(by)) {
+      const rref = ref.collection("refs").doc(by);
+      await db.runTransaction(async (tx) => { const d = await tx.get(rref); const uids = ((d.exists ? d.get("uids") : []) as string[]) ?? []; if (!uids.includes(uid)) tx.set(rref, { uids: [...uids, uid].slice(0, 200) }); });
+    }
+    const rows = await board(db, code, c.invite ?? null);
     return json({ ok: true, rank: rows.findIndex((r) => r.uid === uid) + 1, players: rows.length });
   }
 
   if (c.owner !== uid) return json({ error: "Only the host can do that." }, 403);
   if (body.action === "results") { // the host's full list with real names, for prizes
-    const rows = (await board(db, code)).map((r, i) => ({ rank: i + 1, uid: r.uid, name: r.name, fullName: r.fullName ?? "", score: r.score, total: r.total, ms: r.ms, at: r.at, tries: r.tries }));
+    const rows = (await board(db, code, c.invite ?? null)).map((r, i) => ({ rank: i + 1, uid: r.uid, name: r.name, fullName: r.fullName ?? "", score: r.score, total: r.total, bonus: r.bonus, invites: r.invites, ms: r.ms, at: r.at, tries: r.tries }));
     return json({ rows });
   }
   if (body.action === "end") { await ref.update({ endAt: Math.min(c.endAt, Date.now()) }); return json({ ok: true }); }
   if (body.action === "delete") {
-    const es = await ref.collection("entries").get(); const b = db.batch(); es.docs.forEach((d) => b.delete(d.ref)); b.delete(ref); await b.commit();
+    const [es, rs] = await Promise.all([ref.collection("entries").get(), ref.collection("refs").get()]); const b = db.batch(); [...es.docs, ...rs.docs].forEach((d) => b.delete(d.ref)); b.delete(ref); await b.commit();
     return json({ ok: true });
   }
   return json({ error: "Unknown action" }, 400);

@@ -347,7 +347,7 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
   } catch { return null; }
 }
 /* Competition leaderboard card: same IlmStation look; top 3 on a podium, then the rest of the top 10. */
-export type BoardInfo = { title: string; host?: string; ended: boolean; players: number; rows: { name: string; score: number; total: number; ms: number }[]; from?: number }; // from: a later page (e.g. 11 = places 11–20), list only
+export type BoardInfo = { title: string; host?: string; ended: boolean; players: number; rows: { name: string; score: number; total: number; ms: number; bonus?: number }[]; from?: number }; // from: a later page (e.g. 11 = places 11–20), list only
 async function boardImage(d: BoardInfo): Promise<Blob | null> {
   try {
     const W = 1080, H = 1350;
@@ -373,7 +373,7 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
       x.fillStyle = INK; x.font = `bold 40px ${SANS}`; x.fillText(`Places ${d.from}–${d.from + d.rows.length - 1}`, W / 2, 410);
       let yy = 470; box(90, yy, W - 180, d.rows.length * 64 + 30, 24, CREAM, 8); yy += 47;
       d.rows.forEach((r, k) => { x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(String(d.from! + k), 125, yy); fitFont(x, r.name, 500, 32, "600", SANS); x.fillText(r.name, 205, yy);
-        x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText(time(r.ms), W - 270, yy); x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 125, yy); yy += 64; });
+        x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText((r.bonus ? `+${r.bonus}🎁  ` : "") + time(r.ms), W - 270, yy); x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 125, yy); yy += 64; });
       x.textAlign = "center"; const cta2 = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const cw2 = x.measureText(cta2).width + 90;
       box(W / 2 - cw2 / 2, H - 150, cw2, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta2, W / 2, H - 109);
       x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 40);
@@ -385,13 +385,13 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
     pod.forEach((p, k) => { const r = d.rows[p.i]; const X = left + k * (pw + gap);
       box(X, base - p.h, pw, p.h, 18, p.c, 8);
       x.fillStyle = INK; x.font = `60px ${SANS}`; x.fillText(r ? p.m : "", X + pw / 2, base - p.h - 130);
-      if (r) { fitFont(x, r.name, pw - 20, 34, "bold", SANS); x.fillText(r.name, X + pw / 2, base - p.h - 72); x.font = `600 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.7)"; x.fillText(time(r.ms), X + pw / 2, base - p.h - 36); }
+      if (r) { fitFont(x, r.name, pw - 20, 34, "bold", SANS); x.fillText(r.name, X + pw / 2, base - p.h - 72); x.font = `600 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.7)"; x.fillText((r.bonus ? `+${r.bonus}🎁 · ` : "") + time(r.ms), X + pw / 2, base - p.h - 36); }
       x.fillStyle = INK; x.font = `${p.i === 0 ? 90 : 72}px ${SERIF}`; x.fillText(r ? `${r.score}/${r.total}` : "—", X + pw / 2, base - p.h / 2 + 4); });
     // 4th–10th
     const rest = d.rows.slice(3, 10); let y = base + 40;
     if (rest.length) { box(90, y, W - 180, rest.length * 52 + 26, 24, CREAM, 8); y += 39;
       rest.forEach((r, k) => { x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.fillText(String(k + 4), 130, y); fitFont(x, r.name, 520, 30, "600", SANS); x.fillText(r.name, 190, y);
-        x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText(time(r.ms), W - 270, y); x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 130, y); y += 52; }); }
+        x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText((r.bonus ? `+${r.bonus}🎁  ` : "") + time(r.ms), W - 270, y); x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 130, y); y += 52; }); }
     else if (!d.rows.length) { x.textAlign = "center"; x.fillStyle = INK; x.font = `600 32px ${SANS}`; x.fillText("No players yet", W / 2, base + 90); }
     x.textAlign = "center"; const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const cw = x.measureText(cta).width + 90;
     box(W / 2 - cw / 2, H - 150, cw, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 109);
