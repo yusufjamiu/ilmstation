@@ -440,7 +440,7 @@ async function inviteImage(d: InviteInfo): Promise<Blob | null> {
       x.drawImage(q, qx, qy + 22, QR, QR);
     } catch { x.fillStyle = INK; x.font = `bold 60px ${SANS}`; x.fillText(d.code, qx + QR / 2, qy + 22 + QR / 2); }
     x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText("Scan to join", qx + QR + 60, qy + 115);
-    x.font = `600 26px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.65)"; x.fillText("with your phone", qx + QR + 60, qy + 157); x.fillText(`code ${d.code}`, qx + QR + 60, qy + 197);
+    x.font = `600 26px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.65)"; x.fillText("with your phone", qx + QR + 60, qy + 157); 
     x.textAlign = "center";
     const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const bw = x.measureText(cta).width + 90;
     box(W / 2 - bw / 2, H - 125, bw, 70, 35, GREEN, 7); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 89);

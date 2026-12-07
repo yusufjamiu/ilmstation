@@ -122,7 +122,7 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
       </button>
     </div>
     <button onClick={() => setView({ k: "compete" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-4 text-left text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1">
-      <Trophy className="size-8 shrink-0 text-[#e8b94a]" /><span className="flex-1"><b className="block text-lg leading-tight">Competitions</b><span className="text-sm opacity-80">Host one from your sets with a start and end time, or join one with a code. Live leaderboard and cards.</span></span><ChevronRight className="size-5 shrink-0" />
+      <Trophy className="size-8 shrink-0 text-[#e8b94a]" /><span className="flex-1"><b className="block text-lg leading-tight">Competitions</b><span className="text-sm opacity-80">Host one from your sets with a start and end time. Live leaderboard, invite card with QR code.</span></span><ChevronRight className="size-5 shrink-0" />
     </button>
     <h2 className="mt-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Your sets</h2>
     {!ready ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>

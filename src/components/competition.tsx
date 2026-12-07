@@ -44,7 +44,6 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
   const [secs, setSecs] = useState(20);
   const [oneTry, setOneTry] = useState(true);
   const [realNames, setRealNames] = useState(false);
-  const [joinCode, setJoinCode] = useState("");
   const [bonusOn, setBonusOn] = useState(false);
   const [per, setPer] = useState(1);
   const [maxB, setMaxB] = useState(3);
@@ -66,10 +65,6 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
   const field = "mt-1 w-full rounded-xl border-[1.5px] border-foreground bg-background px-3 py-2 text-sm";
   return <div className="grid gap-4">
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
-    <form className="flex gap-2 rounded-2xl border-[1.5px] border-foreground bg-background p-3 shadow-[0_4px_0_var(--foreground)]" onSubmit={(e) => { e.preventDefault(); const c = joinCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, ""); if (c.length === 6) onOpen(c); else toast("Codes have 6 letters and numbers."); }}>
-      <input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="Have a code? e.g. K4PBME" maxLength={8} className="min-w-0 flex-1 rounded-xl border-[1.5px] border-foreground bg-background px-3 py-2 font-mono text-sm uppercase tracking-widest" aria-label="Competition code" />
-      <Button type="submit">Join</Button>
-    </form>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-5 text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)]">
       <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Host a competition</p>
       <h2 className="mt-1 font-serif text-3xl">New competition</h2>
@@ -168,7 +163,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
     {status !== "ended" && <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
       <button type="button" onClick={() => setCard(!card)} className="flex w-full items-center justify-between text-left"><span><b className="block font-serif text-2xl">📣 Invite card</b><small className="text-muted-foreground">A picture with the name, time and join code, to post anywhere</small></span><span className="text-sm font-bold">{card ? "Hide" : "Open"}</span></button>
       {card && <div className="mt-3"><ShareActions card={{ invite: { url: link(c.code, c.invite ? me : undefined), title: c.title, host: c.host, code: c.code, count: c.count, secs: c.secs, startAt: c.startAt, endAt: c.endAt, bonus: c.invite ? `🎁 +${c.invite.per} per friend` : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Join",
-        text: `🏆 Join the quiz competition “${c.title}” on IlmStation! ${status === "soon" ? `Starts ${when(c.startAt)}` : "Live now"} — ends ${when(c.endAt)}. Code: ${c.code} 👉 ${link(c.code, c.invite ? me : undefined)}` }} /></div>}
+        text: `🏆 Join the quiz competition “${c.title}” on IlmStation! ${status === "soon" ? `Starts ${when(c.startAt)}` : "Live now"} — ends ${when(c.endAt)}. 👉 ${link(c.code, c.invite ? me : undefined)}` }} /></div>}
     </section>}
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
       <div className="flex items-center justify-between"><h3 className="font-serif text-2xl">{status === "ended" ? "Final results" : "Leaderboard"}</h3>{status === "live" && <small className="text-muted-foreground">updates live</small>}</div>
