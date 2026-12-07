@@ -27,8 +27,9 @@ export async function handleCompete(request: Request): Promise<Response> {
     if (!snap.exists) return json({ error: "This competition doesn't exist any more." }, 404);
     const c = snap.data()!; const now = Date.now();
     const status = now < c.startAt ? "soon" : now >= c.endAt ? "ended" : "live";
-    const rows = (await board(db, code)).slice(0, 100).map(({ uid, name, score, total, ms }) => ({ uid, name, score, total, ms }));
-    return json({ code, owner: c.owner, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
+    // with "show real names" on, everyone sees the name people signed up with (players are told before they play)
+    const rows = (await board(db, code)).slice(0, 100).map(({ uid, name, fullName, score, total, ms }) => ({ uid, name: c.realNames && fullName ? fullName : name, user: c.realNames ? name : undefined, score, total, ms }));
+    return json({ code, owner: c.owner, title: c.title, host: c.ownerName ?? "", count: (c.questions ?? []).length, secs: c.secs ?? 0, oneTry: !!c.oneTry, realNames: !!c.realNames, startAt: c.startAt, endAt: c.endAt, status, players: rows.length, rows,
       questions: status === "soon" ? [] : c.questions ?? [] });
   }
   if (request.method !== "POST") return json({ error: "method" }, 405);
@@ -59,7 +60,7 @@ export async function handleCompete(request: Request): Promise<Response> {
     for (let i = 0; i < 5; i++) {
       const c = newCode(); const ref = db.doc(`competitions/${c}`);
       if ((await ref.get()).exists) continue;
-      await ref.set({ owner: uid, ownerName: await myName(), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, startAt, endAt, createdAt: now });
+      await ref.set({ owner: uid, ownerName: await myName(), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, realNames: body.realNames === true, startAt, endAt, createdAt: now });
       return json({ code: c });
     }
     return json({ error: "Couldn't make a code. Try again." }, 500);

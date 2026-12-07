@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils";
 
 /* Competitions: a host picks one of their sets, a start and an end, and shares the link.
    Players take it (one try by default); everyone sees the leaderboard; the leaderboard card can be downloaded. */
-type Row = { uid: string; name: string; score: number; total: number; ms: number };
-type Comp = { code: string; owner?: string; title: string; host: string; count: number; secs: number; oneTry: boolean; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
+type Row = { uid: string; name: string; user?: string; score: number; total: number; ms: number };
+type Comp = { code: string; owner?: string; title: string; host: string; count: number; secs: number; oneTry: boolean; realNames?: boolean; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
 
 const link = (code: string) => `${typeof window !== "undefined" ? window.location.origin : "https://www.ilmstation.com"}/app?comp=${code}`;
 async function api(body: object) {
@@ -43,6 +43,7 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
   const [end, setEnd] = useState(() => toLocal(Date.now() + 2 * 86_400_000));
   const [secs, setSecs] = useState(20);
   const [oneTry, setOneTry] = useState(true);
+  const [realNames, setRealNames] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mine, setMine] = useState<{ code: string; title: string; startAt: number; endAt: number; count: number }[] | null>(null);
   const now = useNow();
@@ -54,7 +55,7 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
     const set = usable.find((s) => s.id === setId); if (!set) { toast.error("Pick a set first."); return; }
     setBusy(true);
     try {
-      const j = await api({ action: "create", set: { title: set.title, questions: set.questions, secs }, startAt: new Date(start).getTime(), endAt: new Date(end).getTime(), oneTry });
+      const j = await api({ action: "create", set: { title: set.title, questions: set.questions, secs }, startAt: new Date(start).getTime(), endAt: new Date(end).getTime(), oneTry, realNames });
       toast.success("Competition ready"); await shareComp(set.title, String(j.code)); onOpen(String(j.code));
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't create it."); } finally { setBusy(false); }
   }
@@ -76,6 +77,10 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
         <label className="flex cursor-pointer items-start gap-3 rounded-xl border-[1.5px] border-[#fdf8ec]/60 p-3 text-[#fdf8ec]">
           <input type="checkbox" checked={oneTry} onChange={(e) => setOneTry(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
           <span><b className="block text-sm">One try only</b><span className="text-xs opacity-80">{oneTry ? "Fair for prizes: each person plays once." : "Off: people can play again; their best score counts."}</span></span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border-[1.5px] border-[#fdf8ec]/60 p-3 text-[#fdf8ec]">
+          <input type="checkbox" checked={realNames} onChange={(e) => setRealNames(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
+          <span><b className="block text-sm">Show real names on the leaderboard</b><span className="text-xs opacity-80">{realNames ? "Everyone sees players' real names (players are told before they start)." : "Off: everyone sees @usernames. You still see real names."}</span></span>
         </label>
         <Button size="lg" variant="secondary" className="w-full" disabled={busy} onClick={() => void create()}>{busy ? <Loader2 className="animate-spin" /> : <Trophy />} Create and share the link</Button>
         <p className="text-xs text-[#fdf8ec]/80">Players can't save the questions. The leaderboard ranks score, then fastest time.</p>
@@ -128,7 +133,8 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
     <section className="rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-5 text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)]">
       <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Competition{c.host ? ` · by ${c.host}` : ""}</p>
       <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{c.title}</h2>
-      <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">{[`${c.count} questions`, `⏱ ${c.secs}s each`, c.oneTry ? "One try" : "Best score counts", `${c.players} player${c.players === 1 ? "" : "s"}`].map((t) => <span key={t} className="rounded-full border-[1.5px] border-[#fdf8ec]/70 px-2.5 py-0.5">{t}</span>)}</div>
+      <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">{[`${c.count} questions`, `⏱ ${c.secs}s each`, c.oneTry ? "One try" : "Best score counts", `${c.players} player${c.players === 1 ? "" : "s"}`].filter(Boolean).map((t) => <span key={t} className="rounded-full border-[1.5px] border-[#fdf8ec]/70 px-2.5 py-0.5">{t}</span>)}</div>
+      {c.realNames && status !== "ended" && !played && <p className="mt-3 text-xs">ℹ️ The host shows real names: your name will appear on the leaderboard.</p>}
       <p className={cn("mt-4 inline-block rounded-full px-3 py-1 text-sm font-bold", status === "live" ? "bg-[#e8b94a] text-[#1c1a17]" : "bg-[#fdf8ec]/15")}>
         {status === "soon" ? `Starts in ${left(c.startAt - now)} · ${when(c.startAt)}` : status === "live" ? `● Live · ends in ${left(c.endAt - now)}` : `Ended ${when(c.endAt)}`}</p>
       {mine && <p className="mt-3 text-sm font-semibold">You got {mine.score}/{mine.total}{mine.rank ? ` · you're #${mine.rank}` : ""}.</p>}
@@ -143,13 +149,13 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
       <div className="flex items-center justify-between"><h3 className="font-serif text-2xl">{status === "ended" ? "Final results" : "Leaderboard"}</h3>{status === "live" && <small className="text-muted-foreground">updates live</small>}</div>
       {isHost && c.rows.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border-[1.5px] border-dashed border-foreground/50 p-3 text-sm">
         <b className="w-full text-xs uppercase text-muted-foreground">Only you (the host) see this</b>
-        <Button size="sm" variant="outline" onClick={() => (real ? setReal(null) : void realNames())}>{real ? "Hide real names" : "Show real names"}</Button>
+        {!c.realNames && <Button size="sm" variant="outline" onClick={() => (real ? setReal(null) : void realNames())}>{real ? "Hide real names" : "Show real names"}</Button>}
         <Button size="sm" variant="outline" onClick={() => void downloadCsv()}>Download full results (Excel/CSV)</Button>
       </div>}
       {!c.rows.length ? <p className="mt-2 text-sm text-muted-foreground">{status === "soon" ? "The leaderboard opens when it starts." : "No one has played yet. Be the first!"}</p>
         : <ol className="mt-3 grid max-h-[60vh] gap-1.5 overflow-y-auto pe-1">{c.rows.map((r, k) => <li key={r.uid} className={cn("flex items-center gap-3 rounded-xl border-[1.5px] border-foreground px-3 py-2", r.uid === me && "bg-primary text-[#1c1a17]")}>
           <span className="w-7 text-center font-bold">{k === 0 ? "🥇" : k === 1 ? "🥈" : k === 2 ? "🥉" : k + 1}</span>
-          <span className="min-w-0 flex-1 truncate font-semibold">{r.name}{r.uid === me ? " (you)" : ""}{real?.[r.uid] && <small className="block truncate font-normal opacity-75">{real[r.uid]}</small>}</span>
+          <span className="min-w-0 flex-1 truncate font-semibold">{r.name}{r.uid === me ? " (you)" : ""}{(r.user || real?.[r.uid]) && <small className="block truncate font-normal opacity-75">{r.user ?? real?.[r.uid]}</small>}</span>
           <span className="font-mono text-xs opacity-75">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>
         </li>)}</ol>}
       {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">
