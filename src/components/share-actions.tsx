@@ -99,7 +99,7 @@ async function duelImage(d: DuelInfo): Promise<Blob | null> {
     // IlmStation's own look: cream paper, ink outlines, flat colours and hard offset shadows (like the app's cards)
     const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
-    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const { sans: SANS } = await cardFonts(lang);
     const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
     const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#123528";
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -197,7 +197,7 @@ async function groupImage(gi: GroupInfo): Promise<Blob | null> {
   try {
     const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
-    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const { sans: SANS } = await cardFonts(lang);
     const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
     const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", SILVER = "#d9dde3", BRONZE = "#e2a574", DEEP = "#123528";
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -293,7 +293,7 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     const qt = d.label ? await cardWords(["Quiz by {name}", "My questions"]) : (x: string) => x;
     const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
-    const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const { sans: SANS } = await cardFonts(lang);
     const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
     const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#123528", RED = "#e2553d";
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -348,6 +348,21 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
+
+/* Nice fonts for cards in Arabic/Urdu and Bengali: loaded only when needed, before drawing. */
+async function cardFonts(lang: string): Promise<{ sans: string; serif: string }> {
+  const rtl = lang === "ar" || lang === "ur", bn = lang === "bn";
+  if (!rtl && !bn) return { sans: "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", serif: "'Instrument Serif', Georgia, 'Times New Roman', serif" };
+  const fam = rtl ? "Noto+Sans+Arabic:wght@400;500;600;700" : "Noto+Sans+Bengali:wght@400;600;700";
+  try {
+    if (!document.getElementById(`card-font-${fam}`)) { const l = document.createElement("link"); l.id = `card-font-${fam}`; l.rel = "stylesheet"; l.href = `https://fonts.googleapis.com/css2?family=${fam}&display=swap`; document.head.appendChild(l); await new Promise((r) => { l.onload = r; l.onerror = r; setTimeout(r, 3000); }); }
+    const name = rtl ? "Noto Sans Arabic" : "Noto Sans Bengali";
+    await Promise.race([Promise.all(["400", "600", "700"].map((w) => document.fonts.load(`${w} 40px '${name}'`, rtl ? "مرحبا" : "নমস্কার"))), new Promise((r) => setTimeout(r, 3000))]);
+    if (rtl) await Promise.race([document.fonts.load("400 60px 'Amiri'", "مرحبا"), new Promise((r) => setTimeout(r, 2000))]);
+  } catch { /* fall back to system fonts */ }
+  return rtl ? { sans: "'Noto Sans Arabic', 'Work Sans', Tahoma, sans-serif", serif: "'Amiri', 'Noto Sans Arabic', serif" } : { sans: "'Noto Sans Bengali', 'Work Sans', sans-serif", serif: "'Noto Sans Bengali', 'Instrument Serif', serif" };
+}
+
 /* Competition leaderboard card: same IlmStation look; top 3 on a podium, then the rest of the top 10. */
 export type BoardInfo = { title: string; host?: string; ended: boolean; players: number; rows: { name: string; score: number; total: number; ms: number; bonus?: number }[]; from?: number; prize?: string }; // from: a later page (e.g. 11 = places 11–20), list only
 async function boardImage(d: BoardInfo): Promise<Blob | null> {
@@ -355,13 +370,21 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
     const t = await cardWords(["Final results", "Live leaderboard", "Competition", "Hosted by {name}", "{n} players", "1 player", "Places {a}–{b}", "No players yet"]);
     const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
-    const SANS = "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const { sans: SANS, serif: SERIF } = await cardFonts(lang);
     const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", SILVER = "#d9d4c7", BRONZE = "#e3a97a";
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const x = cv.getContext("2d"); if (!x) return null;
     try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
     const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 10) => { rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill(); rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke(); };
+    // one list row; mirrored for Arabic/Urdu (number on the right, score on the left)
+    const row = (r: BoardInfo["rows"][number], n: number, yy: number, fs: number, ss: number, xNum: number, xName: number) => {
+      const L = (px: number) => (rtl ? W - px : px);
+      x.direction = rtl ? "rtl" : "ltr";
+      x.textAlign = rtl ? "right" : "left"; x.fillStyle = INK; x.font = `bold ${fs}px ${SANS}`; x.direction = "ltr"; x.textAlign = rtl ? "right" : "left"; x.fillText(String(n), L(xNum), yy);
+      x.direction = rtl ? "rtl" : "ltr"; fitFont(x, r.name, 500, fs, "600", SANS); x.textAlign = rtl ? "right" : "left"; x.fillText(r.name, L(xName), yy);
+      x.direction = "ltr"; x.textAlign = rtl ? "left" : "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText((r.bonus ? `+${r.bonus}🎁  ` : "") + time(r.ms), L(W - 270), yy);
+      x.fillStyle = INK; x.font = `bold ${ss}px ${SANS}`; x.fillText(`${r.score}/${r.total}`, L(W - xNum), yy);
+    };
     const time = (ms: number) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
     x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
     x.fillStyle = "rgba(28,26,23,0.09)"; for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
@@ -376,8 +399,7 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
     if (d.from && d.from > 1) { // a later page: places from…from+9 as a list
       x.fillStyle = INK; x.font = `bold 40px ${SANS}`; x.fillText(t("Places {a}–{b}", { a: d.from, b: d.from + d.rows.length - 1 }), W / 2, 410);
       x.direction = "ltr"; let yy = 470; box(90, yy, W - 180, d.rows.length * 64 + 30, 24, CREAM, 8); yy += 47;
-      d.rows.forEach((r, k) => { x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(String(d.from! + k), 125, yy); fitFont(x, r.name, 500, 32, "600", SANS); x.fillText(r.name, 205, yy);
-        x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText((r.bonus ? `+${r.bonus}🎁  ` : "") + time(r.ms), W - 270, yy); x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 125, yy); yy += 64; });
+      d.rows.forEach((r, k) => { row(r, d.from! + k, yy, 32, 34, 125, 205); yy += 64; });
       x.textAlign = "center"; const cta2 = dt("play", lang); x.font = `bold 34px ${SANS}`; const cw2 = x.measureText(cta2).width + 90;
       box(W / 2 - cw2 / 2, H - 150, cw2, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta2, W / 2, H - 109);
       x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toLocaleUpperCase(lang), W / 2, H - 40);
@@ -394,8 +416,7 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
     // 4th–10th
     x.direction = "ltr"; const rest = d.rows.slice(3, 10); let y = base + 40;
     if (rest.length) { box(90, y, W - 180, rest.length * 52 + 26, 24, CREAM, 8); y += 39;
-      rest.forEach((r, k) => { x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.fillText(String(k + 4), 130, y); fitFont(x, r.name, 520, 30, "600", SANS); x.fillText(r.name, 190, y);
-        x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText((r.bonus ? `+${r.bonus}🎁  ` : "") + time(r.ms), W - 270, y); x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 130, y); y += 52; }); }
+      rest.forEach((r, k) => { row(r, k + 4, y, 30, 32, 130, 190); y += 52; }); }
     else if (!d.rows.length) { x.textAlign = "center"; x.fillStyle = INK; x.font = `600 32px ${SANS}`; x.fillText(t("No players yet"), W / 2, base + 90); }
     x.direction = rtl ? "rtl" : "ltr"; x.textAlign = "center"; const cta = dt("play", lang); x.font = `bold 34px ${SANS}`; const cw = x.measureText(cta).width + 90;
     box(W / 2 - cw / 2, H - 150, cw, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 109);
@@ -411,8 +432,7 @@ async function inviteImage(d: InviteInfo): Promise<Blob | null> {
     const t = await cardWords(["You're invited", "Quiz competition", "Hosted by {name}", "{n} questions", "{n}s each", "+{n} per friend", "Prize", "Starts {when}", "Ends {when}", "Live now!", "Live now · ends {when}", "Starts {start} · ends {end}", "Scan to join", "with your phone,", "or tap the link", "in the post"]);
     const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
-    const SANS = "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const { sans: SANS, serif: SERIF } = await cardFonts(lang);
     const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", DEEP = "#1f4d3a";
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const x = cv.getContext("2d"); if (!x) return null;
