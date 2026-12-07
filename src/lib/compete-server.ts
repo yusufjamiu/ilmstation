@@ -65,7 +65,7 @@ export async function handleCompete(request: Request): Promise<Response> {
     for (let i = 0; i < 5; i++) {
       const c = newCode(); const ref = db.doc(`competitions/${c}`);
       if ((await ref.get()).exists) continue;
-      await ref.set({ owner: uid, ownerName: await myName(), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, realNames: body.realNames === true, invite: inviteOf(body.invite), startAt, endAt, createdAt: now });
+      await ref.set({ owner: uid, ownerName: (await fullName()) || (await myName()), title, questions, secs: Number.isFinite(secs) && secs >= 5 && secs <= 600 ? Math.round(secs) : 20, oneTry: body.oneTry !== false, realNames: body.realNames === true, invite: inviteOf(body.invite), startAt, endAt, createdAt: now });
       return json({ code: c });
     }
     return json({ error: "Couldn't make a code. Try again." }, 500);
