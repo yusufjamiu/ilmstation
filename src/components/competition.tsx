@@ -141,8 +141,8 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
       <div className="mt-4 flex flex-wrap gap-2">
         {status === "live" && (!played || !c.oneTry) && <Button size="lg" variant="secondary" onClick={() => { if (!auth.currentUser) { toast("Log in first so your score counts."); return; } setPlay(true); }}><Play /> {played ? "Play again" : "Start"}</Button>}
         {status === "live" && played && c.oneTry && <span className="rounded-full bg-[#fdf8ec]/15 px-3 py-2 text-sm font-semibold">You've played ✓ #{myRank}</span>}
-        <Button variant="outline" className="bg-transparent text-[#fdf8ec]" onClick={() => void shareComp(c.title, c.code)}><Share2 /> Invite</Button>
-        <Button variant="outline" className="bg-transparent text-[#fdf8ec]" onClick={() => { void navigator.clipboard?.writeText(link(c.code)).then(() => toast.success("Link copied")); }}><Copy /> Copy link</Button>
+        <Button variant="outline" className="border-[#fdf8ec] bg-transparent text-[#fdf8ec] hover:bg-[#fdf8ec]/10" onClick={() => void shareComp(c.title, c.code)}><Share2 /> Invite</Button>
+        <Button variant="outline" className="border-[#fdf8ec] bg-transparent text-[#fdf8ec] hover:bg-[#fdf8ec]/10" onClick={() => { void navigator.clipboard?.writeText(link(c.code)).then(() => toast.success("Link copied")); }}><Copy /> Copy link</Button>
       </div>
     </section>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
