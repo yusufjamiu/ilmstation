@@ -167,7 +167,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
     </section>
     {status !== "ended" && <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
       <button type="button" onClick={() => setCard(!card)} className="flex w-full items-center justify-between text-left"><span><b className="block font-serif text-2xl">📣 Invite card</b><small className="text-muted-foreground">A picture with the name, time and join code, to post anywhere</small></span><span className="text-sm font-bold">{card ? "Hide" : "Open"}</span></button>
-      {card && <div className="mt-3"><ShareActions card={{ invite: { title: c.title, host: c.host, code: c.code, count: c.count, secs: c.secs, startAt: c.startAt, endAt: c.endAt, bonus: c.invite ? `🎁 +${c.invite.per} per friend` : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Join",
+      {card && <div className="mt-3"><ShareActions card={{ invite: { url: link(c.code, c.invite ? me : undefined), title: c.title, host: c.host, code: c.code, count: c.count, secs: c.secs, startAt: c.startAt, endAt: c.endAt, bonus: c.invite ? `🎁 +${c.invite.per} per friend` : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Join",
         text: `🏆 Join the quiz competition “${c.title}” on IlmStation! ${status === "soon" ? `Starts ${when(c.startAt)}` : "Live now"} — ends ${when(c.endAt)}. Code: ${c.code} 👉 ${link(c.code, c.invite ? me : undefined)}` }} /></div>}
     </section>}
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">

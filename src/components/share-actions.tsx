@@ -401,7 +401,7 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
 }
 
 /* Competition invite card: what it is, when, and the code to join. */
-export type InviteInfo = { title: string; host?: string; code: string; count: number; secs: number; startAt: number; endAt: number; bonus?: string; players?: number };
+export type InviteInfo = { url: string; title: string; host?: string; code: string; count: number; secs: number; startAt: number; endAt: number; bonus?: string; players?: number };
 async function inviteImage(d: InviteInfo): Promise<Blob | null> {
   try {
     const W = 1080, H = 1350;
@@ -431,14 +431,20 @@ async function inviteImage(d: InviteInfo): Promise<Blob | null> {
     chips.forEach((c, i) => { rr(x, cx, 580, cw[i]!, 56, 28); x.strokeStyle = CREAM; x.lineWidth = 3; x.stroke(); x.fillStyle = CREAM; x.fillText(c, cx + cw[i]! / 2, 609); cx += cw[i]! + 16; });
     x.fillStyle = GOLD; x.font = `bold 34px ${SANS}`; x.fillText(Date.now() < d.startAt ? `Starts ${when(d.startAt)}` : "Live now!", W / 2, 700);
     x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(`Ends ${when(d.endAt)}`, W / 2, 755);
-    // code
-    x.fillStyle = INK; x.font = `600 30px ${SANS}`; x.fillText("Join with this code", W / 2, 920);
-    box(W / 2 - 260, 955, 520, 130, 26, CREAM, 10);
-    x.fillStyle = INK; const codeTxt = d.code.split("").join(" "); fitFont(x, codeTxt, 440, 80, "bold", "ui-monospace, Menlo, Consolas, monospace"); x.fillText(codeTxt, W / 2, 1022);
-    x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 26px ${SANS}`; x.fillText("or open the link in the post", W / 2, 1125);
+    // QR code: scan with the phone camera to open the competition
+    const QR = 250, qy = 872;
+    const qx = W / 2 - 200; box(qx - 22, qy, QR + 44, QR + 44, 26, "#ffffff", 10);
+    try {
+      const { toCanvas } = await import("qrcode");
+      const q = document.createElement("canvas"); await toCanvas(q, d.url, { width: QR, margin: 0, color: { dark: INK, light: "#ffffff" }, errorCorrectionLevel: "M" });
+      x.drawImage(q, qx, qy + 22, QR, QR);
+    } catch { x.fillStyle = INK; x.font = `bold 60px ${SANS}`; x.fillText(d.code, qx + QR / 2, qy + 22 + QR / 2); }
+    x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText("Scan to join", qx + QR + 60, qy + 115);
+    x.font = `600 26px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.65)"; x.fillText("with your phone", qx + QR + 60, qy + 157); x.fillText(`code ${d.code}`, qx + QR + 60, qy + 197);
+    x.textAlign = "center";
     const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const bw = x.measureText(cta).width + 90;
-    box(W / 2 - bw / 2, H - 170, bw, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 129);
-    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 50);
+    box(W / 2 - bw / 2, H - 125, bw, 70, 35, GREEN, 7); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 89);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 22px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 28);
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
