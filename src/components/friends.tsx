@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Search, UserPlus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, Search, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, onSnapshot, query, setDoc, updateDoc, where, type QuerySnapshot } from "firebase/firestore";
@@ -39,31 +39,31 @@ export function FriendsPanel({ tab }: { tab: string }) {
   const { myId, reqs } = useRequests();
   const { account } = useAuth();
   const [text, setText] = useState("");
-  const [found, setFound] = useState<Found | null>(null);
-  const [message, setMessage] = useState("");
+  const [list, setList] = useState<Found[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const seq = useRef(0);
 
   const friends = reqs.filter((r) => r.status === "accepted");
   const incoming = reqs.filter((r) => r.status === "pending" && r.to === myId);
   const outgoing = reqs.filter((r) => r.status === "pending" && r.from === myId);
   const other = (r: Req) => (r.from === myId ? { name: r.toName, username: r.toUsername } : { name: r.fromName, username: r.fromUsername });
-  const relation = found && myId ? reqs.find((r) => r.id === pairId(myId, found.uid)) : undefined;
+  const relationOf = (f: Found) => (myId ? reqs.find((r) => r.id === pairId(myId, f.uid)) : undefined);
 
-  async function search() {
-    const value = normaliseUsername(text);
-    setFound(null); setMessage("");
-    if (value.length < 3) { setMessage("Type at least 3 characters of a username."); return; }
-    setBusy(true);
-    try {
-      const u = await getDoc(doc(db, "usernames", value));
-      if (!u.exists()) { setMessage("No one has that username."); return; }
-      const uid = (u.data() as { uid: string }).uid;
-      if (uid === myId) { setMessage("That's you."); return; }
-      const p = await getDoc(doc(db, "players", uid));
-      const d = (p.exists() ? p.data() : {}) as { name?: string; level?: string };
-      setFound({ uid, name: d.name ?? value, username: value, level: d.level ?? "Beginner" });
-    } catch { setMessage("We couldn't search right now. Try again."); } finally { setBusy(false); }
-  }
+  // people show straight away, and the list narrows as you type
+  useEffect(() => {
+    if (tab !== "Find friends" || !myId) return undefined;
+    const n = ++seq.current;
+    const t = setTimeout(() => { void (async () => {
+      setBusy(true);
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        const r = await fetch(`/api/find-users?q=${encodeURIComponent(normaliseUsername(text))}`, { headers: { authorization: `Bearer ${token ?? ""}` } });
+        const j = (await r.json()) as { users?: Found[] };
+        if (n === seq.current) setList(j.users ?? []);
+      } catch { if (n === seq.current) setList([]); } finally { if (n === seq.current) setBusy(false); }
+    })(); }, text ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [text, tab, myId]);
 
   async function addFriend(f: Found) {
     if (!myId) return;
@@ -90,17 +90,15 @@ export function FriendsPanel({ tab }: { tab: string }) {
       </div>}
 
       {tab === "Find friends" && <div>
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-          <label className="flex h-10 flex-1 items-center gap-2 border-2 border-foreground px-3"><Search className="size-4 shrink-0" /><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search by username" className="w-full bg-transparent outline-none" aria-label="Search by username" /></label>
-          <Button type="submit" disabled={busy}>{busy ? "Searching…" : "Search"}</Button>
-        </form>
-        {message && <p className="mt-3 text-sm text-muted-foreground">{message}</p>}
-        {found && <div className={cn2(row, "mt-4")}>{avatar(found.name)}<div className="flex-1"><b>{found.name}</b><p className="text-xs text-muted-foreground">@{found.username} · {found.level}</p></div>
-          {!relation || relation.status === "declined" ? <Button size="sm" onClick={() => void addFriend(found)}><UserPlus /> Add friend</Button> : relation.status === "accepted" ? <span className="text-sm font-semibold">Friends</span> : <span className="text-sm font-semibold">Request pending</span>}
-        </div>}
+        <label className="flex h-11 items-center gap-2 border-2 border-foreground px-3"><Search className="size-4 shrink-0" /><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search by username" className="w-full bg-transparent outline-none" aria-label="Search by username" autoComplete="off" />{busy && <Loader2 className="size-4 shrink-0 animate-spin" />}</label>
+        <p className="mt-2 text-xs text-muted-foreground">{text ? "Matching usernames" : "People on IlmStation"}</p>
+        {list === null ? <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+          : !list.length ? <p className="mt-3 text-sm text-muted-foreground">{text ? "No one with that username yet." : "No one to show yet."}</p>
+          : <div className="mt-3 max-h-[60vh] space-y-2 overflow-y-auto pe-1">{list.map((f) => { const rel = relationOf(f); return <div key={f.uid} className={row}>{avatar(f.name)}<div className="min-w-0 flex-1"><b className="block truncate">{f.name}</b><p className="truncate text-xs text-muted-foreground">@{f.username} · {f.level}</p></div>
+            {!rel || rel.status === "declined" ? <Button size="sm" onClick={() => void addFriend(f)}><UserPlus /> Add</Button> : rel.status === "accepted" ? <span className="text-sm font-semibold">Friends ✓</span> : rel.to === myId ? <Button size="sm" onClick={() => void respond(rel, "accepted")}>Accept</Button> : <span className="text-sm font-semibold">Pending</span>}
+          </div>; })}</div>}
       </div>}
     </div>
   </section>;
 }
 
-function cn2(...parts: string[]) { return parts.join(" "); }
