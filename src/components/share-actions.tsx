@@ -275,7 +275,7 @@ async function groupImage(gi: GroupInfo): Promise<Blob | null> {
   } catch { return null; }
 }
 /* Daily challenge card: same IlmStation look as the duel card (paper, ink outlines, hard shadows). */
-export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number; mine?: boolean };
+export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number; mine?: boolean; label?: string; note?: string; xp?: boolean }; // label/note/xp: reuse the card for other quizzes (My questions)
 const DCT: Record<string, Record<string, string>> = {
   daily: { en: "DAILY CHALLENGE", ar: "تحدي اليوم", fr: "DÉFI DU JOUR", ur: "آج کا چیلنج", ha: "ƘALUBALEN YAU", id: "TANTANGAN HARIAN", tl: "HAMON NGAYON", bn: "আজকের চ্যালেঞ্জ", ms: "CABARAN HARIAN", yo: "ÌPÈNIJÀ ÒNÍ", ig: "IHE ỊMA AKA TAA" },
   got: { en: "I got", ar: "نتيجتي", fr: "J'ai eu", ur: "میرا اسکور", ha: "Na samu", id: "Skorku", tl: "Nakuha ko", bn: "আমি পেয়েছি", ms: "Skor saya", yo: "Mo gba", ig: "Enwetara m" },
@@ -312,11 +312,11 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     x.fillStyle = CREAM; x.font = `bold 62px ${SERIF}`; x.fillText("I", 118, 120);
     x.fillStyle = GOLD; x.fillRect(100, 146, 36, 6);
     x.direction = "ltr"; x.textAlign = "left"; x.fillStyle = INK; x.font = `52px ${SERIF}`; x.fillText("IlmStation", 188, 118); x.direction = rtl ? "rtl" : "ltr";
-    x.textAlign = "center"; x.font = `bold 28px ${SANS}`; const pill = "×2 XP"; const pw = x.measureText(pill).width + 50;
-    x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(0.05); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore();
+    x.textAlign = "center"; x.font = `bold 28px ${SANS}`; const pill = d.xp === false ? "" : "×2 XP"; const pw = x.measureText(pill).width + 50;
+    if (pill) { x.save(); x.translate(W - 70 - pw / 2, 118); x.rotate(0.05); box(-pw / 2, -30, pw, 60, 30, GOLD, 6); x.fillStyle = INK; x.fillText(pill, 0, 1); x.restore(); }
 
     // title + date
-    const title = dct("daily", lang); const fsT = fitFont(x, title, W - 180, 70, "bold", SANS);
+    const title = d.label || dct("daily", lang); const fsT = fitFont(x, title, W - 180, 70, "bold", SANS);
     x.fillStyle = INK; x.font = `bold ${fsT}px ${SANS}`; x.fillText(title, W / 2, 270);
     let date = ""; try { date = new Date().toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" }); } catch { date = new Date().toDateString(); }
     x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 32px ${SANS}`; x.fillText(date, W / 2, 330);
@@ -330,7 +330,7 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     const n = Math.min(d.total, 12), s = 46, gap = 62, w0 = (n - 1) * gap;
     for (let i = 0; i < n; i++) { const bx = W / 2 - w0 / 2 + i * gap - s / 2; const by = top + 410; rr(x, bx + 4, by + 4, s, s, 10); x.fillStyle = INK; x.fill(); rr(x, bx, by, s, s, 10); x.fillStyle = i < d.score ? DEEP : CREAM; x.fill(); x.lineWidth = 4; x.strokeStyle = INK; x.stroke();
       if (i < d.score) { x.strokeStyle = CREAM; x.lineWidth = 5; x.beginPath(); x.moveTo(bx + 12, by + 24); x.lineTo(bx + 20, by + 32); x.lineTo(bx + 34, by + 15); x.stroke(); } }
-    x.fillStyle = "rgba(28,26,23,0.75)"; const sub = dct("mixed", lang); fitFont(x, sub, bw - 80, 26, "600", SANS); x.fillText(sub, W / 2, top + 505);
+    x.fillStyle = "rgba(28,26,23,0.75)"; const sub = d.note || dct("mixed", lang); fitFont(x, sub, bw - 80, 26, "600", SANS); x.fillText(sub, W / 2, top + 505);
 
     // streak badge hanging off the bottom of the box
     if (d.streak > 0) {

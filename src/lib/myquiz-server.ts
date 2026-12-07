@@ -131,12 +131,12 @@ export async function handleQuizSet(request: Request): Promise<Response> {
     const snap = await db.doc(`sharedSets/${c}`).get();
     if (!snap.exists) return json({ error: "This set isn't shared any more." }, 404);
     const d = snap.data();
-    return json({ code: c, title: d.title, owner: d.ownerName ?? "", questions: d.questions ?? [], secs: typeof d.secs === "number" ? d.secs : undefined, updatedAt: d.updatedAt ?? 0 });
+    return json({ code: c, title: d.title, owner: d.ownerName ?? "", questions: d.questions ?? [], secs: typeof d.secs === "number" ? d.secs : undefined, noSave: !!d.noSave, updatedAt: d.updatedAt ?? 0 });
   }
   if (request.method !== "POST") return json({ error: "method" }, 405);
   let uid = "", name = "";
   try { const t = await fbAuth.verifyIdToken((request.headers.get("authorization") ?? "").replace(/^Bearer /, "")); uid = t.uid; name = String(t.name ?? ""); } catch { return json({ error: "Please log in again." }, 401); }
-  const body = (await request.json().catch(() => ({}))) as { action?: string; code?: string; set?: { title?: string; questions?: unknown; secs?: number } };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; code?: string; set?: { title?: string; questions?: unknown; secs?: number; noSave?: boolean } };
   const code = String(body.code ?? "").toUpperCase();
   if (body.action === "result") { // a student finished a shared set: keep their best and latest score for the teacher
     if (!/^[A-Z0-9]{6}$/.test(code)) return json({ ok: true });
@@ -171,7 +171,7 @@ export async function handleQuizSet(request: Request): Promise<Response> {
     if (!ref) { for (let i = 0; i < 5; i++) { const c = newCode(); const r = db.doc(`sharedSets/${c}`); if (!(await r.get()).exists) { ref = r; break; } } }
     if (!ref) return json({ error: "Couldn't make a link. Try again." }, 500);
     const secs = Number(body.set?.secs); // the maker's time per question (missing: students choose)
-    await ref.set({ owner: uid, ownerName: name.slice(0, 60), title, questions, secs: Number.isFinite(secs) && secs >= 0 && secs <= 600 ? Math.round(secs) : null, updatedAt: Date.now() }, { merge: true });
+    await ref.set({ owner: uid, ownerName: name.slice(0, 60), title, questions, secs: Number.isFinite(secs) && secs >= 0 && secs <= 600 ? Math.round(secs) : null, noSave: !!body.set?.noSave, updatedAt: Date.now() }, { merge: true });
     return json({ code: ref.id });
   }
   return json({ error: "Unknown action" }, 400);
