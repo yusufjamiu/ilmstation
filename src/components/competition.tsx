@@ -155,7 +155,8 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
       {!c.rows.length ? <p className="mt-2 text-sm text-muted-foreground">{status === "soon" ? "The leaderboard opens when it starts." : "No one has played yet. Be the first!"}</p>
         : <ol className="mt-3 grid max-h-[60vh] gap-1.5 overflow-y-auto pe-1">{c.rows.map((r, k) => <li key={r.uid} className={cn("flex items-center gap-3 rounded-xl border-[1.5px] border-foreground px-3 py-2", r.uid === me && "bg-primary text-[#1c1a17]")}>
           <span className="w-7 text-center font-bold">{k === 0 ? "🥇" : k === 1 ? "🥈" : k === 2 ? "🥉" : k + 1}</span>
-          <span className="min-w-0 flex-1 truncate font-semibold">{r.name}{r.uid === me ? " (you)" : ""}{(r.user || real?.[r.uid]) && <small className="block truncate font-normal opacity-75">{r.user ?? real?.[r.uid]}</small>}</span>
+          {(() => { const top = real?.[r.uid] || r.name; const under = real?.[r.uid] ? r.name : r.user; // real name on top, @username under it
+            return <span className="min-w-0 flex-1 truncate font-semibold">{top}{r.uid === me ? " (you)" : ""}{under && <small className="block truncate font-normal opacity-75">{under}</small>}</span>; })()}
           <span className="font-mono text-xs opacity-75">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>
         </li>)}</ol>}
       {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">
