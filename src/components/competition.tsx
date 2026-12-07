@@ -1,0 +1,144 @@
+import { useEffect, useState } from "react";
+import { ArrowLeft, Copy, Loader2, Play, Share2, Trash2, Trophy } from "lucide-react";
+import { toast } from "sonner";
+import { auth } from "@/lib/firebase";
+import { Button } from "@/components/ui/button";
+import { ShareActions } from "@/components/share-actions";
+import { PractiseRun, type QSet } from "@/components/my-questions";
+import { cn } from "@/lib/utils";
+
+/* Competitions: a host picks one of their sets, a start and an end, and shares the link.
+   Players take it (one try by default); everyone sees the leaderboard; the leaderboard card can be downloaded. */
+type Row = { uid: string; name: string; score: number; total: number; ms: number };
+type Comp = { code: string; title: string; host: string; count: number; secs: number; oneTry: boolean; startAt: number; endAt: number; status: "soon" | "live" | "ended"; players: number; rows: Row[]; questions: QSet["questions"] };
+
+const link = (code: string) => `${typeof window !== "undefined" ? window.location.origin : "https://www.ilmstation.com"}/app?comp=${code}`;
+async function api(body: object) {
+  const u = auth.currentUser; if (!u) throw new Error("Please log in first.");
+  const r = await fetch("/api/compete", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify(body) });
+  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!r.ok) throw new Error(String(j.error ?? "Something went wrong."));
+  return j;
+}
+async function shareComp(title: string, code: string) {
+  const url = link(code), text = `Join my quiz competition “${title}” on IlmStation 🏆`;
+  try { if (navigator.share) { await navigator.share({ title, text, url }); return; } } catch { return; }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast.success("Link copied — paste it in WhatsApp or anywhere"); } catch { window.prompt("Copy this link:", url); }
+}
+const time = (ms: number) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
+function left(ms: number) {
+  if (ms <= 0) return "now";
+  const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  return d ? `${d}d ${h}h` : h ? `${h}h ${mm}m` : `${Math.max(1, mm)}m`;
+}
+const toLocal = (t: number) => { const d = new Date(t - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+const when = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+function useNow(every = 30_000) { const [n, setN] = useState(Date.now()); useEffect(() => { const t = setInterval(() => setN(Date.now()), every); return () => clearInterval(t); }, [every]); return n; }
+
+/* ---------------- host: create + my competitions ---------------- */
+export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () => void; onOpen: (code: string) => void }) {
+  const usable = sets.filter((s) => s.questions.length >= 3);
+  const [setId, setSetId] = useState(usable[0]?.id ?? "");
+  const [start, setStart] = useState(() => toLocal(Date.now()));
+  const [end, setEnd] = useState(() => toLocal(Date.now() + 2 * 86_400_000));
+  const [secs, setSecs] = useState(20);
+  const [oneTry, setOneTry] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [mine, setMine] = useState<{ code: string; title: string; startAt: number; endAt: number; count: number }[] | null>(null);
+  const now = useNow();
+  const load = () => void api({ action: "mine" }).then((j) => setMine((j.list as typeof mine) ?? [])).catch(() => setMine([]));
+  useEffect(load, []);
+  useEffect(() => { const s = usable.find((x) => x.id === setId); if (s?.secs) setSecs(s.secs); }, [setId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function create() {
+    const set = usable.find((s) => s.id === setId); if (!set) { toast.error("Pick a set first."); return; }
+    setBusy(true);
+    try {
+      const j = await api({ action: "create", set: { title: set.title, questions: set.questions, secs }, startAt: new Date(start).getTime(), endAt: new Date(end).getTime(), oneTry });
+      toast.success("Competition ready"); await shareComp(set.title, String(j.code)); onOpen(String(j.code));
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't create it."); } finally { setBusy(false); }
+  }
+  const field = "mt-1 w-full rounded-xl border-[1.5px] border-foreground bg-background px-3 py-2 text-sm";
+  return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-5 text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)]">
+      <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Host a competition</p>
+      <h2 className="mt-1 font-serif text-3xl">New competition</h2>
+      {!usable.length ? <p className="mt-3 text-sm">Make a set with at least 3 questions first, then come back here.</p> : <div className="mt-4 grid gap-3 text-[#1c1a17]">
+        <label className="text-sm font-semibold text-[#fdf8ec]">Questions from<select value={setId} onChange={(e) => setSetId(e.target.value)} className={field + " text-foreground"}>{usable.map((s) => <option key={s.id} value={s.id}>{s.title || "Untitled set"} · {s.questions.length} questions</option>)}</select></label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-semibold text-[#fdf8ec]">Starts<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} className={field + " text-foreground"} /></label>
+          <label className="text-sm font-semibold text-[#fdf8ec]">Ends<input type="datetime-local" value={end} min={start} onChange={(e) => setEnd(e.target.value)} className={field + " text-foreground"} /></label>
+        </div>
+        <div className="text-sm font-semibold text-[#fdf8ec]">⏱ Time per question
+          <div className="mt-1 flex flex-wrap gap-2">{[10, 15, 20, 30, 60].map((n) => <button key={n} type="button" onClick={() => setSecs(n)} className={cn("rounded-full border-[1.5px] border-[#fdf8ec] px-3 py-1 text-sm font-bold", secs === n ? "bg-[#e8b94a] text-[#1c1a17]" : "")}>{n}s</button>)}</div>
+        </div>
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border-[1.5px] border-[#fdf8ec]/60 p-3 text-[#fdf8ec]">
+          <input type="checkbox" checked={oneTry} onChange={(e) => setOneTry(e.target.checked)} className="mt-1 size-4 accent-[#e8b94a]" />
+          <span><b className="block text-sm">One try only</b><span className="text-xs opacity-80">{oneTry ? "Fair for prizes: each person plays once." : "Off: people can play again; their best score counts."}</span></span>
+        </label>
+        <Button size="lg" variant="secondary" className="w-full" disabled={busy} onClick={() => void create()}>{busy ? <Loader2 className="animate-spin" /> : <Trophy />} Create and share the link</Button>
+        <p className="text-xs text-[#fdf8ec]/80">Players can't save the questions. The leaderboard ranks score, then fastest time.</p>
+      </div>}
+    </section>
+    <h2 className="mt-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Your competitions</h2>
+    {mine === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+      : !mine.length ? <p className="rounded-2xl border-[1.5px] border-dashed border-foreground/40 p-5 text-sm text-muted-foreground">None yet.</p>
+      : <ul className="grid gap-3">{mine.map((c) => { const st = now < c.startAt ? `Starts in ${left(c.startAt - now)}` : now < c.endAt ? `Live · ends in ${left(c.endAt - now)}` : "Ended"; return <li key={c.code} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
+        <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(c.code)}><b className="block truncate">{c.title}</b><small className={cn("font-semibold", now >= c.startAt && now < c.endAt ? "text-[#2f7352]" : "text-muted-foreground")}>{st} · {c.count} questions</small></button>
+        <Button size="sm" variant="ghost" aria-label="Share" onClick={() => void shareComp(c.title, c.code)}><Share2 /></Button>
+        <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${c.title}” and its leaderboard?`)) void api({ action: "delete", code: c.code }).then(load).catch((e) => toast.error(String(e.message ?? e))); }}><Trash2 /></Button>
+      </li>; })}</ul>}
+  </div>;
+}
+
+/* ---------------- player (and host) view ---------------- */
+export function CompetePlay({ code, onBack }: { code: string; onBack: () => void }) {
+  const [c, setC] = useState<Comp | null>(null);
+  const [err, setErr] = useState("");
+  const [play, setPlay] = useState(false);
+  const [mine, setMine] = useState<{ score: number; total: number; rank: number } | null>(null);
+  const now = useNow(15_000);
+  const me = auth.currentUser?.uid;
+  const load = () => void fetch(`/api/compete?c=${encodeURIComponent(code)}`).then(async (r) => { const j = (await r.json().catch(() => ({}))) as Comp & { error?: string }; if (!r.ok) setErr(j.error ?? "Couldn't open it."); else setC(j); }).catch(() => setErr("Couldn't open it. Check your connection."));
+  useEffect(load, [code]);
+  useEffect(() => { const t = setInterval(load, 30_000); return () => clearInterval(t); }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (play && c) return <PractiseRun set={{ id: c.code, title: c.title, questions: c.questions, at: 0 }} secs={c.secs} onBack={() => setPlay(false)}
+    onFinish={(score, total, ms) => { void api({ action: "submit", code, score, total, ms }).then((j) => { setMine({ score, total, rank: Number(j.rank) || 0 }); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't save your score.")).finally(() => setPlay(false)); }} />;
+  if (err) return <div className="grid gap-4"><button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button><p className="rounded-2xl border-[1.5px] border-foreground p-5 font-semibold">{err}</p></div>;
+  if (!c) return <p className="flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Opening…</p>;
+  const status = now < c.startAt ? "soon" : now >= c.endAt ? "ended" : "live";
+  const myRow = c.rows.find((r) => r.uid === me); const myRank = myRow ? c.rows.indexOf(myRow) + 1 : 0;
+  const played = !!myRow;
+  return <div className="grid gap-4">
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-5 text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)]">
+      <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Competition{c.host ? ` · by ${c.host}` : ""}</p>
+      <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{c.title}</h2>
+      <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">{[`${c.count} questions`, `⏱ ${c.secs}s each`, c.oneTry ? "One try" : "Best score counts", `${c.players} player${c.players === 1 ? "" : "s"}`].map((t) => <span key={t} className="rounded-full border-[1.5px] border-[#fdf8ec]/70 px-2.5 py-0.5">{t}</span>)}</div>
+      <p className={cn("mt-4 inline-block rounded-full px-3 py-1 text-sm font-bold", status === "live" ? "bg-[#e8b94a] text-[#1c1a17]" : "bg-[#fdf8ec]/15")}>
+        {status === "soon" ? `Starts in ${left(c.startAt - now)} · ${when(c.startAt)}` : status === "live" ? `● Live · ends in ${left(c.endAt - now)}` : `Ended ${when(c.endAt)}`}</p>
+      {mine && <p className="mt-3 text-sm font-semibold">You got {mine.score}/{mine.total}{mine.rank ? ` · you're #${mine.rank}` : ""}.</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {status === "live" && (!played || !c.oneTry) && <Button size="lg" variant="secondary" onClick={() => { if (!auth.currentUser) { toast("Log in first so your score counts."); return; } setPlay(true); }}><Play /> {played ? "Play again" : "Start"}</Button>}
+        {status === "live" && played && c.oneTry && <span className="rounded-full bg-[#fdf8ec]/15 px-3 py-2 text-sm font-semibold">You've played ✓ #{myRank}</span>}
+        <Button variant="outline" className="bg-transparent text-[#fdf8ec]" onClick={() => void shareComp(c.title, c.code)}><Share2 /> Invite</Button>
+        <Button variant="outline" className="bg-transparent text-[#fdf8ec]" onClick={() => { void navigator.clipboard?.writeText(link(c.code)).then(() => toast.success("Link copied")); }}><Copy /> Copy link</Button>
+      </div>
+    </section>
+    <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
+      <div className="flex items-center justify-between"><h3 className="font-serif text-2xl">{status === "ended" ? "Final results" : "Leaderboard"}</h3>{status === "live" && <small className="text-muted-foreground">updates live</small>}</div>
+      {!c.rows.length ? <p className="mt-2 text-sm text-muted-foreground">{status === "soon" ? "The leaderboard opens when it starts." : "No one has played yet. Be the first!"}</p>
+        : <ol className="mt-3 grid max-h-[60vh] gap-1.5 overflow-y-auto pe-1">{c.rows.map((r, k) => <li key={r.uid} className={cn("flex items-center gap-3 rounded-xl border-[1.5px] border-foreground px-3 py-2", r.uid === me && "bg-primary text-[#1c1a17]")}>
+          <span className="w-7 text-center font-bold">{k === 0 ? "🥇" : k === 1 ? "🥈" : k === 2 ? "🥉" : k + 1}</span>
+          <span className="min-w-0 flex-1 truncate font-semibold">{r.name}{r.uid === me ? " (you)" : ""}</span>
+          <span className="font-mono text-xs opacity-75">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>
+        </li>)}</ol>}
+      {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">
+        <p className="mb-2 text-sm font-semibold">{status === "ended" ? "Share the final results" : "Share the leaderboard so far"}</p>
+        <ShareActions card={{ board: { title: c.title, host: c.host, ended: status === "ended", players: c.players, rows: c.rows.slice(0, 10) }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Play on ilmstation.com",
+          text: status === "ended" ? `🏆 Final results: “${c.title}” on IlmStation. Winner: ${c.rows[0]?.name} (${c.rows[0]?.score}/${c.rows[0]?.total})!` : `🏆 “${c.title}” on IlmStation — ${c.players} playing. Join before it ends 👉 ${link(c.code)}` }} />
+      </div>}
+    </section>
+  </div>;
+}

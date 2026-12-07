@@ -107,9 +107,9 @@ export async function handleMyQuiz(request: Request): Promise<Response> {
 
 /* ---------- sharing a set by link ---------- */
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
 type SharedQ = { q: string; options: string[]; a: number; why?: string; topic?: string };
-const cleanQs = (list: unknown): SharedQ[] => (Array.isArray(list) ? list : []).slice(0, 80).map((x) => {
+export const cleanQs = (list: unknown): SharedQ[] => (Array.isArray(list) ? list : []).slice(0, 80).map((x) => {
   const q = x as SharedQ;
   return { q: String(q.q ?? "").slice(0, 600), options: (Array.isArray(q.options) ? q.options : []).slice(0, 6).map((o) => String(o ?? "").slice(0, 300)), a: Number(q.a), why: String(q.why ?? "").slice(0, 600), topic: String(q.topic ?? "").slice(0, 40) };
 }).filter((q) => q.q && q.options.length >= 2 && q.options.every(Boolean) && Number.isInteger(q.a) && q.a >= 0 && q.a < q.options.length);

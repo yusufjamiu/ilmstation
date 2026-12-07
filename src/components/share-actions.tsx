@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/firebase";
 
 /** title: big line on the picture (e.g. "I won! 🏆"); cta: line under the card; text: the message sent with the link. */
-export type ShareCard = { daily?: DailyInfo; group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
+export type ShareCard = { board?: BoardInfo; daily?: DailyInfo; group?: GroupInfo; eyebrow: string; headline: string; sub: string; arabic?: string; meta?: string; title?: string; cta?: string; text?: string; duel?: { me: { name: string; score: number; correct?: number }; them: { name: string; score: number; correct?: number }; topic: string; level: string; rounds: number } };
 
 export function shareText(c: ShareCard) {
   return c.text ?? [c.arabic, c.headline, c.sub, c.eyebrow].filter(Boolean).join("\n");
@@ -346,10 +346,55 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
+/* Competition leaderboard card: same IlmStation look; top 3 on a podium, then the rest of the top 10. */
+export type BoardInfo = { title: string; host?: string; ended: boolean; players: number; rows: { name: string; score: number; total: number; ms: number }[] };
+async function boardImage(d: BoardInfo): Promise<Blob | null> {
+  try {
+    const W = 1080, H = 1350;
+    const SANS = "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+    const INK = "#1c1a17", PAPER = "#f6efe2", CREAM = "#fdf8ec", GOLD = "#e8b94a", GREEN = "#2f7352", SILVER = "#d9d4c7", BRONZE = "#e3a97a";
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d"); if (!x) return null;
+    try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
+    const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 10) => { rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill(); rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke(); };
+    const time = (ms: number) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
+    x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(28,26,23,0.09)"; for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
+    x.textBaseline = "middle";
+    box(70, 60, 86, 86, 16, INK, 0); x.textAlign = "center"; x.fillStyle = CREAM; x.font = `bold 56px ${SERIF}`; x.fillText("I", 113, 105); x.fillStyle = GOLD; x.fillRect(96, 128, 34, 5);
+    x.textAlign = "left"; x.fillStyle = INK; x.font = `48px ${SERIF}`; x.fillText("IlmStation", 176, 104);
+    const tag = d.ended ? "FINAL RESULTS" : "LIVE LEADERBOARD"; x.font = `bold 26px ${SANS}`; const tw = x.measureText(tag).width + 44;
+    x.save(); x.translate(W - 70 - tw / 2, 104); x.rotate(0.04); box(-tw / 2, -28, tw, 56, 28, d.ended ? GOLD : CREAM, 5); x.textAlign = "center"; x.fillStyle = INK; x.fillText(tag, 0, 1); x.restore();
+    x.textAlign = "center"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.fillText("🏆 COMPETITION", W / 2, 210);
+    fitFont(x, d.title, W - 160, 76, "normal", SERIF); x.fillText(d.title, W / 2, 275);
+    x.fillStyle = "rgba(28,26,23,0.65)"; x.font = `600 28px ${SANS}`; x.fillText([d.host ? `Hosted by ${d.host}` : "", `${d.players} player${d.players === 1 ? "" : "s"}`].filter(Boolean).join("  ·  "), W / 2, 330);
+    // podium: 2nd, 1st, 3rd
+    const pod = [{ i: 1, h: 150, c: SILVER, m: "🥈" }, { i: 0, h: 200, c: GOLD, m: "🥇" }, { i: 2, h: 120, c: BRONZE, m: "🥉" }];
+    const pw = 270, gap = 24, base = 760, left = W / 2 - (pw * 3 + gap * 2) / 2;
+    pod.forEach((p, k) => { const r = d.rows[p.i]; const X = left + k * (pw + gap);
+      box(X, base - p.h, pw, p.h, 18, p.c, 8);
+      x.fillStyle = INK; x.font = `60px ${SANS}`; x.fillText(r ? p.m : "", X + pw / 2, base - p.h - 130);
+      if (r) { fitFont(x, r.name, pw - 20, 34, "bold", SANS); x.fillText(r.name, X + pw / 2, base - p.h - 72); x.font = `600 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.7)"; x.fillText(time(r.ms), X + pw / 2, base - p.h - 36); }
+      x.fillStyle = INK; x.font = `${p.i === 0 ? 90 : 72}px ${SERIF}`; x.fillText(r ? `${r.score}/${r.total}` : "—", X + pw / 2, base - p.h / 2 + 4); });
+    // 4th–10th
+    const rest = d.rows.slice(3, 9); let y = base + 40;
+    if (rest.length) { box(90, y, W - 180, rest.length * 56 + 26, 24, CREAM, 8); y += 41;
+      rest.forEach((r, k) => { x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.fillText(String(k + 4), 130, y); fitFont(x, r.name, 520, 30, "600", SANS); x.fillText(r.name, 190, y);
+        x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText(time(r.ms), W - 270, y); x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 130, y); y += 56; }); }
+    else if (!d.rows.length) { x.textAlign = "center"; x.fillStyle = INK; x.font = `600 32px ${SANS}`; x.fillText("No players yet", W / 2, base + 90); }
+    x.textAlign = "center"; const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const cw = x.measureText(cta).width + 90;
+    box(W / 2 - cw / 2, H - 170, cw, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 129);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 50);
+    return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
+  } catch { return null; }
+}
+
 export async function cardImage(c: ShareCard): Promise<Blob | null> {
   if (c.duel) return duelImage(c.duel);
   if (c.group) return groupImage(c.group);
   if (c.daily) return dailyImage(c.daily);
+  if (c.board) return boardImage(c.board);
   try {
     const W = 1080, H = 1350;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;

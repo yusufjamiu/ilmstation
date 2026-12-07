@@ -1,9 +1,10 @@
 import { ShareActions } from "@/components/share-actions";
+import { CompeteHub, CompetePlay } from "@/components/competition";
 import { useAuth } from "@/components/auth";
 import { useEffect, useState } from "react";
 import { doc, onSnapshot, setDoc, updateDoc, deleteField } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
-import { ArrowLeft, BarChart3, Copy, FileUp, Link2, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Save, Swords, Trash2, Users, Wand2 } from "lucide-react";
+import { ArrowLeft, BarChart3, ChevronRight, Trophy, Copy, FileUp, Link2, ListChecks, Loader2, Minus, PencilLine, Play, Plus, Save, Swords, Trash2, Users, Wand2 } from "lucide-react";
 import { usePremium } from "@/components/premium";
 import { toast } from "sonner";
 import { unzipSync, strFromU8 } from "fflate";
@@ -82,11 +83,11 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 const L = "ABCDEF";
 const okQ = (q: MyQ) => !!q.q.trim() && q.options.length >= 2 && q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === q.options.length && q.a >= 0 && q.a < q.options.length;
 
-type View = { k: "results"; set: QSet } | { k: "shared"; code: string } | { k: "list" } | { k: "new"; mode: "make" | "extract" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
+type View = { k: "compete" } | { k: "comp"; code: string } | { k: "results"; set: QSet } | { k: "shared"; code: string } | { k: "list" } | { k: "new"; mode: "make" | "extract" } | { k: "edit"; set: QSet } | { k: "play"; set: QSet };
 
 export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: string) => void; onChallenge?: (topic: string) => void }) {
   const { sets, ready, uid, save, remove } = useMySets();
-  const [view, setView] = useState<View>(() => { try { const c = localStorage.getItem("iq_shared_set"); if (c) { localStorage.removeItem("iq_shared_set"); return { k: "shared", code: c }; } } catch { /* ignore */ } return { k: "list" }; });
+  const [view, setView] = useState<View>(() => { try { const cc = localStorage.getItem("iq_comp"); if (cc) { localStorage.removeItem("iq_comp"); return { k: "comp", code: cc }; } const c = localStorage.getItem("iq_shared_set"); if (c) { localStorage.removeItem("iq_shared_set"); return { k: "shared", code: c }; } } catch { /* ignore */ } return { k: "list" }; });
   const [sharing, setSharing] = useState("");
   const share = async (s: QSet) => {
     setSharing(s.id);
@@ -98,6 +99,8 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
     if (!window.confirm("Stop sharing? The link will stop working for everyone.")) return;
     try { await apiSet({ action: "unshare", code: s.shareCode }); await save({ ...s, shareCode: undefined }); toast.success("Sharing stopped"); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't stop sharing."); }
   };
+  if (view.k === "compete") return <CompeteHub sets={sets} onBack={() => setView({ k: "list" })} onOpen={(code) => setView({ k: "comp", code })} />;
+  if (view.k === "comp") return <CompetePlay code={view.code} onBack={() => setView({ k: "list" })} />;
   if (view.k === "results") return <Results set={view.set} onBack={() => setView({ k: "list" })} />;
   if (view.k === "shared") return <SharedSet code={view.code} onBack={() => setView({ k: "list" })} onSave={async (s) => { try { await save(s); toast.success("Saved to your sets"); setView({ k: "list" }); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } }} />;
   if (!uid && ready) return <p className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 text-sm shadow-[0_4px_0_var(--foreground)]">Log in to make your own question sets.</p>;
@@ -118,6 +121,9 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
         <PencilLine className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">Write your own</b><span className="text-sm text-muted-foreground">Type a question, four choices, tick the right one</span></span>
       </button>
     </div>
+    <button onClick={() => setView({ k: "compete" })} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-4 text-left text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)] transition hover:-translate-y-0.5 active:translate-y-1">
+      <Trophy className="size-8 shrink-0 text-[#e8b94a]" /><span className="flex-1"><b className="block text-lg leading-tight">Host a competition</b><span className="text-sm opacity-80">Pick a set, choose when it starts and ends, share the link. Everyone sees the leaderboard.</span></span><ChevronRight className="size-5 shrink-0" />
+    </button>
     <h2 className="mt-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Your sets</h2>
     {!ready ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
       : !sets.length ? <p className="rounded-2xl border-[1.5px] border-dashed border-foreground/40 p-5 text-sm text-muted-foreground">No sets yet. Make one from your class notes, or write your own questions.</p>
@@ -393,8 +399,10 @@ function Results({ set, onBack }: { set: QSet; onBack: () => void }) {
   </div>;
 }
 
-function PractiseRun({ set, secs = 0, onBack }: { set: QSet; secs?: number; onBack: () => void }) {
+export function PractiseRun({ set, secs = 0, onBack, onFinish }: { set: QSet; secs?: number; onBack: () => void; onFinish?: (score: number, total: number, ms: number) => void }) {
   const [order] = useState(() => [...set.questions].sort(() => Math.random() - 0.5));
+  const [t0] = useState(() => Date.now());
+  const [finished, setFinished] = useState(false);
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number>();
   const [score, setScore] = useState(0);
@@ -407,6 +415,7 @@ function PractiseRun({ set, secs = 0, onBack }: { set: QSet; secs?: number; onBa
     if (left <= 0) { setPicked(-1); return; }
     const t = setTimeout(() => setLeft((x) => x - 1), 1000); return () => clearTimeout(t);
   }, [left, picked, secs, q]);
+  if (!q && onFinish) { if (!finished) { setFinished(true); onFinish(score, order.length, Date.now() - t0); } return <p className="flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Saving your score…</p>; }
   if (!q) return <Done set={set} score={score} total={order.length} again={() => { setI(0); setScore(0); setPicked(undefined); }} onBack={onBack} />;
   const pick = (k: number) => { if (picked !== undefined) return; setPicked(k); if (k === q.a) setScore((s) => s + 1); };
   return <div className="grid gap-4">

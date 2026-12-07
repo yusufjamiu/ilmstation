@@ -221,6 +221,7 @@ if (typeof window !== "undefined") {
 /* remember a shared "My questions" set link (?set=AB12CD), even across login */
 if (typeof window !== "undefined") {
   try { const c = new URLSearchParams(window.location.search).get("set")?.toUpperCase() ?? ""; if (/^[A-Z0-9]{6}$/.test(c)) localStorage.setItem("iq_shared_set", c); } catch { /* ignore */ }
+  try { const c = new URLSearchParams(window.location.search).get("comp")?.toUpperCase() ?? ""; if (/^[A-Z0-9]{6}$/.test(c)) localStorage.setItem("iq_comp", c); } catch { /* ignore */ }
 }
 
 /* remember a promo code from a link (?code=USTADH30), even across sign-up */
