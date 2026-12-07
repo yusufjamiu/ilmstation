@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Check, ChevronDown, Globe } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -232,4 +232,77 @@ if (typeof window !== "undefined") {
 /* remember who invited this person (?ref=username), first invite wins */
 if (typeof window !== "undefined") {
   try { const r = (new URLSearchParams(window.location.search).get("ref") ?? "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 30); if (r && !localStorage.getItem("iq_ref")) localStorage.setItem("iq_ref", r); } catch { /* ignore */ }
+}
+
+/* ---------- auto-translate for newer screens (My questions, Competitions) ----------
+   English text on these screens that isn't in the dictionary yet is translated once by the server (cached),
+   saved on the phone, and added to the dictionary so the normal translator swaps it in.
+   People's own words (titles, questions, names) are marked data-no-translate and left alone. */
+const AT_SKIP = SKIP + ",input,select,option";
+const atOut = new Set<string>();
+const atAsked = new Set<string>();
+let atQueue = new Set<string>(); let atTimer: ReturnType<typeof setTimeout> | undefined;
+const atKey = (s: string) => s.trim().replace(/\d+/g, "{n}");
+function atLoad(lang: string) {
+  try { const c = JSON.parse(localStorage.getItem(`iq_ui_tr_${lang}`) ?? "{}") as Record<string, string>; if (Object.keys(c).length) { Object.values(c).forEach((v) => atOut.add(v)); addPhrases(lang, c); } } catch { /* ignore */ }
+}
+function atWant(t: string, lang: string): boolean {
+  const s = t.trim(); if (!s || s.length > 300 || !/[A-Za-z]{2}/.test(s) || /^https?:|@\w|^[\w.]+@/.test(s)) return false;
+  const k = atKey(s); if (atOut.has(s) || atOut.has(k) || atAsked.has(`${lang}|${k}`)) return false;
+  return !isKey(s);
+}
+async function atFlush(lang: string) {
+  const list = [...atQueue].slice(0, 60); atQueue = new Set([...atQueue].slice(60));
+  if (!list.length) return;
+  list.forEach((k) => atAsked.add(`${lang}|${k}`));
+  for (let i = 0; i < list.length; i += 30) {
+    try {
+      const r = await fetch("/api/translate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texts: list.slice(i, i + 30), lang, ui: true }) });
+      const j = (await r.json()) as { t?: Record<string, string> };
+      const got = j.t ?? {}; if (!Object.keys(got).length) continue;
+      Object.values(got).forEach((v) => atOut.add(v));
+      try { const c = JSON.parse(localStorage.getItem(`iq_ui_tr_${lang}`) ?? "{}") as Record<string, string>; localStorage.setItem(`iq_ui_tr_${lang}`, JSON.stringify({ ...c, ...got })); } catch { /* ignore */ }
+      addPhrases(lang, got);
+    } catch { /* try again next visit */ }
+  }
+  if (atQueue.size) atTimer = setTimeout(() => void atFlush(lang), 300);
+}
+function atScan(root: Element, lang: string) {
+  const add = (t: string) => { if (atWant(t, lang)) atQueue.add(atKey(t)); };
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n: Node | null;
+  while ((n = w.nextNode())) { const el = n.parentElement; if (!el || el.closest(AT_SKIP)) continue; add(n.nodeValue ?? ""); }
+  root.querySelectorAll("[placeholder],[aria-label]").forEach((el) => { if (el.closest("[data-no-translate]")) return; ["placeholder", "aria-label"].forEach((a) => { const v = el.getAttribute(a); if (v) add(v); }); });
+  if (atQueue.size) { clearTimeout(atTimer); atTimer = setTimeout(() => void atFlush(lang), 400); }
+}
+/** Wrap a screen: its English text is auto-translated into the app language. */
+export function AutoTranslate({ children }: { children: React.ReactNode }) {
+  const { lang } = useLanguage();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (lang === "en" || !ref.current) return undefined;
+    atLoad(lang);
+    const el = ref.current; atScan(el, lang);
+    const o = new MutationObserver(() => { clearTimeout(atTimer); atTimer = setTimeout(() => atScan(el, lang), 250); });
+    o.observe(el, { subtree: true, childList: true, characterData: true });
+    return () => o.disconnect();
+  }, [lang]);
+  return <div ref={ref}>{children}</div>;
+}
+
+/** For share cards drawn on a canvas: translate a list of English phrases into the app language (dictionary, then the server). */
+export async function cardWords(list: string[]): Promise<(s: string, v?: Record<string, string | number>) => string> {
+  const lang = read();
+  const fill = (s: string, v: Record<string, string | number> = {}) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k] ?? ""));
+  if (lang === "en") return fill;
+  atLoad(lang);
+  const D = DICT as Record<string, Record<string, string>>;
+  const miss = list.filter((s) => !D[s]?.[lang]);
+  if (miss.length) {
+    try {
+      const r = await fetch("/api/translate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texts: miss, lang, ui: true }) });
+      const got = ((await r.json()) as { t?: Record<string, string> }).t ?? {};
+      if (Object.keys(got).length) { addPhrases(lang, got); try { const c = JSON.parse(localStorage.getItem(`iq_ui_tr_${lang}`) ?? "{}") as Record<string, string>; localStorage.setItem(`iq_ui_tr_${lang}`, JSON.stringify({ ...c, ...got })); } catch { /* ignore */ } }
+    } catch { /* English then */ }
+  }
+  return (s, v) => fill(D[s]?.[lang] ?? s, v);
 }

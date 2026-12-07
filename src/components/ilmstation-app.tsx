@@ -22,7 +22,7 @@ import { auth as yAuth, db as yDb } from "@/lib/firebase";
 import { useLanguage as useAppLang, useLiveLanguages as useLiveAppLangs, type Lang as AppLang } from "@/components/language";
 import { NotifyCard, NotifyPrompt } from "@/components/notify";
 import { InboxBadge, InboxDialog, useInbox } from "@/components/inbox";
-import { LanguageSelect } from "@/components/language";
+import { AutoTranslate, LanguageSelect } from "@/components/language";
 import { InstallBanner, InstallCard } from "@/components/install-app";
 import { DeleteMyAccount, MyCustomPlans, QuoteButton } from "@/components/premium";
 import { consumeFeature } from "@/components/premium";
@@ -234,9 +234,9 @@ export function IlmStationApp() {
         {!isKid && <PremiumEnded go={selectScreen} />}
         {screen === "kidgames" && <KidGames />}
         {screen === "games" && <AdultGames />}
-        {screen === "myquiz" && <Frame eyebrow="Play & learn" title="My questions"><MyQuestions
+        {screen === "myquiz" && <Frame eyebrow="Play & learn" title="My questions"><AutoTranslate><MyQuestions
           onHalaqah={(t) => { try { localStorage.setItem("iq_halaqah_topic", t); } catch { /* ignore */ } selectScreen("halaqah"); }}
-          onChallenge={(t) => { try { localStorage.setItem("iq_challenge_topic", t); } catch { /* ignore */ } selectScreen("challenge"); }} /></Frame>}
+          onChallenge={(t) => { try { localStorage.setItem("iq_challenge_topic", t); } catch { /* ignore */ } selectScreen("challenge"); }} /></AutoTranslate></Frame>}
         {screen === "play" && <PlayScreen go={selectScreen} onShare={openShare} />}
         {screen === "quests" && <QuestScreen onShare={openShare} />}
         {screen === "hifz" && <QuranScreen />}

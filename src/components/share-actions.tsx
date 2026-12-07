@@ -1,3 +1,4 @@
+import { cardWords } from "@/components/language";
 import { useState } from "react";
 import { Copy, Image as ImageIcon, Link2, Share2 } from "lucide-react";
 import { toast } from "sonner";
@@ -275,7 +276,7 @@ async function groupImage(gi: GroupInfo): Promise<Blob | null> {
   } catch { return null; }
 }
 /* Daily challenge card: same IlmStation look as the duel card (paper, ink outlines, hard shadows). */
-export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number; mine?: boolean; label?: string; note?: string; xp?: boolean }; // label/note/xp: reuse the card for other quizzes (My questions)
+export type DailyInfo = { score: number; total: number; streak: number; name?: string; rank?: number; mine?: boolean; label?: string; note?: string; xp?: boolean; by?: string }; // label/note/xp: reuse the card for other quizzes (My questions)
 const DCT: Record<string, Record<string, string>> = {
   daily: { en: "DAILY CHALLENGE", ar: "تحدي اليوم", fr: "DÉFI DU JOUR", ur: "آج کا چیلنج", ha: "ƘALUBALEN YAU", id: "TANTANGAN HARIAN", tl: "HAMON NGAYON", bn: "আজকের চ্যালেঞ্জ", ms: "CABARAN HARIAN", yo: "ÌPÈNIJÀ ÒNÍ", ig: "IHE ỊMA AKA TAA" },
   got: { en: "I got", ar: "نتيجتي", fr: "J'ai eu", ur: "میرا اسکور", ha: "Na samu", id: "Skorku", tl: "Nakuha ko", bn: "আমি পেয়েছি", ms: "Skor saya", yo: "Mo gba", ig: "Enwetara m" },
@@ -289,6 +290,7 @@ const DCT: Record<string, Record<string, string>> = {
 const dct = (k: string, lang: string, v: Record<string, string | number> = {}) => (DCT[k]?.[lang] ?? DCT[k]?.en ?? dt(k, lang, v)).replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? ""));
 async function dailyImage(d: DailyInfo): Promise<Blob | null> {
   try {
+    const qt = d.label ? await cardWords(["Quiz by {name}", "My questions"]) : (x: string) => x;
     const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
     const SANS = rtl ? "'Noto Naskh Arabic', Amiri, Tahoma, sans-serif" : lang === "bn" ? "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif" : "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -330,7 +332,7 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
     const n = Math.min(d.total, 12), s = 46, gap = 62, w0 = (n - 1) * gap;
     for (let i = 0; i < n; i++) { const bx = W / 2 - w0 / 2 + i * gap - s / 2; const by = top + 410; rr(x, bx + 4, by + 4, s, s, 10); x.fillStyle = INK; x.fill(); rr(x, bx, by, s, s, 10); x.fillStyle = i < d.score ? DEEP : CREAM; x.fill(); x.lineWidth = 4; x.strokeStyle = INK; x.stroke();
       if (i < d.score) { x.strokeStyle = CREAM; x.lineWidth = 5; x.beginPath(); x.moveTo(bx + 12, by + 24); x.lineTo(bx + 20, by + 32); x.lineTo(bx + 34, by + 15); x.stroke(); } }
-    x.fillStyle = "rgba(28,26,23,0.75)"; const sub = d.note || dct("mixed", lang); fitFont(x, sub, bw - 80, 26, "600", SANS); x.fillText(sub, W / 2, top + 505);
+    x.fillStyle = "rgba(28,26,23,0.75)"; const sub = d.label ? (d.by ? qt("Quiz by {name}", { name: d.by }) : qt("My questions")) : d.note || dct("mixed", lang); fitFont(x, sub, bw - 80, 26, "600", SANS); x.fillText(sub, W / 2, top + 505);
 
     // streak badge hanging off the bottom of the box
     if (d.streak > 0) {
@@ -350,6 +352,8 @@ async function dailyImage(d: DailyInfo): Promise<Blob | null> {
 export type BoardInfo = { title: string; host?: string; ended: boolean; players: number; rows: { name: string; score: number; total: number; ms: number; bonus?: number }[]; from?: number; prize?: string }; // from: a later page (e.g. 11 = places 11–20), list only
 async function boardImage(d: BoardInfo): Promise<Blob | null> {
   try {
+    const t = await cardWords(["Final results", "Live leaderboard", "Competition", "Hosted by {name}", "{n} players", "1 player", "Places {a}–{b}", "No players yet"]);
+    const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
     const SANS = "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
     const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
@@ -364,19 +368,19 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
     x.textBaseline = "middle";
     box(70, 60, 86, 86, 16, INK, 0); x.textAlign = "center"; x.fillStyle = CREAM; x.font = `bold 56px ${SERIF}`; x.fillText("I", 113, 105); x.fillStyle = GOLD; x.fillRect(96, 128, 34, 5);
     x.textAlign = "left"; x.fillStyle = INK; x.font = `48px ${SERIF}`; x.fillText("IlmStation", 176, 104);
-    const tag = d.ended ? "FINAL RESULTS" : "LIVE LEADERBOARD"; x.font = `bold 26px ${SANS}`; const tw = x.measureText(tag).width + 44;
+    const tag = (d.ended ? t("Final results") : t("Live leaderboard")).toLocaleUpperCase(lang); x.font = `bold 26px ${SANS}`; const tw = x.measureText(tag).width + 44;
     x.save(); x.translate(W - 70 - tw / 2, 104); x.rotate(0.04); box(-tw / 2, -28, tw, 56, 28, d.ended ? GOLD : CREAM, 5); x.textAlign = "center"; x.fillStyle = INK; x.fillText(tag, 0, 1); x.restore();
-    x.textAlign = "center"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.fillText("🏆 COMPETITION", W / 2, 210);
+    x.textAlign = "center"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.direction = rtl ? "rtl" : "ltr"; x.fillText(`🏆 ${t("Competition").toLocaleUpperCase(lang)}`, W / 2, 210);
     fitFont(x, d.title, W - 160, 76, "normal", SERIF); x.fillText(d.title, W / 2, 275);
-    x.fillStyle = "rgba(28,26,23,0.65)"; const hl = [d.host ? `Hosted by ${d.host}` : "", `${d.players} player${d.players === 1 ? "" : "s"}`, d.prize ? `💰 ${d.prize}` : ""].filter(Boolean).join("  ·  "); fitFont(x, hl, W - 120, 28, "600", SANS); x.fillText(hl, W / 2, 330);
+    x.fillStyle = "rgba(28,26,23,0.65)"; const hl = [d.host ? t("Hosted by {name}", { name: d.host }) : "", d.players === 1 ? t("1 player") : t("{n} players", { n: d.players }), d.prize ? `💰 ${d.prize}` : ""].filter(Boolean).join("  ·  "); fitFont(x, hl, W - 120, 28, "600", SANS); x.fillText(hl, W / 2, 330);
     if (d.from && d.from > 1) { // a later page: places from…from+9 as a list
-      x.fillStyle = INK; x.font = `bold 40px ${SANS}`; x.fillText(`Places ${d.from}–${d.from + d.rows.length - 1}`, W / 2, 410);
-      let yy = 470; box(90, yy, W - 180, d.rows.length * 64 + 30, 24, CREAM, 8); yy += 47;
+      x.fillStyle = INK; x.font = `bold 40px ${SANS}`; x.fillText(t("Places {a}–{b}", { a: d.from, b: d.from + d.rows.length - 1 }), W / 2, 410);
+      x.direction = "ltr"; let yy = 470; box(90, yy, W - 180, d.rows.length * 64 + 30, 24, CREAM, 8); yy += 47;
       d.rows.forEach((r, k) => { x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(String(d.from! + k), 125, yy); fitFont(x, r.name, 500, 32, "600", SANS); x.fillText(r.name, 205, yy);
         x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText((r.bonus ? `+${r.bonus}🎁  ` : "") + time(r.ms), W - 270, yy); x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 125, yy); yy += 64; });
-      x.textAlign = "center"; const cta2 = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const cw2 = x.measureText(cta2).width + 90;
+      x.textAlign = "center"; const cta2 = dt("play", lang); x.font = `bold 34px ${SANS}`; const cw2 = x.measureText(cta2).width + 90;
       box(W / 2 - cw2 / 2, H - 150, cw2, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta2, W / 2, H - 109);
-      x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 40);
+      x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toLocaleUpperCase(lang), W / 2, H - 40);
       return await new Promise<Blob | null>((res) => cv.toBlob((b) => res(b), "image/png"));
     }
     // podium: 2nd, 1st, 3rd
@@ -388,22 +392,24 @@ async function boardImage(d: BoardInfo): Promise<Blob | null> {
       if (r) { fitFont(x, r.name, pw - 20, 34, "bold", SANS); x.fillText(r.name, X + pw / 2, base - p.h - 72); x.font = `600 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.7)"; x.fillText((r.bonus ? `+${r.bonus}🎁 · ` : "") + time(r.ms), X + pw / 2, base - p.h - 36); }
       x.fillStyle = INK; x.font = `${p.i === 0 ? 90 : 72}px ${SERIF}`; x.fillText(r ? `${r.score}/${r.total}` : "—", X + pw / 2, base - p.h / 2 + 4); });
     // 4th–10th
-    const rest = d.rows.slice(3, 10); let y = base + 40;
+    x.direction = "ltr"; const rest = d.rows.slice(3, 10); let y = base + 40;
     if (rest.length) { box(90, y, W - 180, rest.length * 52 + 26, 24, CREAM, 8); y += 39;
       rest.forEach((r, k) => { x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 30px ${SANS}`; x.fillText(String(k + 4), 130, y); fitFont(x, r.name, 520, 30, "600", SANS); x.fillText(r.name, 190, y);
         x.textAlign = "right"; x.font = `500 24px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.6)"; x.fillText((r.bonus ? `+${r.bonus}🎁  ` : "") + time(r.ms), W - 270, y); x.fillStyle = INK; x.font = `bold 32px ${SANS}`; x.fillText(`${r.score}/${r.total}`, W - 130, y); y += 52; }); }
-    else if (!d.rows.length) { x.textAlign = "center"; x.fillStyle = INK; x.font = `600 32px ${SANS}`; x.fillText("No players yet", W / 2, base + 90); }
-    x.textAlign = "center"; const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const cw = x.measureText(cta).width + 90;
+    else if (!d.rows.length) { x.textAlign = "center"; x.fillStyle = INK; x.font = `600 32px ${SANS}`; x.fillText(t("No players yet"), W / 2, base + 90); }
+    x.direction = rtl ? "rtl" : "ltr"; x.textAlign = "center"; const cta = dt("play", lang); x.font = `bold 34px ${SANS}`; const cw = x.measureText(cta).width + 90;
     box(W / 2 - cw / 2, H - 150, cw, 80, 40, GREEN, 8); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 109);
-    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 40);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 24px ${SANS}`; x.fillText(dt("tag", lang).toLocaleUpperCase(lang), W / 2, H - 40);
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }
 
 /* Competition invite card: what it is, when, and the code to join. */
-export type InviteInfo = { url: string; title: string; host?: string; code: string; count: number; secs: number; startAt: number; endAt: number; bonus?: string; players?: number; prize?: string };
+export type InviteInfo = { url: string; title: string; host?: string; code: string; count: number; secs: number; startAt: number; endAt: number; bonusPer?: number; players?: number; prize?: string };
 async function inviteImage(d: InviteInfo): Promise<Blob | null> {
   try {
+    const t = await cardWords(["You're invited", "Quiz competition", "Hosted by {name}", "{n} questions", "{n}s each", "+{n} per friend", "Prize", "Starts {when}", "Ends {when}", "Live now!", "Live now · ends {when}", "Starts {start} · ends {end}", "Scan to join", "with your phone,", "or tap the link", "in the post"]);
+    const lang = duelLang(); const rtl = lang === "ar" || lang === "ur";
     const W = 1080, H = 1350;
     const SANS = "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
     const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
@@ -412,30 +418,30 @@ async function inviteImage(d: InviteInfo): Promise<Blob | null> {
     const x = cv.getContext("2d"); if (!x) return null;
     try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* ignore */ }
     const box = (X: number, Y: number, w: number, h: number, r: number, fill: string, sh = 10) => { rr(x, X + sh, Y + sh, w, h, r); x.fillStyle = INK; x.fill(); rr(x, X, Y, w, h, r); x.fillStyle = fill; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke(); };
-    const when = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    const when = (ms: number) => { try { return new Date(ms).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return new Date(ms).toLocaleString(); } };
     x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
     x.fillStyle = "rgba(28,26,23,0.09)"; for (let yy = 24; yy < H; yy += 36) for (let xx = 24; xx < W; xx += 36) { x.beginPath(); x.arc(xx, yy, 2.2, 0, Math.PI * 2); x.fill(); }
     x.textBaseline = "middle";
     box(70, 60, 86, 86, 16, INK, 0); x.textAlign = "center"; x.fillStyle = CREAM; x.font = `bold 56px ${SERIF}`; x.fillText("I", 113, 105); x.fillStyle = GOLD; x.fillRect(96, 128, 34, 5);
     x.textAlign = "left"; x.fillStyle = INK; x.font = `48px ${SERIF}`; x.fillText("IlmStation", 176, 104);
-    const tag = "YOU'RE INVITED"; x.font = `bold 26px ${SANS}`; const tw = x.measureText(tag).width + 44;
+    const tag = t("You're invited").toLocaleUpperCase(lang); x.font = `bold 26px ${SANS}`; const tw = x.measureText(tag).width + 44;
     x.save(); x.translate(W - 70 - tw / 2, 104); x.rotate(0.04); box(-tw / 2, -28, tw, 56, 28, GOLD, 5); x.textAlign = "center"; x.fillStyle = INK; x.fillText(tag, 0, 1); x.restore();
     // big green card
     box(80, 200, W - 160, 640, 40, DEEP, 14);
-    x.textAlign = "center"; x.fillStyle = GOLD; x.font = `bold 32px ${SANS}`; x.fillText("🏆 QUIZ COMPETITION", W / 2, 270);
+    x.textAlign = "center"; x.fillStyle = GOLD; x.font = `bold 32px ${SANS}`; x.direction = rtl ? "rtl" : "ltr"; x.fillText(`🏆 ${t("Quiz competition").toLocaleUpperCase(lang)}`, W / 2, 270);
     x.fillStyle = CREAM; const lines = (() => { x.font = `92px ${SERIF}`; const words = d.title.split(/\s+/); const out: string[] = []; let cur = ""; for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (x.measureText(t).width > W - 260 && cur) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out.slice(0, 2); })();
     lines.forEach((l, i) => { fitFont(x, l, W - 260, 92, "normal", SERIF); x.fillText(l, W / 2, (lines.length > 1 ? 365 : 400) + i * 92); });
-    x.font = `600 30px ${SANS}`; x.fillStyle = "rgba(253,248,236,0.8)"; if (d.host) x.fillText(`Hosted by ${d.host}`, W / 2, 530);
-    const chips = [`${d.count} questions`, `${d.secs}s each`, ...(d.bonus ? [d.bonus] : [])];
+    x.font = `600 30px ${SANS}`; x.fillStyle = "rgba(253,248,236,0.8)"; if (d.host) x.fillText(t("Hosted by {name}", { name: d.host }), W / 2, 530);
+    const chips = [t("{n} questions", { n: d.count }), t("{n}s each", { n: d.secs }), ...(d.bonusPer ? [`🎁 ${t("+{n} per friend", { n: d.bonusPer })}`] : [])];
     x.font = `bold 28px ${SANS}`; const cw = chips.map((c) => x.measureText(c).width + 44); const tot = cw.reduce((a, b) => a + b, 0) + (chips.length - 1) * 16; let cx = W / 2 - tot / 2;
     chips.forEach((c, i) => { rr(x, cx, 580, cw[i]!, 56, 28); x.strokeStyle = CREAM; x.lineWidth = 3; x.stroke(); x.fillStyle = CREAM; x.fillText(c, cx + cw[i]! / 2, 609); cx += cw[i]! + 16; });
     if (d.prize) { // prize ribbon
-      x.font = `bold 40px ${SANS}`; const pt = `💰 Prize: ${d.prize}`; fitFont(x, pt, W - 340, 40, "bold", SANS); const pw2 = Math.min(W - 270, x.measureText(pt).width + 60);
+      x.font = `bold 40px ${SANS}`; const pt = `💰 ${t("Prize")}: ${d.prize}`; fitFont(x, pt, W - 340, 40, "bold", SANS); const pw2 = Math.min(W - 270, x.measureText(pt).width + 60);
       x.save(); x.translate(W / 2, 690); x.rotate(-0.02); box(-pw2 / 2, -36, pw2, 72, 36, GOLD, 6); x.fillStyle = INK; x.fillText(pt, 0, 2); x.restore();
-      x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(`${Date.now() < d.startAt ? `Starts ${when(d.startAt)}` : "Live now"} · ends ${when(d.endAt)}`, W / 2, 775);
+      x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(Date.now() < d.startAt ? t("Starts {start} · ends {end}", { start: when(d.startAt), end: when(d.endAt) }) : t("Live now · ends {when}", { when: when(d.endAt) }), W / 2, 775);
     } else {
-    x.fillStyle = GOLD; x.font = `bold 34px ${SANS}`; x.fillText(Date.now() < d.startAt ? `Starts ${when(d.startAt)}` : "Live now!", W / 2, 700);
-    x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(`Ends ${when(d.endAt)}`, W / 2, 755);
+    x.fillStyle = GOLD; x.font = `bold 34px ${SANS}`; x.fillText(Date.now() < d.startAt ? t("Starts {when}", { when: when(d.startAt) }) : t("Live now!"), W / 2, 700);
+    x.fillStyle = CREAM; x.font = `600 28px ${SANS}`; x.fillText(t("Ends {when}", { when: when(d.endAt) }), W / 2, 755);
     }
     // QR code: scan with the phone camera to open the competition
     const QR = 250, qy = 872;
@@ -445,12 +451,12 @@ async function inviteImage(d: InviteInfo): Promise<Blob | null> {
       const q = document.createElement("canvas"); await toCanvas(q, d.url, { width: QR, margin: 0, color: { dark: INK, light: "#ffffff" }, errorCorrectionLevel: "M" });
       x.drawImage(q, qx, qy + 22, QR, QR);
     } catch { x.fillStyle = INK; x.font = `bold 60px ${SANS}`; x.fillText(d.code, qx + QR / 2, qy + 22 + QR / 2); }
-    x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.fillText("Scan to join", qx + QR + 60, qy + 115);
-    x.font = `600 26px ${SANS}`; x.fillStyle = "rgba(28,26,23,0.65)"; x.fillText("with your phone,", qx + QR + 60, qy + 157); x.fillText("or tap the link", qx + QR + 60, qy + 197); x.fillText("in the post", qx + QR + 60, qy + 237); 
+    x.textAlign = "left"; x.fillStyle = INK; x.font = `bold 34px ${SANS}`; x.direction = "ltr"; const sj = [t("Scan to join"), t("with your phone,"), t("or tap the link"), t("in the post")]; fitFont(x, sj[0]!, W - (qx + QR + 60) - 40, 34, "bold", SANS); x.fillText(sj[0]!, qx + QR + 60, qy + 115);
+    x.fillStyle = "rgba(28,26,23,0.65)"; [sj[1]!, sj[2]!, sj[3]!].forEach((l, k) => { fitFont(x, l, W - (qx + QR + 60) - 40, 26, "600", SANS); x.fillText(l, qx + QR + 60, qy + 157 + k * 40); }); 
     x.textAlign = "center";
-    const cta = "Play on ilmstation.com"; x.font = `bold 34px ${SANS}`; const bw = x.measureText(cta).width + 90;
+    x.direction = rtl ? "rtl" : "ltr"; const cta = dt("play", lang); x.font = `bold 34px ${SANS}`; const bw = x.measureText(cta).width + 90;
     box(W / 2 - bw / 2, H - 125, bw, 70, 35, GREEN, 7); x.fillStyle = CREAM; x.fillText(cta, W / 2, H - 89);
-    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 22px ${SANS}`; x.fillText("SEEK · LEARN · GROW", W / 2, H - 28);
+    x.fillStyle = "rgba(28,26,23,0.6)"; x.font = `600 22px ${SANS}`; x.fillText(dt("tag", lang).toLocaleUpperCase(lang), W / 2, H - 28);
     return await new Promise<Blob | null>((r) => cv.toBlob((b) => r(b), "image/png"));
   } catch { return null; }
 }

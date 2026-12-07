@@ -77,7 +77,7 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
       <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Host a competition</p>
       <h2 className="mt-1 font-serif text-3xl">New competition</h2>
       {!usable.length ? <p className="mt-3 text-sm">Make a set with at least 3 questions first, then come back here.</p> : <div className="mt-4 grid gap-3 text-[#1c1a17]">
-        <label className="text-sm font-semibold text-[#fdf8ec]">Questions from<select value={setId} onChange={(e) => setSetId(e.target.value)} className={field + " text-foreground"}>{usable.map((s) => <option key={s.id} value={s.id}>{s.title || "Untitled set"} · {s.questions.length} questions</option>)}</select></label>
+        <label className="text-sm font-semibold text-[#fdf8ec]">Questions from<select data-no-translate value={setId} onChange={(e) => setSetId(e.target.value)} className={field + " text-foreground"}>{usable.map((s) => <option key={s.id} value={s.id}>{s.title || "Untitled set"} · {s.questions.length} questions</option>)}</select></label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-semibold text-[#fdf8ec]">Starts<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} className={field + " text-foreground"} /></label>
           <label className="text-sm font-semibold text-[#fdf8ec]">Ends<input type="datetime-local" value={end} min={start} onChange={(e) => setEnd(e.target.value)} className={field + " text-foreground"} /></label>
@@ -121,7 +121,7 @@ export function CompeteHub({ sets, onBack, onOpen }: { sets: QSet[]; onBack: () 
     {mine === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
       : !mine.length ? <p className="rounded-2xl border-[1.5px] border-dashed border-foreground/40 p-5 text-sm text-muted-foreground">None yet.</p>
       : <ul className="grid gap-3">{mine.map((c) => { const st = now < c.startAt ? `Starts in ${left(c.startAt - now)}` : now < c.endAt ? `Live · ends in ${left(c.endAt - now)}` : "Ended"; return <li key={c.code} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
-        <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(c.code)}><b className="block truncate">{c.title}</b><small className={cn("font-semibold", now >= c.startAt && now < c.endAt ? "text-[#2f7352]" : "text-muted-foreground")}>{st} · {c.count} questions</small></button>
+        <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(c.code)}><b className="block truncate" data-no-translate>{c.title}</b><small className={cn("font-semibold", now >= c.startAt && now < c.endAt ? "text-[#2f7352]" : "text-muted-foreground")}>{st} · {c.count} questions</small></button>
         <Button size="sm" variant="ghost" aria-label="Share" onClick={() => void shareComp(c.title, c.code)}><Share2 /></Button>
         <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${c.title}” and its leaderboard?`)) void api({ action: "delete", code: c.code }).then(load).catch((e) => toast.error(String(e.message ?? e))); }}><Trash2 /></Button>
       </li>; })}</ul>}
@@ -164,9 +164,9 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
   return <div className="grid gap-4">
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-[#1f4d3a] p-5 text-[#fdf8ec] shadow-[0_4px_0_var(--foreground)]">
-      <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> Competition{c.host ? ` · by ${c.host}` : ""}</p>
-      <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{c.title}</h2>
-      {c.prize && <p className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[#e8b94a] px-3 py-1.5 font-bold text-[#1c1a17]">💰 Prize: {prizeText(c.prize)}</p>}
+      <p className="flex items-center gap-2 text-xs font-bold uppercase text-[#e8b94a]"><Trophy className="size-4" /> <span>Competition</span>{c.host && <span data-no-translate> · {c.host}</span>}</p>
+      <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto" data-no-translate>{c.title}</h2>
+      {c.prize && <p className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[#e8b94a] px-3 py-1.5 font-bold text-[#1c1a17]">💰 <span>Prize</span>: <span data-no-translate>{prizeText(c.prize)}</span></p>}
       <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">{[`${c.count} questions`, `⏱ ${c.secs}s each`, c.oneTry ? "One try" : "Best score counts", `${c.players} player${c.players === 1 ? "" : "s"}`].filter(Boolean).map((t) => <span key={t} className="rounded-full border-[1.5px] border-[#fdf8ec]/70 px-2.5 py-0.5">{t}</span>)}</div>
       {c.invite && status !== "ended" && <p className="mt-3 text-xs">🎁 Invite bonus: share your own link with the Invite button. Each friend who joins and plays gives you +{c.invite.per} (up to +{c.invite.max}).</p>}
       {c.realNames && status !== "ended" && !played && <p className="mt-3 text-xs">ℹ️ The host shows real names: your name will appear on the leaderboard.</p>}
@@ -182,7 +182,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
     </section>
     {status !== "ended" && <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
       <button type="button" onClick={() => setCard(!card)} className="flex w-full items-center justify-between text-left"><span><b className="block font-serif text-2xl">📣 Invite card</b><small className="text-muted-foreground">A picture with the name, time and join code, to post anywhere</small></span><span className="text-sm font-bold">{card ? "Hide" : "Open"}</span></button>
-      {card && <div className="mt-3"><ShareActions card={{ invite: { url: link(c.code, c.invite ? me : undefined), title: c.title, host: c.host, code: c.code, count: c.count, secs: c.secs, startAt: c.startAt, endAt: c.endAt, bonus: c.invite ? `🎁 +${c.invite.per} per friend` : undefined, prize: c.prize ? prizeText(c.prize) : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Join",
+      {card && <div className="mt-3"><ShareActions card={{ invite: { url: link(c.code, c.invite ? me : undefined), title: c.title, host: c.host, code: c.code, count: c.count, secs: c.secs, startAt: c.startAt, endAt: c.endAt, bonusPer: c.invite?.per, prize: c.prize ? prizeText(c.prize) : undefined }, eyebrow: "Competition", headline: c.title, sub: "", cta: "Join",
         text: `🏆 Join the quiz competition “${c.title}” on IlmStation!${c.prize ? ` 💰 Prize: ${prizeText(c.prize)}.` : ""} ${status === "soon" ? `Starts ${when(c.startAt)}` : "Live now"} — ends ${when(c.endAt)}. 👉 ${link(c.code, c.invite ? me : undefined)}` }} /></div>}
     </section>}
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
@@ -196,7 +196,7 @@ export function CompetePlay({ code, onBack }: { code: string; onBack: () => void
         : <ol className="mt-3 grid max-h-[60vh] gap-1.5 overflow-y-auto pe-1">{c.rows.map((r, k) => <li key={r.uid} className={cn("flex items-center gap-3 rounded-xl border-[1.5px] border-foreground px-3 py-2", r.uid === me && "bg-primary text-[#1c1a17]")}>
           <span className="w-7 text-center font-bold">{k === 0 ? "🥇" : k === 1 ? "🥈" : k === 2 ? "🥉" : k + 1}</span>
           {(() => { const top = real?.[r.uid] || r.name; const under = real?.[r.uid] ? r.name : r.user; // real name on top, @username under it
-            return <span className="min-w-0 flex-1 truncate font-semibold">{top}{r.uid === me ? " (you)" : ""}{under && <small className="block truncate font-normal opacity-75">{under}</small>}</span>; })()}
+            return <span data-no-translate className="min-w-0 flex-1 truncate font-semibold">{top}{r.uid === me ? " (you)" : ""}{under && <small className="block truncate font-normal opacity-75">{under}</small>}</span>; })()}
           <span className="font-mono text-xs opacity-75">{time(r.ms)}</span><b className="font-mono">{r.score}/{r.total}</b>{!!r.bonus && <span className="rounded-full bg-[#e8b94a] px-1.5 text-xs font-bold text-[#1c1a17]">+{r.bonus} 🎁</span>}
         </li>)}</ol>}
       {c.rows.length > 0 && <div className="mt-4 border-t-[1.5px] border-dashed border-foreground/40 pt-4">

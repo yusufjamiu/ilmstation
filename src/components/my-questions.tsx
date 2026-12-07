@@ -128,10 +128,10 @@ export function MyQuestions({ onHalaqah, onChallenge }: { onHalaqah?: (topic: st
     {!ready ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
       : !sets.length ? <p className="rounded-2xl border-[1.5px] border-dashed border-foreground/40 p-5 text-sm text-muted-foreground">No sets yet. Make one from your class notes, or write your own questions.</p>
       : <ul className="grid gap-3">{sets.map((s) => <li key={s.id} className="rounded-2xl border-[1.5px] border-foreground bg-background p-4 shadow-[0_4px_0_var(--foreground)]">
-        <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg">{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions{s.secs ? ` · ⏱ ${s.secs}s` : ""} · {s.from === "doc" ? "made from notes" : s.from === "import" ? "uploaded questions" : s.from === "shared" ? `shared${s.by ? ` by ${s.by}` : ""}` : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
+        <div className="flex items-start justify-between gap-3"><span className="min-w-0"><b className="block truncate text-lg" data-no-translate>{s.title || "Untitled set"}</b><small className="text-muted-foreground">{s.questions.length} questions{s.secs ? ` · ⏱ ${s.secs}s` : ""} · {s.from === "doc" ? "made from notes" : s.from === "import" ? "uploaded questions" : s.from === "shared" ? `shared${s.by ? ` by ${s.by}` : ""}` : "written by you"} · {new Date(s.at).toLocaleDateString()}</small></span>
           <span className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setView({ k: "edit", set: s })}><PencilLine /></Button>
             <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete “${s.title || "this set"}”?${s.shareCode ? " Its shared link will stop working." : ""}`)) { if (s.shareCode) void apiSet({ action: "unshare", code: s.shareCode }).catch(() => {}); void remove(s.id); } }}><Trash2 /></Button></span></div>
-        {(() => { const t = topicsOf(s); return t.length > 1 ? <div className="mt-2 flex flex-wrap gap-1.5">{t.map(([name, n]) => <span key={name} className="rounded-full border border-foreground/40 px-2 py-0.5 text-xs font-semibold">{name} · {n}</span>)}</div> : null; })()}
+        {(() => { const t = topicsOf(s); return t.length > 1 ? <div className="mt-2 flex flex-wrap gap-1.5" data-no-translate>{t.map(([name, n]) => <span key={name} className="rounded-full border border-foreground/40 px-2 py-0.5 text-xs font-semibold">{name} · {n}</span>)}</div> : null; })()}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setView({ k: "play", set: s })}><Play /> Practise</Button>
           {onChallenge && <Button size="sm" variant="outline" onClick={() => onChallenge(setTopic(s))}><Swords /> Challenge a friend</Button>}
@@ -159,7 +159,7 @@ function SharedSet({ code, onBack, onSave }: { code: string; onBack: () => void;
     <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 text-[#1c1a17] shadow-[0_4px_0_var(--foreground)]">
       <p className="text-xs font-bold uppercase">Shared quiz</p>
       {err ? <p className="mt-2 font-semibold">{err}</p> : !data ? <p className="mt-2 flex items-center gap-2"><Loader2 className="size-4 animate-spin" /> Opening…</p> : <>
-        <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto">{data.title}</h2>
+        <h2 className="mt-1 font-serif text-4xl leading-tight" dir="auto" data-no-translate>{data.title}</h2>
         <p className="mt-1 text-sm">{data.questions.length} questions{data.secs ? ` · ⏱ ${data.secs}s each` : ""}{data.owner ? ` · from ${data.owner}` : ""}</p>
         <div className="mt-5 flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setPlay(true)}><Play /> Practise</Button>
@@ -333,7 +333,7 @@ function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
   const [topic, setTopicPick] = useState<string | null>(topics.length > 1 ? null : "");
   const [secs, setSecs] = useState<number | null>(set.secs ?? null); // time per question (0 = no timer): the set's own, or asked first
   if (secs === null) return <div className="grid gap-4">
-    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> <span data-no-translate>{set.title}</span></button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
       <h2 className="font-serif text-3xl">Timer?</h2>
       <p className="mt-1 text-sm text-muted-foreground">Time for each question.</p>
@@ -345,7 +345,7 @@ function Practise({ set, onBack }: { set: QSet; onBack: () => void }) {
     </section>
   </div>;
   if (topic === null) return <div className="grid gap-4">
-    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>
+    <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> <span data-no-translate>{set.title}</span></button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
       <h2 className="font-serif text-3xl">Which topic?</h2>
       <div className="mt-4 grid gap-2">
@@ -363,13 +363,13 @@ function Done({ set, score, total, again, onBack }: { set: QSet; score: number; 
   const myName = account?.username ? `@${account.username}` : (account?.name ?? "").split(" ")[0] || undefined;
   useEffect(() => { if (sent || !set.srcCode || !auth.currentUser) return; setSent(true); void apiSet({ action: "result", code: set.srcCode, score, total }).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <section className="rounded-2xl border-[1.5px] border-foreground bg-primary p-6 text-center text-[#1c1a17] shadow-[0_4px_0_var(--foreground)]">
-    <p className="text-xs font-bold uppercase">{set.title}</p>
+    <p className="text-xs font-bold uppercase" data-no-translate>{set.title}</p>
     <p className="mt-2 font-serif text-6xl">{score} / {total}</p>
     <p className="mt-1 text-sm">{score === total ? "Perfect! Maa shaa Allah." : score >= total / 2 ? "Well done — go again to get them all." : "Keep going — practice makes it stick."}</p>
     {set.srcCode && auth.currentUser && <p className="mt-1 text-xs">Your score was sent to {set.by || "the teacher"}.</p>}
     <div className="mt-5 flex justify-center gap-2"><Button variant="secondary" onClick={again}><Play /> Again</Button><Button variant="outline" className="bg-white text-[#1c1a17]" onClick={onBack}>Done</Button></div>
     <div className="mt-5 border-t-[1.5px] border-dashed border-[#1c1a17]/40 pt-4 text-start">
-      <ShareActions card={{ daily: { score, total, streak: 0, name: myName, mine: true, label: set.title.toUpperCase(), note: set.by ? `Quiz by ${set.by}` : "My questions", xp: false }, eyebrow: set.title, headline: `${score}/${total}`, sub: set.by ? `Quiz by ${set.by}` : "", cta: "Can you beat me?",
+      <ShareActions card={{ daily: { score, total, streak: 0, name: myName, mine: true, label: set.title.toUpperCase(), by: set.by, xp: false }, eyebrow: set.title, headline: `${score}/${total}`, sub: set.by ? `Quiz by ${set.by}` : "", cta: "Can you beat me?",
         text: `I got ${score}/${total} in “${set.title}” on IlmStation. Can you beat me? 👉${set.srcCode ? ` ${shareLink(set.srcCode)}` : ""}` }} />
     </div>
   </section>;
@@ -386,13 +386,13 @@ function Results({ set, onBack }: { set: QSet; onBack: () => void }) {
     <button onClick={onBack} className="flex w-fit items-center gap-1 text-sm font-semibold"><ArrowLeft className="size-4" /> My questions</button>
     <section className="rounded-2xl border-[1.5px] border-foreground bg-background p-5 shadow-[0_4px_0_var(--foreground)]">
       <p className="text-xs font-bold uppercase text-muted-foreground">Results</p>
-      <h2 className="font-serif text-3xl" dir="auto">{set.title}</h2>
+      <h2 className="font-serif text-3xl" dir="auto" data-no-translate>{set.title}</h2>
       {err ? <p className="mt-3 text-sm font-semibold">{err}</p> : !rows ? <p className="mt-3 flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Loading…</p>
         : !rows.length ? <p className="mt-3 text-sm text-muted-foreground">No one has finished it yet. Send the link to your students — their scores show here when they finish (they need to be logged in).</p>
         : <>
           <div className="mt-4 grid grid-cols-2 gap-2 text-center"><div className="rounded-xl border-[1.5px] border-foreground p-3"><b className="block font-serif text-3xl">{rows.length}</b><small className="text-muted-foreground">students</small></div><div className="rounded-xl border-[1.5px] border-foreground p-3"><b className="block font-serif text-3xl">{avg}%</b><small className="text-muted-foreground">average best score</small></div></div>
           <ul className="mt-4 grid gap-2">{[...rows].sort((a, b) => b.best / b.total - a.best / a.total || a.at - b.at).map((r) => <li key={r.uid} className="flex items-center gap-3 rounded-xl border-[1.5px] border-foreground px-3 py-2">
-            <span className="min-w-0 flex-1"><b className="block truncate">{r.name}</b><small className="text-muted-foreground">{r.tries} {r.tries === 1 ? "try" : "tries"} · last {new Date(r.at).toLocaleDateString()} · latest {r.score}/{r.total}</small></span>
+            <span className="min-w-0 flex-1"><b className="block truncate" data-no-translate>{r.name}</b><small className="text-muted-foreground">{r.tries} {r.tries === 1 ? "try" : "tries"} · last {new Date(r.at).toLocaleDateString()} · latest {r.score}/{r.total}</small></span>
             <b className={cn("rounded-full border-[1.5px] border-foreground px-2.5 py-0.5 font-mono", r.best === r.total ? "bg-[#c9f2dc] text-[#1c1a17]" : r.best / r.total >= 0.5 ? "bg-primary/40" : "bg-[#fdecef] text-[#1c1a17]")}>{r.best}/{r.total}</b>
           </li>)}</ul></>}
     </section>
@@ -419,11 +419,11 @@ export function PractiseRun({ set, secs = 0, onBack, onFinish }: { set: QSet; se
   if (!q) return <Done set={set} score={score} total={order.length} again={() => { setI(0); setScore(0); setPicked(undefined); }} onBack={onBack} />;
   const pick = (k: number) => { if (picked !== undefined) return; setPicked(k); if (k === q.a) setScore((s) => s + 1); };
   return <div className="grid gap-4">
-    <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> {set.title}</button>
+    <div className="flex items-center justify-between text-sm"><button onClick={onBack} className="flex items-center gap-1 font-semibold"><ArrowLeft className="size-4" /> <span data-no-translate>{set.title}</span></button>
       <span className="flex items-center gap-3">{secs > 0 && <b className={cn("rounded-full border-[1.5px] border-foreground px-2.5 py-0.5 font-mono tabular-nums", picked === undefined && left <= 5 && "bg-[#c94653] text-white")}>⏱ {picked === -1 ? 0 : left}s</b>}<b>{i + 1} / {order.length}</b></span></div>
     <QuizProgress value={(i / order.length) * 100} />
-    <QuizQuestion topic={q.topic || "My questions"} text={q.q} />
-    <div className="grid gap-3">{q.options.map((o, k) => <QuizOption key={k} letter={L[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
+    <div data-no-translate><QuizQuestion topic={q.topic || "My questions"} text={q.q} /></div>
+    <div className="grid gap-3" data-no-translate>{q.options.map((o, k) => <QuizOption key={k} letter={L[k]!} text={o} disabled={picked !== undefined} onClick={() => pick(k)} state={picked === undefined ? "idle" : k === q.a ? "correct" : k === picked ? "wrong" : "idle"} />)}</div>
     {picked !== undefined && <><QuizFeedback ok={picked === q.a} text={picked === -1 ? `Time's up! The answer is: ${q.options[q.a]}${q.why ? ` — ${q.why}` : ""}` : q.why || (picked === q.a ? undefined : `The answer is: ${q.options[q.a]}`)} source={q.src ? `“${q.src}”` : undefined} />
       <QuizNext label={i + 1 < order.length ? "Next question" : "See your score"} onClick={() => { setI(i + 1); setPicked(undefined); }} /></>}
   </div>;
