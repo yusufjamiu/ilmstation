@@ -30,6 +30,7 @@ import { StudySection } from "./study";
 import { RamadanSection } from "./ramadan";
 import { CardsSection } from "./cards";
 import { WisdomSection } from "./wisdom";
+import { HadithSection } from "./hadith";
 import { XpSection } from "./xp";
 import { AdhanSection } from "./adhan";
 import { LanguagesSection } from "./languages";
@@ -47,7 +48,7 @@ import { AnnouncementsSection, SettingsSection } from "./settings";
 import type { WorldTab } from "@/game/Admin";
 const WorldAdmin = lazy(() => import("@/game/Admin"));
 
-export const sections = ["dashboard", "users", "study", "library", "ramadan", "cards", "wisdom", "xp", "adhan", "languages", "premium", "kidGames", "quranAudio", "reels", "content", "events", "centres", "community", "sponsors", "billing", "world-overview", "world-players", "world-rentals", "world-prices", "world-notice", "world-reports", "world-ads", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "world-fresh", "announcements", "flyers", "about", "legal", "waitlist", "settings"] as const;
+export const sections = ["dashboard", "users", "study", "library", "ramadan", "cards", "wisdom", "hadith", "xp", "adhan", "languages", "premium", "kidGames", "quranAudio", "reels", "content", "events", "centres", "community", "sponsors", "billing", "world-overview", "world-players", "world-rentals", "world-prices", "world-notice", "world-reports", "world-ads", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "world-fresh", "announcements", "flyers", "about", "legal", "waitlist", "settings"] as const;
 export type Section = (typeof sections)[number];
 
 const nav: { id: Section; label: string; icon: typeof Users; group: string }[] = [
@@ -58,6 +59,7 @@ const nav: { id: Section; label: string; icon: typeof Users; group: string }[] =
   { id: "ramadan", label: "Ramadan", icon: MoonStar, group: "App" },
   { id: "cards", label: "Card designs", icon: Palette, group: "App" },
   { id: "wisdom", label: "Daily Wisdom", icon: Quote, group: "App" },
+  { id: "hadith", label: "Riyad as-Salihin", icon: Quote, group: "App" },
   { id: "xp", label: "XP rewards", icon: Zap, group: "App" },
   { id: "adhan", label: "Adhan", icon: Volume2, group: "App" },
   { id: "languages", label: "Languages", icon: Languages, group: "App" },
@@ -97,7 +99,7 @@ const nav: { id: Section; label: string; icon: typeof Users; group: string }[] =
 const access: Record<AdminRole, Section[]> = {
   owner: [...sections],
   admin: sections.filter((s) => s !== "world-fresh"),
-  editor: ["dashboard", "study", "library", "ramadan", "cards", "wisdom", "content", "events", "centres", "sponsors", "world-overview", "world-notice", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "announcements"],
+  editor: ["dashboard", "study", "library", "ramadan", "cards", "wisdom", "hadith", "content", "events", "centres", "sponsors", "world-overview", "world-notice", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "announcements"],
   moderator: ["dashboard", "users", "community", "world-overview", "world-players", "world-reports", "world-ads", "announcements"],
   support: ["dashboard", "users", "billing"],
 };
@@ -177,6 +179,7 @@ function Shell({ session, section, onNavigate, onLogout }: { session: NonNullabl
           {current === "ramadan" && <><RamadanCountries /><RamadanSection /></>}
           {current === "cards" && <CardsSection />}
           {current === "wisdom" && <WisdomSection />}
+          {current === "hadith" && <HadithSection />}
           {current === "xp" && <XpSection />}
           {current === "adhan" && <AdhanSection />}
           {current === "languages" && <><LiveLanguagesAdmin /><div className="mt-6"><LanguagesSection /></div></>}

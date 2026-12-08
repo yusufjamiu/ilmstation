@@ -149,6 +149,8 @@ export default {
     // Ramadan prize quiz: marked on the server
     if (url.pathname === "/api/audio")
       return import("./lib/audio-server").then((m) => m.handleAudio(request));
+    if (url.pathname === "/api/sunnah")
+      return import("./lib/sunnah-server").then((m) => m.handleSunnah(request));
     if (url.pathname === "/api/compete")
       return import("./lib/compete-server").then((m) => m.handleCompete(request));
     if (url.pathname === "/api/find-users")

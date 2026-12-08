@@ -92,6 +92,9 @@ export async function handleDaily(request: Request): Promise<Response> {
   if (!a) return json({ error: "Server not set up" }, 500);
   const DAY = 86_400_000, now = Date.now();
   const snap = await a.db.collection("entitlements").where("premiumUntil", ">", now).where("premiumUntil", "<", now + 3 * DAY).get();
+  // Riyad as-Salihin: refresh one book a day once our copy is a month old (sunnah.com asks for this).
+  let riyad = "";
+  try { riyad = await (await import("./sunnah-server")).refreshRiyadStep(a.db); } catch (e) { riyad = e instanceof Error ? e.message : "failed"; }
   let sent = 0;
   for (const d of snap.docs) {
     const until = Number(d.get("premiumUntil") ?? 0);
@@ -113,5 +116,5 @@ export async function handleDaily(request: Request): Promise<Response> {
           { label: "Renew Premium", url: "https://www.ilmstation.com/app?s=rewards" }));
     if (ok === true) { await d.ref.set({ [flag]: until }, { merge: true }); sent++; }
   }
-  return json({ ok: true, sent });
+  return json({ ok: true, sent, riyad });
 }
