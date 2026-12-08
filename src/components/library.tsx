@@ -4,7 +4,7 @@ import { awardXp } from "@/lib/xp";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, doc, getDoc, onSnapshot, query, setDoc, where } from "firebase/firestore";
-import { Bookmark, BookmarkCheck, ChevronRight, Crown, ExternalLink, Headphones, LockKeyhole, Pause, Play, RotateCcw, RotateCw, Search, Share2, SkipBack, SkipForward, Wallet } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronRight, Crown, ExternalLink, Headphones, LockKeyhole, Pause, Play, RotateCcw, RotateCw, Search, Share2, SkipBack, SkipForward, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { auth, db } from "@/lib/firebase";
 import { useAuth, type Zone } from "@/components/auth";
@@ -275,6 +275,11 @@ export function LibraryScreen({ onShare }: { onShare: () => void }) {
   const [cat, setCat] = useState<string>("All");
   const [query, setQuery] = useState("");
   const [locked, setLocked] = useState<{ id: string; title: string; cost: number }>();
+  // Take a book off "Continue reading" (its saved page is cleared too).
+  const stopReading = (id: string) => {
+    setState((s) => { const progress = { ...s.progress }; delete progress[id]; delete progress[`audio:${id}`]; return { ...s, progress }; });
+    toast.success("Removed from Continue reading");
+  };
   // The first book is highlighted on wider screens only (on phones the highlight made its text unreadable in dark mode).
   const [wide, setWide] = useState(false);
   useEffect(() => { const m = window.matchMedia("(min-width: 640px)"); const f = () => setWide(m.matches); f(); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, []);
@@ -342,10 +347,14 @@ export function LibraryScreen({ onShare }: { onShare: () => void }) {
               {continuing.map((i) => {
                 const p = state.progress[i.id]!;
                 return (
-                  <button key={i.id} onClick={() => openItem(i)} className={cn("shrink-0 snap-start border-2 border-foreground p-4 text-left shadow-brutal md:w-auto", continuing.length === 1 ? "w-full" : "w-[85%]")}>
+                  <div key={i.id} className={cn("relative shrink-0 snap-start md:w-auto", continuing.length === 1 ? "w-full" : "w-[85%]")}>
+                  <button onClick={() => openItem(i)} className="w-full border-2 border-foreground p-4 pr-12 text-left shadow-brutal">
                     <span className="flex gap-3">{i.coverUrl && <img src={i.coverUrl} alt="" className="h-16 w-11 shrink-0 border border-foreground object-cover" />}<span className="min-w-0"><span className="block font-serif text-xl">{i.title}</span><span className="text-xs text-muted-foreground">{i.pdfUrl ? `Page ${p.pos + 1} of ${p.total}` : `${Math.round(((p.pos + 1) / p.total) * 100)}% read`}</span></span></span>
                     <span className="mt-3 block h-2 border border-foreground"><span className="block h-full bg-secondary" style={{ width: `${Math.round(((p.pos + 1) / p.total) * 100)}%` }} /></span>
                   </button>
+                  <button aria-label={`Stop reading ${i.title}`} title="Stop reading" onClick={() => stopReading(i.id)}
+                    className="absolute right-2 top-2 grid size-8 place-items-center rounded-full border-2 border-foreground bg-background text-foreground"><X className="size-4" /></button>
+                  </div>
                 );
               })}
             </div>
