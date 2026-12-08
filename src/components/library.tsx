@@ -275,6 +275,9 @@ export function LibraryScreen({ onShare }: { onShare: () => void }) {
   const [cat, setCat] = useState<string>("All");
   const [query, setQuery] = useState("");
   const [locked, setLocked] = useState<{ id: string; title: string; cost: number }>();
+  // The first book is highlighted on wider screens only (on phones the highlight made its text unreadable in dark mode).
+  const [wide, setWide] = useState(false);
+  useEffect(() => { const m = window.matchMedia("(min-width: 640px)"); const f = () => setWide(m.matches); f(); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, []);
 
   const zone = account?.zone ?? "youth";
   const gender = account?.gender;
@@ -357,7 +360,7 @@ export function LibraryScreen({ onShare }: { onShare: () => void }) {
               const free = canOpen(i);
               const done = state.finished.includes(i.id);
               return (
-                <button key={i.id} onClick={() => openItem(i)} className={cn("relative flex flex-col border-2 border-foreground p-6 text-left shadow-brutal max-sm:p-2.5", n === 0 && cat === "All" && !q && "bg-primary max-sm:bg-background", !free && "bg-muted")}>
+                <button key={i.id} onClick={() => openItem(i)} className={cn("relative flex flex-col border-2 border-foreground p-6 text-left shadow-brutal max-sm:p-2.5", n === 0 && cat === "All" && !q && wide && "bg-primary", !free && "bg-muted")}>
                   {!i.coverUrl && <span className="grid aspect-[2/3] w-full place-items-center rounded-xl bg-primary/30 p-3 text-center font-serif text-lg leading-tight sm:hidden">{i.title}</span>}
                   {!free && <span className="absolute right-4 top-4 grid size-8 place-items-center rounded-full bg-[#1c1a17] text-white sm:hidden"><LockKeyhole className="size-4" /></span>}
                   <span className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase max-sm:hidden">
