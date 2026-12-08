@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CATEGORIES, CORNERS, LIBRARY, type Age, type LibraryItem } from "@/components/library-data";
 import { BookTalk } from "@/components/book-talk";
+import { RiyadReader } from "@/components/riyad-reader";
 
 type Progress = { pos: number; total: number; at: number; secs?: number };
 type LState = { bookmarks: string[]; progress: Record<string, Progress>; finished: string[] };
@@ -229,7 +230,9 @@ function Reader({ item, state, setState, onBack, onShare }: {
         <Button variant="outline" onClick={onBack}>Back to library</Button>
       </div>
       <section className="mt-6 min-w-0 border-2 border-foreground bg-background p-4 shadow-brutal">
-        {paras.length > 0 ? (
+        {item.id === "b-riyad" ? (
+          <RiyadReader startBook={saved?.pos} onBook={(i, total) => setState((s) => ({ ...s, progress: { ...s.progress, [item.id]: { pos: i, total, at: Date.now() } } }))} />
+        ) : paras.length > 0 ? (
           <>
             <div className="sticky top-0 z-10 mb-8 h-2 border border-foreground bg-background"><div className="h-full bg-secondary" style={{ width: `${pct}%` }} /></div>
             {item.arabic && <p className="font-arabic text-4xl leading-relaxed" dir="rtl">{item.arabic}</p>}
@@ -295,7 +298,7 @@ export function LibraryScreen({ onShare }: { onShare: () => void }) {
     if (cat !== "All" && cat !== "Saved" && !i.cats.includes(cat)) return false;
     return !q || i.title.toLowerCase().includes(q) || (i.author ?? "").toLowerCase().includes(q);
   });
-  const continuing = visible.filter((i) => state.progress[i.id] && !state.finished.includes(i.id) && (i.body?.length || i.pdfUrl)).sort((a, b) => (state.progress[b.id]?.at ?? 0) - (state.progress[a.id]?.at ?? 0)).slice(0, 4);
+  const continuing = visible.filter((i) => state.progress[i.id] && !state.finished.includes(i.id) && (i.body?.length || i.pdfUrl || i.id === "b-riyad")).sort((a, b) => (state.progress[b.id]?.at ?? 0) - (state.progress[a.id]?.at ?? 0)).slice(0, 4);
 
   const openItem = (i: LibraryItem) => (canOpen(i) ? setOpenId(i.id) : setLocked({ id: i.id, title: i.title, cost: i.cost }));
 

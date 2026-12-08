@@ -42,6 +42,8 @@ export const CATEGORIES = [
 ];
 
 export const LIBRARY: LibraryItem[] = [
+  // Read from our own copy of sunnah.com (riyad-reader.tsx).
+  { id: "b-riyad", title: "Riyad as-Salihin", author: "Imam an-Nawawi", cats: ["Hadith", "Heart & Growth"], kind: "book", tier: "free", cost: 0, age: "teens", arabic: "رياض الصالحين" },
   // Listed books: cover details only. Full text needs each author's permission.
   { id: "b-beyond-my-trials", title: "Beyond My Trials: My Journey with Muscular Dystrophy", author: "Fatimah Aderohunmu", cats: ["Heart & Growth"], kind: "book", tier: "free", cost: 0, age: "teens" },
   { id: "b-heart-to-heart", title: "Heart-to-Heart With My Sister", author: "Majeedah Ashimi Idris", cats: ["Sisters' Corner", "Love & Marriage"], kind: "book", tier: "free", cost: 0, age: "adults", audience: "female" },

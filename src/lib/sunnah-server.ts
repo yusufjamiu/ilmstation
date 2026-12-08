@@ -46,7 +46,7 @@ async function loadBooks(db: Db): Promise<Meta> {
   meta.books = (r.data ?? []).filter((b) => b.bookNumber).map((b) => {
     const n = String(b.bookNumber);
     return { ...old.get(n), n, en: of(b.book, "en")?.name ?? `Book ${n}`, ar: of(b.book, "ar")?.name ?? "", count: Number(b.numberOfHadith ?? 0) };
-  });
+  }).sort((x, y) => (/^\d+$/.test(x.n) ? Number(x.n) : -1) - (/^\d+$/.test(y.n) ? Number(y.n) : -1));
   await db.doc("hadith_meta/riyad").set(meta);
   return meta;
 }
@@ -134,6 +134,37 @@ export async function handleSunnah(request: Request): Promise<Response> {
       return json({ meta });
     }
     return json({ error: "Unknown action" }, 400);
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : "Something went wrong" }, 502);
+  }
+}
+
+/* Public reading of our copy for the Library (no key, no sunnah.com call).
+   GET /api/riyad            → the books
+   GET /api/riyad?book=1     → the hadith of one book, in order
+   GET /api/riyad?n=12       → one hadith */
+const bookOrder = (n: string) => (/^\d+$/.test(n) ? Number(n) : -1);
+export async function handleRiyad(request: Request): Promise<Response> {
+  const a = await admin();
+  if (!a) return json({ error: "Server not set up" }, 500);
+  const cache = { "content-type": "application/json", "cache-control": "public, s-maxage=86400, stale-while-revalidate=604800" };
+  const p = new URL(request.url).searchParams;
+  const pick = (d: Record<string, any>) => ({ n: d.n, num: d.num, book: d.book, chapterEn: d.chapterEn, chapterAr: d.chapterAr, en: d.en, ar: d.ar, grades: d.grades ?? [] });
+  try {
+    const n = p.get("n");
+    if (n) {
+      const d = await a.db.doc(`hadith_riyad/${docId(n)}`).get();
+      return d.exists ? new Response(JSON.stringify({ hadith: pick(d.data()!) }), { headers: cache }) : json({ error: "Not found" }, 404);
+    }
+    const book = p.get("book");
+    if (book) {
+      const s = await a.db.collection("hadith_riyad").where("book", "==", book).get();
+      const list = s.docs.map((d) => pick(d.data())).sort((x, y) => x.num - y.num || String(x.n).localeCompare(String(y.n)));
+      return new Response(JSON.stringify({ hadith: list }), { headers: cache });
+    }
+    const meta = await getMeta(a.db);
+    const books = [...meta.books].sort((x, y) => bookOrder(x.n) - bookOrder(y.n)).map(({ n: id, en, ar, got, count }) => ({ n: id, en, ar, count: got ?? count }));
+    return new Response(JSON.stringify({ books, total: meta.total }), { headers: cache });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "Something went wrong" }, 502);
   }
