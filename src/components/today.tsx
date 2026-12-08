@@ -307,9 +307,8 @@ export function ContinueCard({ onLibrary, onPlay }: { onLibrary: () => void; onP
       const list = snap.docs.map((d) => d.data() as LibraryItem)
         .filter((b) => bands.includes(b.age) && (!b.audience || b.audience === account?.gender))
         .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-      // A different book each day, so the same one doesn't sit here forever.
-      const day = Math.floor(Date.now() / 86_400_000);
-      const pick = (list.length ? list[day % list.length] : undefined) ?? LIBRARY.find((b) => b.body?.length && bands.includes(b.age));
+      // A different book each time the app opens, so the same one doesn't sit here forever.
+      const pick = (list.length ? list[Math.floor(Math.random() * list.length)] : undefined) ?? LIBRARY.find((b) => b.body?.length && bands.includes(b.age));
       if (pick) setSuggest({ title: pick.title, author: pick.author, coverUrl: pick.coverUrl });
     }).catch(() => {});
   }, [item, account?.zone, account?.gender]);
