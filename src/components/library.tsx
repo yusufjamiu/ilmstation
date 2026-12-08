@@ -58,7 +58,7 @@ function useLibraryItems(): LibraryItem[] {
   useEffect(() => onSnapshot(query(collection(db, "library"), where("status", "==", "published")),
     (snap) => setRemote(snap.docs.map((d) => ({ ...(d.data() as Omit<LibraryItem, "id">), id: d.id })).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))),
     () => setRemote([])), []);
-  return useMemo(() => [...remote, ...LIBRARY.filter((i) => !remote.some((r) => r.id === i.id) && (i.body?.length || i.pdfUrl || (i.audioStatus === "available" && i.audio?.length)))], [remote]);
+  return useMemo(() => [...remote, ...LIBRARY.filter((i) => !remote.some((r) => r.id === i.id) && (i.id === "b-riyad" || i.body?.length || i.pdfUrl || (i.audioStatus === "available" && i.audio?.length)))], [remote]);
 }
 
 /** Each book's average rating (kept up to date by the server). */

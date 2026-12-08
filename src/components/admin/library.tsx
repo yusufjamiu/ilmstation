@@ -159,6 +159,13 @@ export function LibrarySection() {
       <Choice label="Filter by status" value={status} onChange={setStatus} options={[["all", "Any status"], ["published", "Published"], ["draft", "Drafts"]]} />
       <Choice label="Filter by audio" value={audio} onChange={setAudio} options={[["all", "Any audio"], ["available", "Audio available"], ["soon", "Audio coming soon"], ["none", "No audio"]]} />
     </div>
+    {items && !items.some((i) => i.id === "b-riyad") && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-2 border-foreground bg-[#f2c14e] p-4">
+      <p className="text-sm"><b>Riyad as-Salihin</b> is in the library with no cover. Set it up here to add a cover or change its details.</p>
+      <Button size="sm" onClick={() => void setDoc(doc(db, "library", "b-riyad"), {
+        title: "Riyad as-Salihin", author: "Imam an-Nawawi", cats: ["Hadith", "Heart & Growth"], kind: "book", age: "teens", tier: "free", cost: 0, minLevel: 0, audioTier: "free",
+        coverUrl: "", pdfUrl: "", audioStatus: "none", audio: [], comments: true, status: "published", createdAt: Date.now(),
+      }).then(() => toast.success("Done. Tap Edit on it to upload the cover.")).catch(() => toast.error("Couldn't set it up."))}>Set up Riyad as-Salihin</Button>
+    </div>}
     {items && items.length > 0 && <p className="mb-3 text-sm text-muted-foreground">{rows.length} of {items.length} books</p>}
     {!items ? <p className="text-sm text-muted-foreground">Loading…</p> : items.length === 0 ? <p className="text-sm text-muted-foreground">No uploaded books yet. Click “Add book” to upload the first one.</p> :
     rows.length === 0 ? <p className="text-sm text-muted-foreground">No books match these filters.</p> :
