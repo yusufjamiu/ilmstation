@@ -1,4 +1,3 @@
-import { QuizFeedback, QuizNext, QuizOption, QuizProgress, QuizQuestion } from "@/components/quiz-ui";
 import { doc as gpDoc, onSnapshot as gpSnap, setDoc as gpSet } from "firebase/firestore";
 import { auth as gpAuth, db as gpDb } from "@/lib/firebase";
 import { doc as fsDoc } from "firebase/firestore";
@@ -15,6 +14,8 @@ import { useAuth } from "@/components/auth";
 import { cn } from "@/lib/utils";
 import { quizQuestionsFor } from "@/components/quiz-visual";
 import { awardXp } from "@/lib/xp";
+import { KidQuiz } from "@/components/kid-quiz";
+import { AutoTranslate } from "@/components/language";
 import { MedinaPlayer, requestOpenMedina, takeOpenMedinaRequest, useMedinaChestReady } from "@/components/medina";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -97,7 +98,7 @@ export function KidGames({ audience = "kids" }: { audience?: "kids" | "all" }) {
   if (pt.locked) return <TimeUp resetsAt={pt.resetsAt} kid={audience === "kids"} onBack={() => setGame(null)} />;
   if (game.kind === "html" && game.htmlUrl) return <KidHtmlGame game={game} left={pt.left} onBack={() => setGame(null)} />;
 
-  if (done || !q) return <div className="iq-rise mx-auto max-w-2xl border-2 border-foreground bg-primary p-8 text-center shadow-brutal">
+  if (done || !q) return <AutoTranslate><div className="iq-rise mx-auto max-w-2xl rounded-[28px] border-2 border-foreground bg-[#ffd966] p-8 text-center text-[#1c1a17] shadow-brutal">
     <p className="text-6xl">🎉</p>
     <h2 className="mt-3 font-serif text-5xl">Masha’Allah!</h2>
     <p className="mt-2 text-xl font-semibold">{score} out of {qs.length}</p>
@@ -106,31 +107,17 @@ export function KidGames({ audience = "kids" }: { audience?: "kids" | "all" }) {
       <Button size="lg" onClick={() => start(game)}>Play again</Button>
       <Button size="lg" variant="outline" className="bg-background" onClick={() => setGame(null)}>Pick another game</Button>
     </div>
-  </div>;
+  </div></AutoTranslate>;
 
-  const right = pick !== null && pick === q.answer;
-  return <div className="iq-rise mx-auto max-w-3xl">
-    <div className="flex items-center justify-between gap-3">
-      <Button variant="outline" onClick={() => setGame(null)}>← Games</Button>
-      <span className="flex items-center gap-2">{pt.left >= 0 && <span className="border-2 border-foreground px-2 py-1 text-sm font-bold">⏱ {Math.ceil(pt.left / 60)} min</span>}<span className="flex items-center gap-1 border-2 border-foreground bg-primary px-3 py-1 font-bold"><Star className="size-4 fill-current" /> {score}</span></span>
-    </div>
-    <section className="mt-4 border-2 border-foreground bg-background p-6 shadow-brutal">
-      <p className="text-sm font-bold uppercase text-muted-foreground">{game.emoji} {game.title} · question {i + 1} of {qs.length}</p>
-      <div className="mt-3"><QuizQuestion text={<span dir="auto">{q.q}</span>} /></div>
-      <div className="mt-4 grid gap-3">{q.options.map((o, k) => <QuizOption key={`${k}-${o}`} letter={"ABCD"[k] ?? "•"} text={<span dir="auto" className="text-lg">{o}</span>} disabled={pick !== null}
-        onClick={() => { setPick(k); if (k === q.answer) setScore((n) => n + 1); }}
-        state={pick === null ? "idle" : k === q.answer ? "correct" : pick === k ? "wrong" : "idle"} />)}</div>
-      {pick !== null && <div className="mt-5">
-        <p className="text-xl font-bold">{right ? "⭐ Well done!" : "Good try! Now you know."}</p>
-        {q.why && <p className="mt-2 border-l-4 border-secondary bg-muted p-3" dir="auto">{q.why}</p>}
-        <Button size="lg" className="mt-4 w-full" onClick={() => {
-          if (i + 1 < qs.length) { setI(i + 1); setPick(null); return; }
-          setDone(true);
-          void awardXp("quiz", { correct: score, total: qs.length, difficulty: "Beginner", topic: `Kids: ${game.title}` }); markPlayed(game.id, score, qs.length);
-        }}>{i + 1 < qs.length ? "Next question" : "See my stars"}</Button>
-      </div>}
-    </section>
-  </div>;
+  return <KidQuiz title={game.title} emoji={game.emoji} qs={qs as KidQ[]} i={i} pick={pick} score={score}
+    extra={pt.left >= 0 ? <span className="rounded-full border-2 border-foreground bg-background px-3 py-2 text-sm font-bold">⏱ {Math.ceil(pt.left / 60)} min</span> : undefined}
+    onBack={() => setGame(null)}
+    onPick={(k) => { if (pick !== null) return; setPick(k); if (k === q.answer) setScore((n) => n + 1); }}
+    onNext={() => {
+      if (i + 1 < qs.length) { setI(i + 1); setPick(null); return; }
+      setDone(true);
+      void awardXp("quiz", { correct: score, total: qs.length, difficulty: "Beginner", topic: `Kids: ${game.title}` }); markPlayed(game.id, score, qs.length);
+    }} />;
 }
 
 /** An uploaded HTML game, in a safe sandbox. It can report the score with postMessage. */
