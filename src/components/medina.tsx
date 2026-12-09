@@ -6,7 +6,7 @@ import { usePremium } from "@/components/premium";
 import { useLanguage } from "@/components/language";
 
 /**
- * Medina: the kids' 3D game world (10 games, 100 levels), served from /games/medina.html.
+ * Medina: the kids' 3D game world (15 games, 150 levels), served from /games/medina.html.
  * The game talks to the app with postMessage:
  *   app  -> game: { source: "ilmstation", type: "init" | "premium", profile, progress, premium, lang }
  *   game -> app : { source: "medina", type: "ready" | "save" | "upgrade" | "exit", progress?, game?, level? }
@@ -57,7 +57,7 @@ export function MedinaPlayer({ onExit, onUpgrade }: { onExit: () => void; onUpgr
   const frameRef = useRef<HTMLIFrameElement>(null);
   const { firstName, account } = useAuth();
   const { canAccess } = usePremium();
-  // Medina speaks Arabic, Indonesian and Filipino (tl); other languages show English for now
+  // Medina speaks all 11 app languages; kids can also pick a language inside Medina (🌐)
   const { lang } = useLanguage();
   const premium = canAccess("game-medina", "premium");
   const pending = useRef<unknown>(null);

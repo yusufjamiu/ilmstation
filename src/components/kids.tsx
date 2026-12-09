@@ -38,7 +38,7 @@ export function KidHome({ go }: { go: Go }) {
     </button>)}</div>
     <button onClick={() => { requestOpenMedina(); go("kidgames"); }} className="mt-4 flex w-full items-center gap-4 border-2 border-foreground bg-[#d7ecd9] p-5 text-start text-[#1c1a17] shadow-brutal transition hover:-translate-y-1">
       <span className="text-5xl">{chest ? "🎁" : "🕌"}</span>
-      <span><b className="block font-serif text-3xl leading-none">Medina</b><span className="text-sm font-semibold">{chest ? "Your daily chest is ready! Tap to open it" : "10 games · 100 levels · tap to play"}</span></span>
+      <span><b className="block font-serif text-3xl leading-none">Medina</b><span className="text-sm font-semibold">{chest ? "Your daily chest is ready! Tap to open it" : "15 games · 150 levels · tap to play"}</span></span>
     </button>
   </div>;
 }
@@ -247,7 +247,7 @@ function KidGameHub({ games, open, start, locked, setLocked, onMedina }: {
     <p className="mt-3 text-lg text-muted-foreground">What do you want to play?</p>
     <button onClick={onMedina} className="mt-6 flex w-full items-center gap-5 border-2 border-foreground bg-[#d7ecd9] p-6 text-start text-[#1c1a17] shadow-brutal transition hover:-translate-y-1">
       <span className="text-6xl">🕌</span>
-      <span className="min-w-0 flex-1"><span className="text-xs font-bold uppercase">New · 3D world</span><b className="block font-serif text-4xl leading-none">Medina</b><span className="text-sm font-semibold">10 games · 100 levels · run, fly, build and learn!</span></span>
+      <span className="min-w-0 flex-1"><span className="text-xs font-bold uppercase">New · 3D world</span><b className="block font-serif text-4xl leading-none">Medina</b><span className="text-sm font-semibold">15 games · 150 levels · run, fly, build and learn!</span></span>
       <span className="hidden border-2 border-foreground bg-primary px-4 py-2 font-bold sm:block">▶ Play</span>
     </button>
     {cont && <button onClick={() => play(cont)} className="mt-6 flex w-full items-center gap-4 border-2 border-foreground bg-secondary p-5 text-start text-secondary-foreground shadow-brutal">
