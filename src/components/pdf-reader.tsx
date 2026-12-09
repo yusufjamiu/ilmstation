@@ -8,7 +8,7 @@ const CDN = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Lib = any;
 let libPromise: Promise<Lib> | null = null;
-function loadPdfJs(): Promise<Lib> {
+export function loadPdfJs(): Promise<Lib> {
   if (!libPromise) {
     const src = `${CDN}/build/pdf.min.mjs`;
     libPromise = import(/* @vite-ignore */ src).then((lib: Lib) => {

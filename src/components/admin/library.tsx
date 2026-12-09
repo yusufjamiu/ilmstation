@@ -7,6 +7,7 @@ import { db, storage } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CATEGORIES, type Age, type LibraryItem } from "@/components/library-data";
+import { readPdf } from "@/lib/pdf-info";
 import { Choice, Field, inputCls, Page, SearchBox, useAudit, useConfirm } from "./ui";
 
 type Track = { title: string; url: string; mins?: number };
@@ -85,10 +86,29 @@ export function LibrarySection() {
 
   const putFile = async (kind: "cover" | "pdf", f: File) => {
     if (!form || tooBig(f)) return;
+    if (kind === "pdf") void fillFromPdf(f);
     try {
       const url = await upload(`library/${form.id}/${kind}.${ext(f)}`, f, (p) => setBusy(`Uploading ${kind === "pdf" ? "book" : "cover"} ${p}%`));
       setForm((prev) => prev && { ...prev, [kind === "pdf" ? "pdfUrl" : "coverUrl"]: url });
     } catch { toast.error("Upload failed. Check your Storage rules."); } finally { setBusy(""); }
+  };
+
+  // Suggest the title, author and a cover from the PDF. Only fills what is still empty; all of it stays editable.
+  const fillFromPdf = async (f: File) => {
+    if (!form) return;
+    const id = form.id;
+    try {
+      const info = await readPdf(f);
+      let coverUrl = "";
+      if (!form.coverUrl && info.cover) coverUrl = await upload(`library/${id}/cover.jpg`, new File([info.cover], "cover.jpg", { type: "image/jpeg" }), () => {});
+      setForm((prev) => prev && prev.id === id ? {
+        ...prev,
+        title: prev.title.trim() ? prev.title : info.title,
+        author: prev.author.trim() ? prev.author : info.author,
+        coverUrl: prev.coverUrl || coverUrl,
+      } : prev);
+      toast.success("Filled in from the PDF. Check the title, author and cover, and edit if needed.");
+    } catch { /* the upload still works; the admin types the details */ }
   };
 
   const addAudio = async (files: File[]) => {
@@ -186,7 +206,7 @@ export function LibrarySection() {
     <Dialog open={!!form} onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         {form && <>
-          <DialogHeader><DialogTitle>{form.isNew ? "Add book" : "Edit book"}</DialogTitle><DialogDescription>Upload the files, choose who can see it, then publish.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{form.isNew ? "Add book" : "Edit book"}</DialogTitle><DialogDescription>Tip: upload the PDF first. The title, author and cover fill in by themselves, and you can edit them.</DialogDescription></DialogHeader>
           <div className="grid gap-3">
             <Field label="Title"><input className={inputCls} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>
             <Field label="Author"><input className={inputCls} value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} /></Field>
