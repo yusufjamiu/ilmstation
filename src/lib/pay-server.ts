@@ -103,7 +103,7 @@ export async function handlePay(request: Request, path: string): Promise<Respons
           amount: number;
           currency: string;
           status: string;
-          metadata?: { uid?: string; pack?: string };
+          metadata?: { uid?: string; pack?: string; kind?: string };
         };
       };
       if (
@@ -119,6 +119,14 @@ export async function handlePay(request: Request, path: string): Promise<Respons
           ev.data.metadata.pack,
           ev.data.amount,
         );
+      // Premium: confirm it here too, so it works even if the buyer closed the page before coming back.
+      if (ev.event === "charge.success" && ev.data.status === "success" && ev.data.metadata?.kind === "premium" && ev.data.metadata.uid) {
+        const a = await admin();
+        if (a) {
+          const { applyPayment } = await import("./premium-server");
+          await applyPayment(a as never, ev.data.metadata.uid, ev.data.reference).catch((e) => console.error("premium webhook", String(e)));
+        }
+      }
       return reply(200, { ok: true });
     }
 

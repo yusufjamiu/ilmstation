@@ -18,7 +18,7 @@ async function paystack(path: string, init?: RequestInit) {
 }
 
 /** Check a payment with Paystack and give Premium (once per payment). */
-async function applyPayment(a: Admin, uid: string, ref: string): Promise<{ ok: boolean; until?: number; error?: string; pending?: boolean }> {
+export async function applyPayment(a: Admin, uid: string, ref: string): Promise<{ ok: boolean; until?: number; error?: string; pending?: boolean }> {
   const entRef = a.db.doc(`entitlements/${uid}`);
   const pending = (await entRef.get()).get("pending") as Pending | undefined;
   if (!pending || pending.ref !== ref) {
