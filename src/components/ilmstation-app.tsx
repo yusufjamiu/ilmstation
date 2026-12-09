@@ -1,4 +1,5 @@
 import { callPremium as refCall } from "@/components/premium";
+import { isAndroidApp } from "@/lib/android";
 import { AskGrownUp } from "./ask-grownup";
 import { KidHifz } from "./kid-hifz";
 import { PromoBox } from "@/components/promo-box";
@@ -177,6 +178,7 @@ const qadrCard: ShareCard = { eyebrow: "IlmStation · Daily Wisdom", arabic: "إ
 const patienceCard: ShareCard = { eyebrow: "IlmStation · Daily Wisdom", arabic: "وَمَن يَتَصَبَّرْ يُصَبِّرْهُ اللَّهُ", headline: "“Whoever strives to be patient, Allah will make him patient.”", sub: "Sahih al-Bukhari 1469 · Authenticated", meta: "Hadith" };
 
 export function IlmStationApp() {
+  useEffect(() => { isAndroidApp(); }, []); // remember if we were opened by the Android app
   const [screen, setScreen] = useState<Screen>("home");
   const [mobileNav, setMobileNav] = useState(false);
   const [notifications, setNotifications] = useState(false);

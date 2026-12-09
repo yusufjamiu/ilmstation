@@ -1,4 +1,5 @@
 import { useEffect as useFxEffect } from "react";
+import { ANDROID_NO_PAY, isAndroidApp } from "@/lib/android";
 import { EmailAuthProvider, GoogleAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from "firebase/auth";
 import { useState as useLocalState } from "react";
 import { signOut as fbSignOut } from "firebase/auth";
@@ -87,6 +88,7 @@ export function usePremium() {
     activatePremium: (planId?: string, period?: unknown, code?: unknown) => {
       const id = planId ?? s.cfg.plans.find((p) => p.visible && !isQuote(p))?.id;
       if (!id) { toast("No plans are available right now."); return; }
+      if (isAndroidApp()) { toast(ANDROID_NO_PAY); return; }
       toast("Opening Paystack…");
       void callPremium("checkout", { planId: id, period: period === "year" ? "year" : "month", code: typeof code === "string" ? code : "" })
         .then((r) => { if (r.ok && r.url) window.location.href = r.url; else toast.error(r.error ?? "Couldn't start the payment."); });

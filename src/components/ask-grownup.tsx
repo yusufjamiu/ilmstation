@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ANDROID_NO_PAY, isAndroidApp } from "@/lib/android";
 import { createPortal } from "react-dom";
 
 const post = (action: string, data: Record<string, unknown>) =>
@@ -32,6 +33,7 @@ export function AskGrownUp() {
     void post("guestInfo", { child: uid }).then((r) => { if (r.ok) setInfo(r); else setErr(r.error ?? "Not available right now."); });
   };
   const pay = async () => {
+    if (isAndroidApp()) { setErr(ANDROID_NO_PAY); return; }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setErr("Enter a valid email for your receipt."); return; }
     setErr(""); setBusy(true);
     const r = await post("guestCheckout", { child: uid, email: email.trim(), period });
