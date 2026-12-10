@@ -57,7 +57,8 @@ function useNow(ms: number) {
 }
 const pad = (n: number) => String(n).padStart(2, "0");
 const hms = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };
-const round = (n: number) => Math.round(n * 1000) / 1000;
+// ~1 km: enough for prayer times, and keeps it "approximate location" (Play data safety).
+const round = (n: number) => Math.round(n * 100) / 100;
 
 /* ---------- any city in the world ---------- */
 export type City = { name: string; country?: string; lat?: number; lng?: number; method: number };
