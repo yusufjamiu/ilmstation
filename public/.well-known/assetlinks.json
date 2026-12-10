@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.ilmstation.app",
+    "sha256_cert_fingerprints": ["26:A7:42:7B:92:A9:B0:C3:09:FD:89:BF:DA:18:AC:0A:55:24:C9:45:15:3E:40:8F:7E:0C:1C:00:54:80:6E:5D"]
+  }
+}]
