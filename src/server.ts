@@ -185,7 +185,12 @@ export default {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const out = await normalizeCatastrophicSsrResponse(response);
+      if (process.env.WAITLIST_MODE === "1") {
+        const cookie = await import("./lib/waitlist-server").then((m) => m.testerPass(url));
+        if (cookie) { const r = new Response(out.body, out); r.headers.append("set-cookie", cookie); return r; }
+      }
+      return out;
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

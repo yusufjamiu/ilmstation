@@ -5,6 +5,16 @@
    (PREVIEW_KEY is another environment variable) and a cookie remembers them for 30 days.
    Only page loads are redirected, so /api/* (payments, cron, etc.) keeps working. */
 import { admin } from "./money-server";
+import { betaOn } from "./beta";
+
+/** Testers pass the waitlist: the tester link (?beta=1, while the beta runs) and the Android app (?src=android).
+    Returns the cookie to set so they stay in for 30 days, or null. */
+export function testerPass(url: URL): string | null {
+  const key = process.env.PREVIEW_KEY ?? "";
+  if (process.env.WAITLIST_MODE !== "1" || !key) return null;
+  const ok = (url.searchParams.get("beta") === "1" && betaOn()) || url.searchParams.get("src") === "android";
+  return ok ? `ilm_preview=${key}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax` : null;
+}
 import { layout, sendEmail } from "./email-server";
 
 const reply = (status: number, body: object) =>
@@ -19,6 +29,7 @@ export function waitlistGate(request: Request, url: URL): Response | null {
   if (OPEN_PATHS.includes(url.pathname)) return null;
 
   const key = process.env.PREVIEW_KEY ?? "";
+  if (testerPass(url)) return null; // tester link / Android app: let them in (server.ts sets the cookie)
   if (key) {
     const hasCookie = (request.headers.get("cookie") ?? "").split(/;\s*/).includes(`ilm_preview=${key}`);
     if (hasCookie) return null;

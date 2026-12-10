@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 /* Feedback: a floating button on every screen during the beta; after that, You → Send feedback
    opens the same form (any code can open it with openFeedback()). */
 export const openFeedback = () => window.dispatchEvent(new Event("ilm:feedback"));
-const BETA_END = "2026-12-14"; // the button hides itself from this day (Lagos time)
+import { BETA_END } from "@/lib/beta"; // the button hides itself from this day (Lagos time)
 const KINDS = [
   { id: "bug", label: "Something's wrong", emoji: "🐞" },
   { id: "idea", label: "An idea", emoji: "💡" },
