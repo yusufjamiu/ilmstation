@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { MessageSquarePlus, X } from "lucide-react";
+import { toast } from "sonner";
+import { auth } from "@/lib/firebase";
+import { useLanguage } from "@/components/language";
+import { cn } from "@/lib/utils";
+
+/* "Feedback" button for beta testers: floats on every screen until the beta ends. */
+const BETA_END = "2026-12-14"; // the button hides itself from this day (Lagos time)
+const KINDS = [
+  { id: "bug", label: "Something's wrong", emoji: "🐞" },
+  { id: "idea", label: "An idea", emoji: "💡" },
+  { id: "other", label: "Other", emoji: "💬" },
+] as const;
+
+export function FeedbackButton({ screen }: { screen: string }) {
+  const { lang } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<(typeof KINDS)[number]["id"]>("bug");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const today = new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
+  if (today >= BETA_END) return null;
+
+  const send = async () => {
+    if (text.trim().length < 3) { toast.error("Please write a little more."); return; }
+    setBusy(true);
+    try {
+      const tok = await auth.currentUser?.getIdToken().catch(() => "");
+      const r = await fetch("/api/feedback", {
+        method: "POST", headers: { "content-type": "application/json", ...(tok ? { authorization: `Bearer ${tok}` } : {}) },
+        body: JSON.stringify({ text, kind, screen, url: location.pathname + location.search, ua: navigator.userAgent, w: innerWidth, h: innerHeight, lang }),
+      });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't send");
+      toast.success("Jazakallahu khayran! We got your feedback.");
+      setText(""); setOpen(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't send. Please try again."); }
+    setBusy(false);
+  };
+
+  return <>
+    <button onClick={() => setOpen(true)} aria-label="Send feedback"
+      className="fixed bottom-24 right-3 z-40 flex items-center gap-2 rounded-full border-2 border-foreground bg-[#ffd966] px-4 py-2 text-sm font-extrabold text-[#1c1a17] shadow-brutal-sm lg:bottom-6 lg:right-6">
+      <MessageSquarePlus className="size-4" /> Feedback
+    </button>
+    {open && <div className="fixed inset-0 z-50 grid place-items-end bg-black/40 p-3 sm:place-items-center" onClick={() => !busy && setOpen(false)}>
+      <div className="iq-rise w-full max-w-md rounded-[24px] border-2 border-foreground bg-background p-5 shadow-brutal" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div><p className="font-serif text-2xl">Send feedback</p><p className="text-sm text-muted-foreground">Tell us what happened or what you'd love to see. We read every message.</p></div>
+          <button onClick={() => setOpen(false)} aria-label="Close" className="grid size-9 shrink-0 place-items-center rounded-full border-2 border-foreground"><X className="size-4" /></button>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {KINDS.map((k) => <button key={k.id} onClick={() => setKind(k.id)} className={cn("rounded-full border-2 border-foreground px-3 py-1.5 text-sm font-bold", kind === k.id ? "bg-[#ffd966] text-[#1c1a17]" : "bg-background")}>{k.emoji} {k.label}</button>)}
+        </div>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={2000} autoFocus
+          placeholder={kind === "bug" ? "What did you tap, and what went wrong?" : kind === "idea" ? "What would make IlmStation better for you?" : "Write your message"}
+          className="mt-3 w-full rounded-2xl border-2 border-foreground bg-background p-3 text-base" />
+        <p className="mt-1 text-xs text-muted-foreground">We also send the screen you're on and your phone type, so we can find the problem.</p>
+        <button disabled={busy} onClick={() => void send()} className="mt-4 w-full rounded-2xl border-2 border-foreground bg-[#1f4d3a] py-3 text-lg font-extrabold text-white shadow-brutal-sm disabled:opacity-60">{busy ? "Sending…" : "Send"}</button>
+      </div>
+    </div>}
+  </>;
+}

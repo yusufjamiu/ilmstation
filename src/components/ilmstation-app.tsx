@@ -1,4 +1,5 @@
 import { callPremium as refCall } from "@/components/premium";
+import { FeedbackButton } from "@/components/feedback";
 import { isAndroidApp } from "@/lib/android";
 import { AskGrownUp } from "./ask-grownup";
 import { KidHifz } from "./kid-hifz";
@@ -214,6 +215,7 @@ export function IlmStationApp() {
     <div className="mx-auto flex max-w-[1440px] gap-5 px-3 py-3 sm:px-5 sm:py-5">
       <Sidebar kid={isKid} current={screen} onSelect={selectScreen} className="hidden lg:block" />
       {mobileNav && <div data-drawer className="fixed inset-0 z-[60] bg-foreground/40 lg:hidden" onClick={() => setMobileNav(false)}><Sidebar kid={isKid} current={screen} onSelect={selectScreen} className="h-full w-72 overflow-y-auto overscroll-contain rounded-r-3xl border-r-[1.5px] border-foreground bg-background pb-24 shadow-[4px_0_24px_rgba(0,0,0,.2)]" /></div>}
+      <FeedbackButton screen={screen} />
       <main data-soft className="min-w-0 flex-1 pb-20 lg:pb-0">
         <header data-topbar className="sticky top-0 z-40 -mt-2 mb-2 sm:mb-6 flex items-center justify-between gap-3 bg-background py-2">
           <Button variant="outline" size="icon" className="lg:hidden" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu /></Button>

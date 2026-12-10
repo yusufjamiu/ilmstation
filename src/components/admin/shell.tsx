@@ -31,6 +31,7 @@ import { RamadanSection } from "./ramadan";
 import { CardsSection } from "./cards";
 import { WisdomSection } from "./wisdom";
 import { HadithSection } from "./hadith";
+import { FeedbackSection } from "./feedback";
 import { XpSection } from "./xp";
 import { AdhanSection } from "./adhan";
 import { LanguagesSection } from "./languages";
@@ -48,7 +49,7 @@ import { AnnouncementsSection, SettingsSection } from "./settings";
 import type { WorldTab } from "@/game/Admin";
 const WorldAdmin = lazy(() => import("@/game/Admin"));
 
-export const sections = ["dashboard", "users", "study", "library", "ramadan", "cards", "wisdom", "hadith", "xp", "adhan", "languages", "premium", "kidGames", "quranAudio", "reels", "content", "events", "centres", "community", "sponsors", "billing", "world-overview", "world-players", "world-rentals", "world-prices", "world-notice", "world-reports", "world-ads", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "world-fresh", "announcements", "flyers", "about", "legal", "waitlist", "settings"] as const;
+export const sections = ["dashboard", "feedback", "users", "study", "library", "ramadan", "cards", "wisdom", "hadith", "xp", "adhan", "languages", "premium", "kidGames", "quranAudio", "reels", "content", "events", "centres", "community", "sponsors", "billing", "world-overview", "world-players", "world-rentals", "world-prices", "world-notice", "world-reports", "world-ads", "world-award", "world-mssn", "world-nasheeds", "world-sponsored", "world-races", "world-content", "world-fresh", "announcements", "flyers", "about", "legal", "waitlist", "settings"] as const;
 export type Section = (typeof sections)[number];
 
 const nav: { id: Section; label: string; icon: typeof Users; group: string }[] = [
@@ -67,6 +68,7 @@ const nav: { id: Section; label: string; icon: typeof Users; group: string }[] =
   { id: "kidGames", label: "Games & quizzes", icon: Gamepad2, group: "App" },
   { id: "quranAudio", label: "Quiz reciters", icon: Gamepad2, group: "App" },
   { id: "waitlist", label: "Waitlist", icon: Users, group: "Platform" },
+  { id: "feedback", label: "Feedback", icon: Quote, group: "Overview" },
   { id: "reels", label: "Reels", icon: FlyerIcon, group: "Platform" },
   { id: "flyers", label: "Flyers", icon: FlyerIcon, group: "Platform" },
   { id: "about", label: "About page", icon: AboutIcon, group: "Platform" },
@@ -180,6 +182,7 @@ function Shell({ session, section, onNavigate, onLogout }: { session: NonNullabl
           {current === "cards" && <CardsSection />}
           {current === "wisdom" && <WisdomSection />}
           {current === "hadith" && <HadithSection />}
+          {current === "feedback" && <FeedbackSection />}
           {current === "xp" && <XpSection />}
           {current === "adhan" && <AdhanSection />}
           {current === "languages" && <><LiveLanguagesAdmin /><div className="mt-6"><LanguagesSection /></div></>}
