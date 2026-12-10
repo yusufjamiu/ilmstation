@@ -1,5 +1,5 @@
 import { callPremium as refCall } from "@/components/premium";
-import { FeedbackButton } from "@/components/feedback";
+import { FeedbackButton, openFeedback } from "@/components/feedback";
 import { isAndroidApp } from "@/lib/android";
 import { AskGrownUp } from "./ask-grownup";
 import { KidHifz } from "./kid-hifz";
@@ -18,7 +18,7 @@ import { FamilyHalaqah as FamilyHalaqahLive } from "@/components/halaqah";
 import { MyQuestions } from "@/components/my-questions";
 import { DailyChallengeCard } from "@/components/daily-challenge";
 import { QuestMap as QuestMapReal } from "@/components/study";
-import { TrendingUp as YTrend, Target as YTarget, Award as YAward, Wallet as YWallet, Users as YUsers, Baby as YFamily, Crown as YCrown, Share2 as YShare, BookOpen as YBook, Settings as YCog, HelpCircle as YHelp, FileText as YDoc, LogOut as YLogOut, ChevronRight as YChevron, Star as YStar, Zap as YZap, Flame as YFlame } from "lucide-react";
+import { TrendingUp as YTrend, Target as YTarget, Award as YAward, Wallet as YWallet, Users as YUsers, Baby as YFamily, Crown as YCrown, Share2 as YShare, BookOpen as YBook, Settings as YCog, HelpCircle as YHelp, FileText as YDoc, LogOut as YLogOut, ChevronRight as YChevron, Star as YStar, Zap as YZap, Flame as YFlame, MessageSquarePlus as YFeedback } from "lucide-react";
 import { doc as yDoc, getDoc as yGet } from "firebase/firestore";
 import { auth as yAuth, db as yDb } from "@/lib/firebase";
 import { useLanguage as useAppLang, useLiveLanguages as useLiveAppLangs, type Lang as AppLang } from "@/components/language";
@@ -568,6 +568,7 @@ function YouScreen({ go }: { go: (s: Screen) => void }) {
     <div className="mt-6 border-t-2 border-foreground max-sm:mt-5 max-sm:px-4 max-sm:overflow-hidden max-sm:rounded-2xl max-sm:border-[1.5px] max-sm:border-foreground max-sm:bg-card max-sm:shadow-[0_4px_0_var(--foreground)]">
       {!kid && <button className={row} onClick={() => go("settings")}>{label(YCog, "Settings")}<YChevron className="size-4" /></button>}
       <a className={row} href="mailto:admin@ilmstation.com">{label(YHelp, "Help & contact")}<YChevron className="size-4" /></a>
+      <button className={row} onClick={openFeedback}>{label(YFeedback, "Send feedback")}<YChevron className="size-4" /></button>
       <a className={row} href="/privacy" target="_blank" rel="noreferrer">{label(YDoc, "Privacy Policy")}<YChevron className="size-4" /></a>
       <a className={row} href="/terms" target="_blank" rel="noreferrer">{label(YDoc, "Terms of Use")}<YChevron className="size-4" /></a>
       <button className={`${row} text-destructive`} onClick={() => { logOut(); toast("Logged out"); void navigate({ to: "/app" }); }}>{label(YLogOut, "Log out")}<YChevron className="size-4" /></button>

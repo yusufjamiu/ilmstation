@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { auth } from "@/lib/firebase";
 import { useLanguage } from "@/components/language";
 import { cn } from "@/lib/utils";
 
-/* "Feedback" button for beta testers: floats on every screen until the beta ends. */
+/* Feedback: a floating button on every screen during the beta; after that, You → Send feedback
+   opens the same form (any code can open it with openFeedback()). */
+export const openFeedback = () => window.dispatchEvent(new Event("ilm:feedback"));
 const BETA_END = "2026-12-14"; // the button hides itself from this day (Lagos time)
 const KINDS = [
   { id: "bug", label: "Something's wrong", emoji: "🐞" },
@@ -19,8 +21,8 @@ export function FeedbackButton({ screen }: { screen: string }) {
   const [kind, setKind] = useState<(typeof KINDS)[number]["id"]>("bug");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const today = new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
-  if (today >= BETA_END) return null;
+  const beta = new Date(Date.now() + 3600_000).toISOString().slice(0, 10) < BETA_END;
+  useEffect(() => { const f = () => setOpen(true); window.addEventListener("ilm:feedback", f); return () => window.removeEventListener("ilm:feedback", f); }, []);
 
   const send = async () => {
     if (text.trim().length < 3) { toast.error("Please write a little more."); return; }
@@ -39,10 +41,10 @@ export function FeedbackButton({ screen }: { screen: string }) {
   };
 
   return <>
-    <button onClick={() => setOpen(true)} aria-label="Send feedback"
+    {beta && <button onClick={() => setOpen(true)} aria-label="Send feedback"
       className="fixed bottom-24 right-3 z-40 flex items-center gap-2 rounded-full border-2 border-foreground bg-[#ffd966] px-4 py-2 text-sm font-extrabold text-[#1c1a17] shadow-brutal-sm lg:bottom-6 lg:right-6">
       <MessageSquarePlus className="size-4" /> Feedback
-    </button>
+    </button>}
     {open && <div className="fixed inset-0 z-50 grid place-items-end bg-black/40 p-3 sm:place-items-center" onClick={() => !busy && setOpen(false)}>
       <div className="iq-rise w-full max-w-md rounded-[24px] border-2 border-foreground bg-background p-5 shadow-brutal" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
