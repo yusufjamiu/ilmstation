@@ -20,7 +20,7 @@ import { layout, sendEmail } from "./email-server";
 const reply = (status: number, body: object) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
-const OPEN_PATHS = ["/waitlist", "/privacy", "/terms"];
+const OPEN_PATHS = ["/waitlist", "/privacy", "/terms", "/delete-account"];
 
 export function waitlistGate(request: Request, url: URL): Response | null {
   if (process.env.WAITLIST_MODE !== "1") return null;

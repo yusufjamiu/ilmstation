@@ -16,6 +16,7 @@ import { Route as AppRouteImport } from './routes/app'
 import { Route as CentresRouteImport } from './routes/centres'
 import { Route as ChatroomsRouteImport } from './routes/chatrooms'
 import { Route as CityRouteImport } from './routes/city'
+import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as HifzTestRouteImport } from './routes/hifz-test'
 import { Route as LoginRouteImport } from './routes/login'
@@ -62,6 +63,11 @@ const ChatroomsRoute = ChatroomsRouteImport.update({
 const CityRoute = CityRouteImport.update({
   id: '/city',
   path: '/city',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeleteAccountRoute = DeleteAccountRouteImport.update({
+  id: '/delete-account',
+  path: '/delete-account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EventsRoute = EventsRouteImport.update({
@@ -133,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/centres': typeof CentresRoute
   '/chatrooms': typeof ChatroomsRoute
   '/city': typeof CityRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/events': typeof EventsRoute
   '/hifz-test': typeof HifzTestRoute
   '/login': typeof LoginRoute
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/centres': typeof CentresRoute
   '/chatrooms': typeof ChatroomsRoute
   '/city': typeof CityRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/events': typeof EventsRoute
   '/hifz-test': typeof HifzTestRoute
   '/login': typeof LoginRoute
@@ -176,6 +184,7 @@ export interface FileRoutesById {
   '/centres': typeof CentresRoute
   '/chatrooms': typeof ChatroomsRoute
   '/city': typeof CityRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/events': typeof EventsRoute
   '/hifz-test': typeof HifzTestRoute
   '/login': typeof LoginRoute
@@ -199,6 +208,7 @@ export interface FileRouteTypes {
     | '/centres'
     | '/chatrooms'
     | '/city'
+    | '/delete-account'
     | '/events'
     | '/hifz-test'
     | '/login'
@@ -220,6 +230,7 @@ export interface FileRouteTypes {
     | '/centres'
     | '/chatrooms'
     | '/city'
+    | '/delete-account'
     | '/events'
     | '/hifz-test'
     | '/login'
@@ -241,6 +252,7 @@ export interface FileRouteTypes {
     | '/centres'
     | '/chatrooms'
     | '/city'
+    | '/delete-account'
     | '/events'
     | '/hifz-test'
     | '/login'
@@ -263,6 +275,7 @@ export interface RootRouteChildren {
   CentresRoute: typeof CentresRoute
   ChatroomsRoute: typeof ChatroomsRoute
   CityRoute: typeof CityRoute
+  DeleteAccountRoute: typeof DeleteAccountRoute
   EventsRoute: typeof EventsRoute
   HifzTestRoute: typeof HifzTestRoute
   LoginRoute: typeof LoginRoute
@@ -326,6 +339,13 @@ declare module '@tanstack/react-router' {
       path: '/city'
       fullPath: '/city'
       preLoaderRoute: typeof CityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/delete-account': {
+      id: '/delete-account'
+      path: '/delete-account'
+      fullPath: '/delete-account'
+      preLoaderRoute: typeof DeleteAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/events': {
@@ -423,6 +443,7 @@ const rootRouteChildren: RootRouteChildren = {
   CentresRoute: CentresRoute,
   ChatroomsRoute: ChatroomsRoute,
   CityRoute: CityRoute,
+  DeleteAccountRoute: DeleteAccountRoute,
   EventsRoute: EventsRoute,
   HifzTestRoute: HifzTestRoute,
   LoginRoute: LoginRoute,
