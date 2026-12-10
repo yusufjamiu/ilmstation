@@ -21,7 +21,9 @@ const KINDS = [
     betaTester: true, so admins can tell testers apart (Users filter, Feedback tag) and reward them later. */
 function useBetaTag() {
   useEffect(() => {
-    try { if (new URLSearchParams(location.search).get("beta") === "1") localStorage.setItem("iq_beta", "1"); } catch { /* ignore */ }
+    // the tester link only marks people while the beta runs; after that ?beta=1 does nothing
+    const betaOn = new Date(Date.now() + 3600_000).toISOString().slice(0, 10) < BETA_END;
+    try { if (betaOn && new URLSearchParams(location.search).get("beta") === "1") localStorage.setItem("iq_beta", "1"); } catch { /* ignore */ }
     return onAuthStateChanged(auth, (u) => {
       let tagged = false; try { tagged = localStorage.getItem("iq_beta") === "1" && localStorage.getItem(`iq_beta_done_${u?.uid}`) !== "1"; } catch { /* ignore */ }
       if (!u || !tagged) return;
