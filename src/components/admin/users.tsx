@@ -15,13 +15,14 @@ import { Choice, DataTable, Field, Page, Pill, SearchBox, useAudit, useConfirm, 
 type Status = "active" | "suspended";
 type User = {
   id: string; name: string; email: string; username: string; zone: string; gender: string;
-  level: string; xp: number; joined: string; plan: Plan; role: Role; status: Status;
+  level: string; xp: number; joined: string; plan: Plan; role: Role; status: Status; tester: boolean;
 };
 
 const zoneNames: Record<string, string> = { kids: "Kids", youth: "Teens & Young Adults", adult: "Adult" };
 const planOptions = [["all", "All plans"], ...Object.entries(planNames)] as [Plan | "all", string][];
 const zoneOptions = [["all", "All zones"], ["kids", "Kids"], ["youth", "Teens & Young Adults"], ["adult", "Adult"]] as const;
 const statusOptions = [["all", "Any status"], ["active", "Active"], ["suspended", "Suspended"]] as const;
+const testerOptions = [["all", "Everyone"], ["yes", "Beta testers"], ["no", "Not testers"]] as const;
 const roleOptions = [["learner", "Learner"], ["guardian", "Guardian"], ["teacher", "Teacher"]] as [Role, string][];
 
 /** Real users: "profiles" (what they signed up with) + "userAdmin" (what admins set). */
@@ -44,6 +45,7 @@ async function loadUsers(): Promise<User[]> {
       plan: (x.plan as Plan) ?? "free",
       role: (x.role as Role) ?? "learner",
       status: (x.status as Status) ?? "active",
+      tester: p.betaTester === true,
     };
   }).sort((a, b) => b.joined.localeCompare(a.joined));
 }
@@ -57,6 +59,7 @@ export function UsersSection() {
   useEntEffect(() => { getDocs(collection(db, "entitlements")).then((snap) => setEnts(Object.fromEntries(snap.docs.map((d) => [d.id, d.data() as Ent])))).catch(() => {}); }, []);
   const [zone, setZone] = useState<string>("all");
   const [status, setStatus] = useState<Status | "all">("all");
+  const [tester, setTester] = useState<string>("all");
   const [open, setOpen] = useState<User | null>(null);
   const { record } = useAudit();
   const { ask, dialog } = useConfirm();
@@ -68,8 +71,8 @@ export function UsersSection() {
   useEffect(refresh, []);
 
   const rows = useMemo(() => (users ?? []).filter((u) =>
-    (plan === "all" || u.plan === plan) && (zone === "all" || u.zone === zone) && (status === "all" || u.status === status) &&
-    `${u.name} ${u.email} ${u.username}`.toLowerCase().includes(q.toLowerCase())), [users, q, plan, zone, status]);
+    (plan === "all" || u.plan === plan) && (zone === "all" || u.zone === zone) && (status === "all" || u.status === status) && (tester === "all" || (tester === "yes") === u.tester) &&
+    `${u.name} ${u.email} ${u.username}`.toLowerCase().includes(q.toLowerCase())), [users, q, plan, zone, status, tester]);
 
   const update = async (id: string, patch: Partial<Pick<User, "plan" | "role" | "status">>, msg: string) => {
     try {
@@ -83,7 +86,7 @@ export function UsersSection() {
   };
 
   const columns: Column<User>[] = [
-    { key: "name", label: "User", render: (u) => <div className="min-w-0"><p className="font-semibold">{u.name}</p><p className="truncate text-xs text-muted-foreground">{u.email}</p></div> },
+    { key: "name", label: "User", render: (u) => <div className="min-w-0"><p className="font-semibold">{u.name}{u.tester && <span className="ml-2 border border-foreground bg-[#a8e6c1] px-1.5 py-0.5 text-[10px] font-bold text-[#1c1a17]">🧪 Tester</span>}</p><p className="truncate text-xs text-muted-foreground">{u.email}</p></div> },
     { key: "zone", label: "Zone", render: (u) => zoneNames[u.zone] ?? "—" },
     { key: "gender", label: "Gender", render: (u) => <span className="capitalize">{u.gender || "—"}</span>, mobile: false },
     { key: "plan", label: "Premium", render: (u) => premLabel(ents[u.id]) },
@@ -98,6 +101,7 @@ export function UsersSection() {
       <Choice label="Filter by zone" value={zone} onChange={setZone} options={zoneOptions as unknown as [string, string][]} />
       <Choice label="Filter by plan" value={plan} onChange={setPlan} options={planOptions} />
       <Choice label="Filter by status" value={status} onChange={setStatus} options={statusOptions as unknown as [Status | "all", string][]} />
+      <Choice label="Filter testers" value={tester} onChange={setTester} options={testerOptions as unknown as [string, string][]} />
     </div>
 
     {error && <p role="alert" className="mb-3 border-2 border-destructive p-3 text-sm font-semibold text-destructive">{error}</p>}

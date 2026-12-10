@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Page } from "./ui";
 import { cn } from "@/lib/utils";
 
-type Item = { id: string; text: string; kind: string; screen: string; url: string; ua: string; size: string; lang: string; name: string; username: string; email: string; at: number; status: string };
+type Item = { id: string; text: string; kind: string; screen: string; url: string; ua: string; size: string; lang: string; tester?: boolean; name: string; username: string; email: string; at: number; status: string };
 const EMO: Record<string, string> = { bug: "🐞", idea: "💡", other: "💬" };
 function device(ua: string) {
   const m = /Android [\d.]+; ([^;)]+)/.exec(ua)?.[1] ?? (/iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "");
@@ -44,6 +44,7 @@ export function FeedbackSection() {
         </div>
         <p className="mt-2 whitespace-pre-line text-base">{i.text}</p>
         <p className="mt-3 text-xs text-muted-foreground">
+          {i.tester && <span className="mr-1 border border-foreground bg-[#a8e6c1] px-1.5 py-0.5 font-bold text-[#1c1a17]">🧪 Tester</span>}
           {i.name || i.username ? <b>{i.name}{i.username ? ` @${i.username}` : ""}</b> : "Not signed in"}{i.email ? ` · ${i.email}` : ""}
           {" · "}Screen: <b>{i.screen || "?"}</b> · {device(i.ua)} · {i.size} · {i.lang?.toUpperCase()}
         </p>

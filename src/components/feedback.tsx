@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { auth } from "@/lib/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { doc, setDoc } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
 import { useLanguage } from "@/components/language";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +17,22 @@ const KINDS = [
   { id: "other", label: "Other", emoji: "💬" },
 ] as const;
 
+/** Beta testers open the app with ?beta=1 (the link shared in the testers group). Their profile is tagged
+    betaTester: true, so admins can tell testers apart (Users filter, Feedback tag) and reward them later. */
+function useBetaTag() {
+  useEffect(() => {
+    try { if (new URLSearchParams(location.search).get("beta") === "1") localStorage.setItem("iq_beta", "1"); } catch { /* ignore */ }
+    return onAuthStateChanged(auth, (u) => {
+      let tagged = false; try { tagged = localStorage.getItem("iq_beta") === "1" && localStorage.getItem(`iq_beta_done_${u?.uid}`) !== "1"; } catch { /* ignore */ }
+      if (!u || !tagged) return;
+      void setDoc(doc(db, "profiles", u.uid), { betaTester: true, betaAt: Date.now() }, { merge: true })
+        .then(() => { try { localStorage.setItem(`iq_beta_done_${u.uid}`, "1"); } catch { /* ignore */ } }).catch(() => {});
+    });
+  }, []);
+}
+
 export function FeedbackButton({ screen }: { screen: string }) {
+  useBetaTag();
   const { lang } = useLanguage();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<(typeof KINDS)[number]["id"]>("bug");

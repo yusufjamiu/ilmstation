@@ -28,12 +28,12 @@ export async function handleFeedback(request: Request): Promise<Response> {
   }
   const text = cut(b.text, 2000).trim();
   if (text.length < 3) return json({ error: "Please write a little more." }, 400);
-  let username = "";
-  if (uid) try { const p = await a.db.doc(`profiles/${uid}`).get(); username = String(p.get("username") ?? ""); name = name || String(p.get("name") ?? p.get("displayName") ?? ""); } catch { /* ignore */ }
+  let username = "", tester = false;
+  if (uid) try { const p = await a.db.doc(`profiles/${uid}`).get(); username = String(p.get("username") ?? ""); tester = p.get("betaTester") === true; name = name || String(p.get("name") ?? p.get("displayName") ?? ""); } catch { /* ignore */ }
   await a.db.collection("feedback").add({
     text, kind: ["bug", "idea", "other"].includes(String(b.kind)) ? b.kind : "other",
     screen: cut(b.screen, 60), url: cut(b.url, 200), ua: cut(b.ua, 300), size: `${Number(b.w) || 0}×${Number(b.h) || 0}`, lang: cut(b.lang, 10),
-    uid, email, name: cut(name, 80), username: cut(username, 40), at: Date.now(), status: "new",
+    uid, email, name: cut(name, 80), username: cut(username, 40), tester, at: Date.now(), status: "new",
   });
   return json({ ok: true });
 }
