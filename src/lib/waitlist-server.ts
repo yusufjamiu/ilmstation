@@ -7,12 +7,12 @@
 import { admin } from "./money-server";
 import { betaOn } from "./beta";
 
-/** Testers pass the waitlist: the tester link (?beta=1, while the beta runs) and the Android app (?src=android).
+/** Testers pass the waitlist: the tester link (?beta=1, while the beta runs) the Android app (?src=android) and the iPhone app (?src=ios).
     Returns the cookie to set so they stay in for 30 days, or null. */
 export function testerPass(url: URL): string | null {
   const key = process.env.PREVIEW_KEY ?? "";
   if (process.env.WAITLIST_MODE !== "1" || !key) return null;
-  const ok = (url.searchParams.get("beta") === "1" && betaOn()) || url.searchParams.get("src") === "android";
+  const ok = (url.searchParams.get("beta") === "1" && betaOn()) || ["android", "ios"].includes(url.searchParams.get("src") ?? "");
   return ok ? `ilm_preview=${key}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax` : null;
 }
 import { layout, sendEmail } from "./email-server";

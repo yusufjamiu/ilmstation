@@ -5,8 +5,10 @@ const KEY = "iq_android";
 export function isAndroidApp(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    if (new URLSearchParams(window.location.search).get("src") === "android" || document.referrer.startsWith("android-app://")) localStorage.setItem(KEY, "1");
+    const src = new URLSearchParams(window.location.search).get("src");
+    // The iPhone app (?src=ios) follows the same rule: Apple also requires its own in-app purchase for digital items.
+    if (src === "android" || src === "ios" || document.referrer.startsWith("android-app://")) localStorage.setItem(KEY, "1");
     return localStorage.getItem(KEY) === "1";
   } catch { return false; }
 }
-export const ANDROID_NO_PAY = "Premium can't be bought in the Android app yet.";
+export const ANDROID_NO_PAY = "Premium can't be bought in the app yet.";
