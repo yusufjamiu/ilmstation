@@ -289,7 +289,6 @@ function HomeScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
   const wisdom = useTodaysWisdom();
   const pts = (usePremium() as unknown as { points?: number }).points ?? 0;
   const initial = (firstName || "?").trim().charAt(0).toUpperCase();
-    <Icon className="size-7" /><b className="mt-3 block leading-tight">{title}</b><span className="text-xs text-muted-foreground">{sub}</span></button>;
   return <div className="min-w-0 iq-rise">
     <header className="flex items-center justify-between gap-3">
       <div className="min-w-0"><h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl"><span>Assalamu-alaikum,</span> <span className="text-secondary">{firstName || "friend"}</span>!</h1><p className="text-sm text-muted-foreground">Your daily quest is waiting.</p></div>
