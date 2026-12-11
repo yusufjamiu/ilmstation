@@ -1,7 +1,7 @@
 /* Microsoft Clarity (session recordings and heatmaps) for grown-ups only.
    Never for kids' accounts or the Kids zone (children's privacy, Google Play Families policy).
    Clarity masks what people type by default. */
-export const CLARITY_ID = "";
+export const CLARITY_ID = "zrd689k3zi";
 
 type ClarityFn = ((...a: unknown[]) => void) & { q?: unknown[][] };
 let loaded = false;
