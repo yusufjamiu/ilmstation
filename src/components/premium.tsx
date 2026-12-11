@@ -1,5 +1,6 @@
 import { useEffect as useFxEffect } from "react";
-import { ANDROID_NO_PAY, isAndroidApp } from "@/lib/android";
+import { ANDROID_NO_PAY, appPlatform } from "@/lib/android";
+import { buyOnPlay, playSku, restorePlay } from "@/lib/play-billing";
 import { EmailAuthProvider, GoogleAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from "firebase/auth";
 import { useState as useLocalState } from "react";
 import { signOut as fbSignOut } from "firebase/auth";
@@ -53,6 +54,7 @@ function start() {
       emit({ ent: { premiumUntil: Math.max(Number(d.premiumUntil ?? 0), Number(d.familyUntil ?? 0)), plan: d.plan as string | undefined, source: d.source as string | undefined, points: Number(d.points ?? 0), unlocked: Array.isArray(d.unlocked) ? (d.unlocked as string[]) : [], unlockUntil: (d.unlockUntil as Record<string, number> | undefined) ?? {} } });
     }, () => {});
     // starts the free trial the first time, and finishes a payment left open
+    void restorePlay(callPremium); // Android app: count Play renewals and purchases made on another phone
     void callPremium("status").then((r) => {
       if (r.country) emit({ country: r.country });
       if (r.paid) toast.success(`Payment received. Premium until ${new Date(r.paid).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`);
@@ -88,7 +90,17 @@ export function usePremium() {
     activatePremium: (planId?: string, period?: unknown, code?: unknown) => {
       const id = planId ?? s.cfg.plans.find((p) => p.visible && !isQuote(p))?.id;
       if (!id) { toast("No plans are available right now."); return; }
-      if (isAndroidApp()) { toast(ANDROID_NO_PAY); return; }
+      const plat = appPlatform();
+      if (plat === "ios") { toast(ANDROID_NO_PAY); return; }
+      if (plat === "android") {
+        const plan = s.cfg.plans.find((p) => p.id === id);
+        if (plan && isQuote(plan)) { toast("Custom plans are arranged on ilmstation.com."); return; }
+        void buyOnPlay(playSku(id, period === "year" ? "year" : "month"), callPremium).then((r) => {
+          if (r.ok && r.until) toast.success(`Premium is active until ${new Date(r.until).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`);
+          else if (!r.cancelled) toast.error(r.error ?? "The payment didn't go through.");
+        });
+        return;
+      }
       toast("Opening Paystack…");
       void callPremium("checkout", { planId: id, period: period === "year" ? "year" : "month", code: typeof code === "string" ? code : "" })
         .then((r) => { if (r.ok && r.url) window.location.href = r.url; else toast.error(r.error ?? "Couldn't start the payment."); });

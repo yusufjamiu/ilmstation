@@ -126,6 +126,8 @@ export async function handlePremium(request: Request): Promise<Response> {
   const ref = a.db.doc(`entitlements/${uid}`);
   const now = Date.now();
   const country = (request.headers.get("x-vercel-ip-country") ?? "").toUpperCase();
+  // Google Play purchase from the Android app: checked with Google before Premium is given
+  if (action === "play") return json(await (await import("./play-server")).verifyPlay(a, uid, String(data.token ?? ""), String(data.sku ?? ""), cfg));
 
   // first visit: start the free trial (once); finish any payment left open
   if (action === "status") {

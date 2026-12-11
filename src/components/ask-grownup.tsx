@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { ANDROID_NO_PAY, isAndroidApp } from "@/lib/android";
+import { ANDROID_NO_PAY, appPlatform } from "@/lib/android";
+import { buyOnPlay, playSku, usePlayPrices } from "@/lib/play-billing";
+import { callPremium } from "@/components/premium";
 import { createPortal } from "react-dom";
 
 const post = (action: string, data: Record<string, unknown>) =>
@@ -18,6 +20,8 @@ export function AskGrownUp() {
   const [period, setPeriod] = useState<"month" | "year">("month");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const plat = appPlatform();
+  const play = usePlayPrices(plat === "android" ? ["child"] : []);
 
   useEffect(() => {
     const h = (e: Event) => { setUid(((e as CustomEvent).detail?.uid as string) || ""); setStep("kid"); setAns(""); setErr(""); setInfo(null); };
@@ -33,7 +37,15 @@ export function AskGrownUp() {
     void post("guestInfo", { child: uid }).then((r) => { if (r.ok) setInfo(r); else setErr(r.error ?? "Not available right now."); });
   };
   const pay = async () => {
-    if (isAndroidApp()) { setErr(ANDROID_NO_PAY); return; }
+    if (plat === "ios") { setErr(ANDROID_NO_PAY); return; }
+    if (plat === "android") {
+      // Google Play: the payment goes to this child's own account (it is signed in here)
+      setErr(""); setBusy(true);
+      const r = await buyOnPlay(playSku("child", period), callPremium);
+      setBusy(false);
+      if (r.ok) close(); else if (!r.cancelled) setErr(r.error ?? "The payment didn't go through.");
+      return;
+    }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setErr("Enter a valid email for your receipt."); return; }
     setErr(""); setBusy(true);
     const r = await post("guestCheckout", { child: uid, email: email.trim(), period });
@@ -66,15 +78,15 @@ export function AskGrownUp() {
           {info && <>
             <ul className="mt-3 space-y-1 text-sm">{info.points.map((p) => <li key={p}>✓ {p}</li>)}</ul>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              {info.month > 0 && <button type="button" onClick={() => setPeriod("month")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "month" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Monthly</small><b className="text-lg">{naira(info.month)}</b></button>}
-              {info.year > 0 && <button type="button" onClick={() => setPeriod("year")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "year" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Yearly</small><b className="text-lg">{naira(info.year)}</b></button>}
+              {info.month > 0 && <button type="button" onClick={() => setPeriod("month")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "month" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Monthly</small><b className="text-lg">{play?.[playSku("child", "month")] ?? naira(info.month)}</b></button>}
+              {info.year > 0 && <button type="button" onClick={() => setPeriod("year")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "year" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Yearly</small><b className="text-lg">{play?.[playSku("child", "year")] ?? naira(info.year)}</b></button>}
             </div>
-            <label className="mt-4 block text-xs font-bold uppercase">Your email (for the receipt)
+            {plat !== "android" && <label className="mt-4 block text-xs font-bold uppercase">Your email (for the receipt)
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="mt-1 block h-12 w-full rounded-xl border-2 border-foreground bg-background px-3 text-base normal-case" />
-            </label>
+            </label>}
           </>}
           {err && <p className="mt-3 rounded-xl bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">{err}</p>}
-          {info && <button type="button" disabled={busy} onClick={pay} className={`${btn} mt-4 bg-foreground text-background disabled:opacity-60`}>{busy ? "Opening Paystack…" : `Pay ${naira(period === "year" ? info.year : info.month)} with Paystack`}</button>}
+          {info && <button type="button" disabled={busy} onClick={pay} className={`${btn} mt-4 bg-foreground text-background disabled:opacity-60`}>{plat === "android" ? (busy ? "Opening Google Play…" : "Continue with Google Play") : busy ? "Opening Paystack…" : `Pay ${naira(period === "year" ? info.year : info.month)} with Paystack`}</button>}
           <button type="button" onClick={close} className="mt-3 block w-full text-center text-sm font-bold underline">Cancel</button>
         </div>}
       </div>

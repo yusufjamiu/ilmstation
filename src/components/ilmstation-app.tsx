@@ -1,6 +1,7 @@
 import { callPremium as refCall } from "@/components/premium";
 import { FeedbackButton, openFeedback } from "@/components/feedback";
 import { isAndroidApp } from "@/lib/android";
+import { playSku, usePlayPrices } from "@/lib/play-billing";
 import { AskGrownUp } from "./ask-grownup";
 import { KidHifz } from "./kid-hifz";
 import { PromoBox } from "@/components/promo-box";
@@ -464,6 +465,7 @@ function PlansPanel(){
   const until=premiumUntil?new Date(premiumUntil).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}):"";
   const daysLeft=Math.max(0,Math.ceil((premiumUntil-Date.now())/86400000));
   const shown=config.plans.filter(p=>p.visible);
+  const play=usePlayPrices(shown.map(p=>p.id)); // Android app: Google Play prices instead of ours
   const anyYear=shown.some(p=>priceFor(p,"year",country,config).available);
   const today=lagosDate();
   const banner=config.promos.find(x=>x.on&&x.banner&&x.start<=today&&today<=x.end);
@@ -482,14 +484,16 @@ function PlansPanel(){
       const m=priceFor(p,"month",country,config);
       const save=period==="year"&&m.available&&pr.available?Math.round((1-pr.base/(m.base*12))*100):0;
       const quote=isQuote(p);
+      const playText=play?play[playSku(p.id,period)]:undefined;
+      if(play&&!quote&&!playText)return null; // not sold on Google Play
       return <div key={p.id} className="flex min-w-0 flex-col border-2 border-foreground bg-background p-5 shadow-brutal-sm">
         <p className="font-serif text-3xl leading-tight">{p.name}</p>
-        {quote?<p className="mt-1 font-bold">Custom pricing</p>:pr.available?<p className="mt-1"><b>{pr.text}</b> / {period}{pr.was&&<span className="ml-2 text-sm text-muted-foreground line-through">{pr.was}</span>}{fx&&<span className="block text-xs text-muted-foreground">≈ {fx.fmt(pr.final,pr.usd?"USD":"NGN")} · you pay in {pr.usd?"US dollars":"naira"}</span>}</p>:<p className="mt-1 text-sm text-muted-foreground">Not available {period==="year"?"yearly":"monthly"}</p>}
-        {(pr.promo||save>0)&&<p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold uppercase">{pr.promo&&<span className="border-2 border-foreground bg-secondary px-1.5 py-0.5 text-secondary-foreground">{pr.promo.name} · {pr.promo.percent}% off</span>}{save>0&&<span className="border-2 border-foreground bg-primary px-1.5 py-0.5">Save {save}%</span>}</p>}
+        {quote?<p className="mt-1 font-bold">Custom pricing</p>:playText?<p className="mt-1"><b>{playText}</b> / {period}<span className="block text-xs text-muted-foreground">Paid with Google Play</span></p>:pr.available?<p className="mt-1"><b>{pr.text}</b> / {period}{pr.was&&<span className="ml-2 text-sm text-muted-foreground line-through">{pr.was}</span>}{fx&&<span className="block text-xs text-muted-foreground">≈ {fx.fmt(pr.final,pr.usd?"USD":"NGN")} · you pay in {pr.usd?"US dollars":"naira"}</span>}</p>:<p className="mt-1 text-sm text-muted-foreground">Not available {period==="year"?"yearly":"monthly"}</p>}
+        {!play&&(pr.promo||save>0)&&<p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold uppercase">{pr.promo&&<span className="border-2 border-foreground bg-secondary px-1.5 py-0.5 text-secondary-foreground">{pr.promo.name} · {pr.promo.percent}% off</span>}{save>0&&<span className="border-2 border-foreground bg-primary px-1.5 py-0.5">Save {save}%</span>}</p>}
         <p className="text-sm text-muted-foreground">{p.seats}</p>
         <ul className="mt-4 flex-1 space-y-2 text-sm">{p.points.map(x=><li key={x} className="flex gap-2"><ShieldCheck className="size-4 shrink-0"/>{x}</li>)}</ul>
         {quote?<QuoteButton/>
-          :<Button className="mt-5 w-full" disabled={!pr.available} onClick={()=>activatePremium(p.id,period,applied)}>Choose plan</Button>}
+          :<Button className="mt-5 w-full" disabled={!pr.available&&!playText} onClick={()=>activatePremium(p.id,period,applied)}>Choose plan</Button>}
       </div>;
     })}</div>
   </div>;
