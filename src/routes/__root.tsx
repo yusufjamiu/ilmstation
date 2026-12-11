@@ -12,7 +12,8 @@ import {
   Scripts,
   type ErrorRouteComponent,
 } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
+import { clarity } from "@/lib/clarity";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
@@ -135,6 +136,8 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  // public pages (home, waitlist): Clarity for grown-up visitors; the app turns it on/off itself
+  useEffect(() => { if (!window.location.pathname.startsWith("/app") && !window.location.pathname.startsWith("/kids")) clarity(true); }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

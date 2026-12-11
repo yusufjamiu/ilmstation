@@ -30,14 +30,15 @@ We rely on our agreement with you, your consent (for example location, or a pare
 - Children under 13 can only use IlmStation through an account created by a parent or guardian in the Family hub. The parent gives consent for the child's data to be used as described here.
 - Children's accounts use a username, not an email. They cannot use chatrooms, private messages, duels or other open social features.
 - Parents can see their child's progress, reset the password and delete the child's account at any time.
-- We do not show ads to children, and we do not use children's data for advertising or profiling. We follow the Google Play Families policy.
+- We do not show ads to children, we do not record or analyse how children use the app, and we do not use children's data for advertising or profiling. We follow the Google Play Families policy.
 - We do not knowingly collect data from children under 13 without a parent's consent. If you think this has happened, contact us and we will delete it.
 
 ## Who we share it with
 We never sell your data. We share it only with service providers that help us run IlmStation, under their own data protection terms:
 - Google Firebase (accounts, database and file storage)
 - Vercel (website hosting)
-- Paystack (payments)
+- Paystack and Google Play (payments)
+- Microsoft Clarity (shows us how adults use the site, as anonymised recordings and heatmaps, so we can fix problems; what you type is hidden, and it is never used on children's accounts or the Kids zone)
 - Resend (emails)
 - Services that provide prayer times and Qur'an audio (they receive your city or approximate location if you use those features)
 - AI providers, if you use IlmBot, "My questions" or Hifz recitation checks (your question, upload or recording is sent to them to produce the answer, quiz or check; they do not keep it to train their models)

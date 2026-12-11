@@ -1,6 +1,7 @@
 import { callPremium as refCall } from "@/components/premium";
 import { FeedbackButton, openFeedback } from "@/components/feedback";
 import { isAndroidApp } from "@/lib/android";
+import { clarity } from "@/lib/clarity";
 import { playSku, usePlayPrices } from "@/lib/play-billing";
 import { AskGrownUp } from "./ask-grownup";
 import { KidHifz } from "./kid-hifz";
@@ -205,6 +206,7 @@ export function IlmStationApp() {
   const selectScreen = (next: Screen) => { setScreen(next); setMobileNav(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
   // children only reach their own screens
   useEffect(() => { if (isKid && !KID_SCREENS.includes(screen)) setScreen("home"); }, [isKid, screen]);
+  useEffect(() => { clarity(!!account && !isKid && !screen.startsWith("kid")); }, [account, isKid, screen]); // recordings: grown-ups only, never kids
   // links from the homepage open a screen directly: /app?s=hifz
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("s");
