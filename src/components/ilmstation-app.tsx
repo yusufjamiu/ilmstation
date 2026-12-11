@@ -289,7 +289,6 @@ function HomeScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
   const wisdom = useTodaysWisdom();
   const pts = (usePremium() as unknown as { points?: number }).points ?? 0;
   const initial = (firstName || "?").trim().charAt(0).toUpperCase();
-  const tile = (Icon: typeof HBook, title: string, sub: string, to: Screen) => <button key={title} onClick={() => go(to)} className="flex min-w-0 flex-col items-start rounded-2xl border-[1.5px] border-foreground bg-background p-4 text-left shadow-[0_4px_0_var(--foreground)] transition active:translate-y-1 active:shadow-[0_1px_0_var(--foreground)]">
     <Icon className="size-7" /><b className="mt-3 block leading-tight">{title}</b><span className="text-xs text-muted-foreground">{sub}</span></button>;
   return <div className="min-w-0 iq-rise">
     <header className="flex items-center justify-between gap-3">
@@ -307,12 +306,6 @@ function HomeScreen({ go, onShare }: { go: (s: Screen) => void; onShare: (card?:
       <button onClick={() => go("play")} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-foreground bg-primary p-4 text-left shadow-[0_4px_0_var(--foreground)] active:translate-y-1">
         <HTarget className="size-8 shrink-0" /><span><b className="block text-lg leading-tight">Quick quiz</b><span className="text-sm opacity-80">Test your knowledge</span></span>
       </button>
-      <div className="grid grid-cols-2 gap-3 md:col-span-2 lg:grid-cols-4">
-        {tile(HBook, "Hifz Drills", "Recite and review", "hifz")}
-        {tile(HTarget, "Tafsir Quiz", "10 mixed questions", "play")}
-        {tile(HUsers, "Halaqah", "Learn with family", "halaqah")}
-        {tile(HBot, "IlmBot", "Ask and explore", "bot")}
-      </div>
       <HCard title="Prayer times" tag="Today"><PrayerCard /></HCard>
       <HCard title="Leaderboard" tag="Weekly"><YouRank /><p className="mt-2 text-xs text-muted-foreground">Invite friends to see the leaderboard.</p><Button variant="ghost" className="mt-2 w-full" onClick={() => go("progress")}>View all</Button></HCard>
       <HCard tone="dark" title="Daily Wisdom" tag={KIND_LABEL[wisdom.kind] ?? wisdom.kind} className="md:col-span-2"><DailyWisdom onShare={onShare} w={wisdom} /></HCard>
