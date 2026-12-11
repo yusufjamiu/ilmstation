@@ -12,12 +12,15 @@ privacy: `IlmStation Limited ("IlmStation", "we", "us") runs the website ilmstat
 - IlmWorld: your character, progress, virtual money and in-game activity.
 - Payments: when you buy Premium, Paystack processes your card or bank details. We never see or store them. We keep the payment reference, amount, plan and date.
 - Prizes: if you win, the details needed to send your prize (bank account, or phone number and network, or delivery address). Bank details are erased once the prize is paid.
-- Technical data: your approximate country (to show prices in the right currency), your location for prayer times if you allow it, and basic device and usage information.
+- Things you upload: photos, PDFs or documents you turn into a quiz in "My questions", and recordings of your recitation in Hifz. These are sent to our servers to make the quiz or check your recitation, and are not kept afterwards.
+- Feedback: what you write, plus your device type, browser and screen size, so we can fix problems.
+- Notifications: if you turn them on, a push token for your device so we can send reminders.
+- Technical data: your approximate country (to show prices in the right currency), your approximate location for prayer times if you allow it (rounded to about 1 km), and basic device and usage information.
 
 ## Why we use it
 - To run your account and the learning features, and to remember your progress.
 - To show the right prices and process payments and prizes.
-- To keep IlmStation safe: moderating chatrooms, handling reports and preventing abuse.
+- To keep IlmStation safe: moderating chatrooms, handling reports, letting you block other users, and preventing abuse.
 - To send service emails: welcome, receipts, reminders before a trial or Premium ends, and the weekly report for parents.
 - To meet our legal, tax and accounting duties.
 
@@ -27,6 +30,7 @@ We rely on our agreement with you, your consent (for example location, or a pare
 - Children under 13 can only use IlmStation through an account created by a parent or guardian in the Family hub. The parent gives consent for the child's data to be used as described here.
 - Children's accounts use a username, not an email. They cannot use chatrooms, private messages, duels or other open social features.
 - Parents can see their child's progress, reset the password and delete the child's account at any time.
+- We do not show ads to children, and we do not use children's data for advertising or profiling. We follow the Google Play Families policy.
 - We do not knowingly collect data from children under 13 without a parent's consent. If you think this has happened, contact us and we will delete it.
 
 ## Who we share it with
@@ -36,7 +40,7 @@ We never sell your data. We share it only with service providers that help us ru
 - Paystack (payments)
 - Resend (emails)
 - Services that provide prayer times and Qur'an audio (they receive your city or approximate location if you use those features)
-- An AI provider, if you use IlmBot (your questions are sent to it to generate answers)
+- AI providers, if you use IlmBot, "My questions" or Hifz recitation checks (your question, upload or recording is sent to them to produce the answer, quiz or check; they do not keep it to train their models)
 
 We may also share data if the law requires it. Some providers store data outside Nigeria; where they do, we rely on appropriate safeguards.
 
@@ -45,7 +49,7 @@ We keep your data while your account is active. When you delete your account, we
 
 ## Your rights
 - See the data we hold about you, or ask us to correct it.
-- Delete your account at any time in Settings → Delete my account (parents delete children's accounts in the Family hub).
+- Delete your account at any time in Settings → Delete my account (parents delete children's accounts in the Family hub), or follow the steps at ilmstation.com/delete-account.
 - Object to some uses, or withdraw your consent.
 - Complain to the Nigeria Data Protection Commission (NDPC).
 

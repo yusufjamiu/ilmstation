@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Circle, Clock, Download, Search, Send, Share2, Swords, Trophy, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { blockUser, readBlocked } from "@/lib/blocked";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareActions } from "@/components/share-actions";
@@ -270,7 +271,8 @@ function ChallengeInner() {
   const current = questions[round];
   const { players, me, myId } = usePlayers();
   const { account } = useAuth();
-  const incoming = useIncoming(myId);
+  const [blockedIds, setBlockedIds] = useState<Record<string, string>>(() => readBlocked());
+  const incoming = useIncoming(myId).filter((inv) => !blockedIds[inv.from]);
   const friendIds = useFriendIds();
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [live, setLive] = useState<ChallengeDoc | null>(null);
@@ -372,6 +374,12 @@ function ChallengeInner() {
       setChallengeId(inv.id); setPhase("invite");
     } catch { toast("We couldn't accept that invite. Try again."); }
   }
+  const blockInviter = async (inv: ChallengeDoc) => {
+    if (!myId || !window.confirm(`Block ${inv.fromName}? Their challenges and messages won't show for you. They won't be told.`)) return;
+    setBlockedIds(await blockUser(myId, inv.from, inv.fromName));
+    void updateDoc(doc(db, "challenges", inv.id), { status: "declined" }).catch(() => {});
+    toast.success(`${inv.fromName} is blocked.`);
+  };
   const declineInvite = (inv: ChallengeDoc) => updateDoc(doc(db, "challenges", inv.id), { status: "declined" }).then(() => toast("Invite declined")).catch(() => toast("Something went wrong. Try again."));
   function finishDuel() { if (challengeId && myId) void updateDoc(doc(db, "challenges", challengeId), { [`done.${myId}`]: true }).catch(() => {}); }
 
@@ -434,7 +442,7 @@ function ChallengeInner() {
           </section>
           <section className="border-2 border-foreground bg-background p-4 shadow-brutal">
             <h2 className="font-serif text-2xl">Invites for you</h2>
-            {incoming.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No invites yet. When someone challenges you, it will show here.</p> : <div className="mt-3 space-y-3">{incoming.map((inv) => <div key={inv.id} className="border-2 border-foreground p-3"><b className="block">{inv.fromName}</b><small className="text-muted-foreground">{inv.topic} · {inv.rounds} rounds · {inv.level}</small><div className="mt-3 flex gap-2"><Button size="sm" onClick={() => void acceptInvite(inv)}>Accept</Button><Button size="sm" variant="outline" onClick={() => void declineInvite(inv)}>Decline</Button></div></div>)}</div>}
+            {incoming.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No invites yet. When someone challenges you, it will show here.</p> : <div className="mt-3 space-y-3">{incoming.map((inv) => <div key={inv.id} className="border-2 border-foreground p-3"><b className="block">{inv.fromName}</b><small className="text-muted-foreground">{inv.topic} · {inv.rounds} rounds · {inv.level}</small><div className="mt-3 flex gap-2"><Button size="sm" onClick={() => void acceptInvite(inv)}>Accept</Button><Button size="sm" variant="outline" onClick={() => void declineInvite(inv)}>Decline</Button><Button size="sm" variant="ghost" className="text-destructive" onClick={() => void blockInviter(inv)}>Block</Button></div></div>)}</div>}
           </section>
           <section className="border-2 border-foreground bg-background p-4 shadow-brutal">
             <h2 className="font-serif text-2xl">Your duel record</h2>

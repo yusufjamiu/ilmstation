@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Pencil, Reply, Search, Send, Trash2, X } from "lucide-react";
+import { Ban, Copy, Flag, Pencil, Reply, Search, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { onAuthStateChanged } from "firebase/auth";
-import { addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, increment, limit, onSnapshot, orderBy, query, updateDoc, writeBatch } from "firebase/firestore";
+import { addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, increment, limit, onSnapshot, orderBy, query, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/auth";
 import { Button } from "@/components/ui/button";
@@ -65,6 +65,9 @@ export function ChatroomsScreen() {
   const [myId, setMyId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [joined, setJoined] = useState<string[]>([]);
+  // People this user has blocked: their messages are hidden. Kept on the membership doc, with a local copy as backup.
+  const [blocked, setBlocked] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem("iq_blocked") || "{}"); } catch { return {}; } });
+  const [showBlocked, setShowBlocked] = useState(false);
   const [pick, setPick] = useState<string | null>(null);
   const [find, setFind] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -86,7 +89,11 @@ export function ChatroomsScreen() {
   useEffect(() => {
     if (!myId) { setIsAdmin(false); setJoined([]); return undefined; }
     getDoc(doc(db, "admins", myId)).then((s) => setIsAdmin(s.exists())).catch(() => setIsAdmin(false));
-    return onSnapshot(doc(db, "memberships", myId), (s) => setJoined(s.exists() ? ((s.data() as { rooms?: string[] }).rooms ?? []) : []), () => {});
+    return onSnapshot(doc(db, "memberships", myId), (s) => {
+      const d = (s.exists() ? s.data() : {}) as { rooms?: string[]; blocked?: Record<string, string> };
+      setJoined(d.rooms ?? []);
+      if (d.blocked) { setBlocked(d.blocked); try { localStorage.setItem("iq_blocked", JSON.stringify(d.blocked)); } catch { /* ignore */ } }
+    }, () => {});
   }, [myId]);
 
   const roomId = room?.id;
@@ -158,6 +165,23 @@ export function ChatroomsScreen() {
       toast.success("Thank you. We'll review this message.");
     } catch { toast("We couldn't send that report. Try again."); }
   }
+  async function saveBlocked(next: Record<string, string>) {
+    setBlocked(next);
+    try { localStorage.setItem("iq_blocked", JSON.stringify(next)); } catch { /* ignore */ }
+    if (myId) await setDoc(doc(db, "memberships", myId), { blocked: next }, { mergeFields: ["blocked"] }).catch(() => {});
+  }
+  async function block(m: Msg) {
+    setMenuFor(null);
+    if (!window.confirm(`Block ${m.name}? You won't see their messages any more. They won't be told.`)) return;
+    await saveBlocked({ ...blocked, [m.uid]: m.name });
+    toast.success(`${m.name} is blocked. Tap "Blocked" to undo.`);
+  }
+  async function unblock(uid: string) {
+    const next = { ...blocked }; const name = next[uid]; delete next[uid];
+    await saveBlocked(next);
+    toast.success(`${name || "They"} can be seen again.`);
+  }
+  const shown = msgs.filter((m) => !blocked[m.uid]);
   const remove = (m: Msg) => { setMenuFor(null); if (!roomId || !window.confirm("Delete this message?")) return; void deleteDoc(doc(db, "rooms", roomId, "messages", m.id)).catch(() => toast("We couldn't delete that message. Try again.")); };
   const copy = (m: Msg) => { setMenuFor(null); void navigator.clipboard.writeText(m.text).then(() => toast.success("Copied")).catch(() => toast("Couldn't copy.")); };
   const startEdit = (m: Msg) => { setMenuFor(null); setEditing(m); setText(m.text); };
@@ -181,6 +205,10 @@ export function ChatroomsScreen() {
           </button></li>)}
           {!visible.length && <li className="p-4 text-sm text-muted-foreground">No rooms match.</li>}
         </ul>
+        {Object.keys(blocked).length > 0 && <div className="border-t-2 border-foreground p-3 text-sm">
+          <button type="button" onClick={() => setShowBlocked((v) => !v)} className="flex items-center gap-1 font-semibold"><Ban className="size-4" /> Blocked ({Object.keys(blocked).length})</button>
+          {showBlocked && <ul className="mt-2 space-y-1">{Object.entries(blocked).map(([uid, name]) => <li key={uid} className="flex items-center justify-between gap-2"><span className="truncate">{name}</span><button type="button" onClick={() => void unblock(uid)} className="shrink-0 underline">Unblock</button></li>)}</ul>}
+        </div>}
       </aside>
 
       {room ? <section className="min-w-0">
@@ -190,8 +218,8 @@ export function ChatroomsScreen() {
         </div>
         <div className="h-[50vh] min-h-64 space-y-3 overflow-y-auto bg-muted/30 p-4">
           {error && <p role="alert" className="text-sm font-semibold text-destructive">{error}</p>}
-          {!error && msgs.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Join the room and start with a salam.</p>}
-          {msgs.map((m) => { const mine = m.uid === myId; return <div key={m.id} id={`msg-${m.id}`} className={cn("flex", mine && "justify-end")}>
+          {!error && shown.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Join the room and start with a salam.</p>}
+          {shown.map((m) => { const mine = m.uid === myId; return <div key={m.id} id={`msg-${m.id}`} className={cn("flex", mine && "justify-end")}>
             <div role="button" tabIndex={0} onClick={() => setMenuFor(menuFor === m.id ? null : m.id)} onKeyDown={(e) => { if (e.key === "Enter") setMenuFor(menuFor === m.id ? null : m.id); }} className={cn("max-w-[85%] cursor-pointer border-2 border-foreground px-3 py-2", mine ? "bg-primary" : "bg-background", menuFor === m.id && "ring-2 ring-ring")}>
               <p className="text-xs font-bold">{mine ? "You" : m.name} <span className="font-normal text-muted-foreground">{new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{m.editedAt ? " · edited" : ""}</span></p>
               {m.replyTo && <button type="button" onClick={(e) => { e.stopPropagation(); document.getElementById(`msg-${m.replyTo?.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); }} className="mt-1 block w-full border-l-4 border-foreground bg-foreground/10 px-2 py-1 text-left text-xs"><b>{m.replyTo.name}</b><span className="line-clamp-2 block">{m.replyTo.text}</span></button>}
@@ -203,6 +231,7 @@ export function ChatroomsScreen() {
                 {mine && Date.now() - m.createdAt < 15 * 60 * 1000 && <button type="button" onClick={() => startEdit(m)} className="flex items-center gap-1"><Pencil className="size-3" /> Edit</button>}
                 {(mine || isAdmin) && <button type="button" onClick={() => remove(m)} className="flex items-center gap-1 text-destructive"><Trash2 className="size-3" /> Delete</button>}
                 {!mine && <button type="button" onClick={() => { setMenuFor(null); void report(m); }} className="flex items-center gap-1"><Flag className="size-3" /> Report</button>}
+                {!mine && !isAdmin && <button type="button" onClick={() => void block(m)} className="flex items-center gap-1 text-destructive"><Ban className="size-3" /> Block</button>}
               </div>}
             </div>
           </div>; })}
