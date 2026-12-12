@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { onAuthStateChanged } from "firebase/auth";
@@ -44,7 +44,12 @@ export function FeedbackButton({ screen }: { screen: string }) {
   const [shots, setShots] = useState(false);
   useEffect(() => { try { const q = new URLSearchParams(location.search).get("shots"); if (q === "1") localStorage.setItem("iq_shots", "1"); if (q === "0") localStorage.removeItem("iq_shots"); setShots(localStorage.getItem("iq_shots") === "1"); } catch { /* ignore */ } }, []);
   const beta = !shots && new Date(Date.now() + 3600_000).toISOString().slice(0, 10) < BETA_END;
-  useEffect(() => { const f = () => setOpen(true); window.addEventListener("ilm:feedback", f); return () => window.removeEventListener("ilm:feedback", f); }, []);
+  // You → Send feedback opens the form and brings the button back if it was hidden
+  useEffect(() => { const f = () => { setOpen(true); setShots(false); try { localStorage.removeItem("iq_shots"); } catch { /* ignore */ } }; window.addEventListener("ilm:feedback", f); return () => window.removeEventListener("ilm:feedback", f); }, []);
+  // press and hold the button for 2 seconds to hide it (for store screenshots)
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null); const held = useRef(false);
+  const press = () => { held.current = false; hold.current = setTimeout(() => { held.current = true; setShots(true); try { localStorage.setItem("iq_shots", "1"); } catch { /* ignore */ } toast("Feedback button hidden. To bring it back: You → Send feedback."); }, 2000); };
+  const release = () => { if (hold.current) clearTimeout(hold.current); hold.current = null; };
 
   const send = async () => {
     if (text.trim().length < 3) { toast.error("Please write a little more."); return; }
@@ -63,7 +68,7 @@ export function FeedbackButton({ screen }: { screen: string }) {
   };
 
   return <>
-    {beta && <button onClick={() => setOpen(true)} aria-label="Send feedback"
+    {beta && <button onClick={() => { if (!held.current) setOpen(true); held.current = false; }} onPointerDown={press} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onContextMenu={(e) => e.preventDefault()} aria-label="Send feedback"
       className="fixed bottom-24 right-3 z-40 flex items-center gap-2 rounded-full border-2 border-foreground bg-[#ffd966] px-4 py-2 text-sm font-extrabold text-[#1c1a17] shadow-brutal-sm lg:bottom-6 lg:right-6">
       <MessageSquarePlus className="size-4" /> Feedback
     </button>}
