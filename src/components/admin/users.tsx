@@ -15,7 +15,7 @@ import { Choice, DataTable, Field, Page, Pill, SearchBox, useAudit, useConfirm, 
 type Status = "active" | "suspended";
 type User = {
   id: string; name: string; email: string; username: string; zone: string; gender: string;
-  level: string; xp: number; joined: string; plan: Plan; role: Role; status: Status; tester: boolean;
+  level: string; xp: number; joined: string; plan: Plan; role: Role; status: Status; tester: boolean; app: string;
 };
 
 const zoneNames: Record<string, string> = { kids: "Kids", youth: "Teens & Young Adults", adult: "Adult" };
@@ -45,7 +45,7 @@ async function loadUsers(): Promise<User[]> {
       plan: (x.plan as Plan) ?? "free",
       role: (x.role as Role) ?? "learner",
       status: (x.status as Status) ?? "active",
-      tester: p.betaTester === true,
+      tester: p.betaTester === true, app: p.betaApp === "android" ? "Android" : p.betaApp === "ios" ? "iPhone" : "",
     };
   }).sort((a, b) => b.joined.localeCompare(a.joined));
 }
@@ -86,7 +86,7 @@ export function UsersSection() {
   };
 
   const columns: Column<User>[] = [
-    { key: "name", label: "User", render: (u) => <div className="min-w-0"><p className="font-semibold">{u.name}{u.tester && <span className="ml-2 border border-foreground bg-[#a8e6c1] px-1.5 py-0.5 text-[10px] font-bold text-[#1c1a17]">🧪 Tester</span>}</p><p className="truncate text-xs text-muted-foreground">{u.email}</p></div> },
+    { key: "name", label: "User", render: (u) => <div className="min-w-0"><p className="font-semibold">{u.name}{u.tester && <span className="ml-2 border border-foreground bg-[#a8e6c1] px-1.5 py-0.5 text-[10px] font-bold text-[#1c1a17]">🧪 Tester{u.app && ` · ${u.app}`}</span>}</p><p className="truncate text-xs text-muted-foreground">{u.email}</p></div> },
     { key: "zone", label: "Zone", render: (u) => zoneNames[u.zone] ?? "—" },
     { key: "gender", label: "Gender", render: (u) => <span className="capitalize">{u.gender || "—"}</span>, mobile: false },
     { key: "plan", label: "Premium", render: (u) => premLabel(ents[u.id]) },

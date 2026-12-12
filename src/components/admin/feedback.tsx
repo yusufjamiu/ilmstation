@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Page } from "./ui";
 import { cn } from "@/lib/utils";
 
-type Item = { id: string; text: string; kind: string; screen: string; url: string; ua: string; size: string; lang: string; tester?: boolean; name: string; username: string; email: string; at: number; status: string };
+type Item = { id: string; text: string; kind: string; screen: string; url: string; ua: string; size: string; lang: string; tester?: boolean; name: string; username: string; email: string; at: number; status: string; shots?: number };
 const EMO: Record<string, string> = { bug: "🐞", idea: "💡", other: "💬" };
 function device(ua: string) {
   const m = /Android [\d.]+; ([^;)]+)/.exec(ua)?.[1] ?? (/iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "");
@@ -18,6 +18,26 @@ async function call(method: "GET" | "POST", body?: unknown) {
   const j = (await r.json().catch(() => ({}))) as { items?: Item[]; error?: string };
   if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`);
   return j;
+}
+
+/** Loads a message's screenshots when the admin taps "Show". Tap a picture to open it full size. */
+function Shots({ id, n }: { id: string; n: number }) {
+  const [imgs, setImgs] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    setBusy(true);
+    try {
+      const tok = await auth.currentUser?.getIdToken();
+      const r = await fetch(`/api/feedback?images=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${tok ?? ""}` } });
+      const j = (await r.json()) as { images?: string[]; error?: string };
+      if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`);
+      setImgs(j.images ?? []);
+    } catch (e) { toast.error((e as Error).message); }
+    setBusy(false);
+  };
+  const view = (d: string) => { const w = window.open(); if (w) w.document.write(`<img src="${d}" style="max-width:100%">`); };
+  if (!imgs) return <Button size="sm" variant="outline" className="mt-3" disabled={busy} onClick={() => void load()}>{busy ? "Loading…" : `🖼️ Show ${n} screenshot${n > 1 ? "s" : ""}`}</Button>;
+  return <div className="mt-3 flex flex-wrap gap-2">{imgs.map((d, k) => <button key={k} onClick={() => view(d)}><img src={d} alt="" className="h-40 border-2 border-foreground object-contain" /></button>)}</div>;
 }
 
 /** What beta testers sent from the Feedback button. */
@@ -43,6 +63,7 @@ export function FeedbackSection() {
           <Button size="sm" variant={i.status === "done" ? "outline" : "default"} onClick={() => void mark(i.id, i.status !== "done")}>{i.status === "done" ? "Reopen" : "Done ✓"}</Button>
         </div>
         <p className="mt-2 whitespace-pre-line text-base">{i.text}</p>
+        {!!i.shots && <Shots id={i.id} n={i.shots} />}
         <p className="mt-3 text-xs text-muted-foreground">
           {i.tester && <span className="mr-1 border border-foreground bg-[#a8e6c1] px-1.5 py-0.5 font-bold text-[#1c1a17]">🧪 Tester</span>}
           {i.name || i.username ? <b>{i.name}{i.username ? ` @${i.username}` : ""}</b> : "Not signed in"}{i.email ? ` · ${i.email}` : ""}

@@ -17,6 +17,12 @@ export async function handleFeedback(request: Request): Promise<Response> {
 
   if (request.method === "GET") {
     if (!isAdmin) return json({ error: "Admins only" }, 403);
+    // ?images=<feedback id> → that message's screenshots (kept in their own docs so the list stays light)
+    const want = new URL(request.url).searchParams.get("images");
+    if (want) {
+      const s = await a.db.collection("feedbackImages").where("fid", "==", cut(want, 60)).get();
+      return json({ images: s.docs.sort((x, y) => Number(x.get("n")) - Number(y.get("n"))).map((d) => String(d.get("data") ?? "")) });
+    }
     const s = await a.db.collection("feedback").orderBy("at", "desc").limit(300).get();
     return json({ items: s.docs.map((d) => ({ id: d.id, ...d.data() })) });
   }
@@ -30,10 +36,13 @@ export async function handleFeedback(request: Request): Promise<Response> {
   if (text.length < 3) return json({ error: "Please write a little more." }, 400);
   let username = "", tester = false;
   if (uid) try { const p = await a.db.doc(`profiles/${uid}`).get(); username = String(p.get("username") ?? ""); tester = p.get("betaTester") === true; name = name || String(p.get("name") ?? p.get("displayName") ?? ""); } catch { /* ignore */ }
-  await a.db.collection("feedback").add({
+  const images = (Array.isArray(b.images) ? b.images : []).slice(0, 3).map(String)
+    .filter((d) => /^data:image\/(jpeg|png|webp);base64,/.test(d) && d.length < 900_000);
+  const ref = await a.db.collection("feedback").add({
     text, kind: ["bug", "idea", "other"].includes(String(b.kind)) ? b.kind : "other",
     screen: cut(b.screen, 60), url: cut(b.url, 200), ua: cut(b.ua, 300), size: `${Number(b.w) || 0}×${Number(b.h) || 0}`, lang: cut(b.lang, 10),
-    uid, email, name: cut(name, 80), username: cut(username, 40), tester, at: Date.now(), status: "new",
+    uid, email, name: cut(name, 80), username: cut(username, 40), tester, at: Date.now(), status: "new", shots: images.length,
   });
+  await Promise.all(images.map((data, n) => a.db.doc(`feedbackImages/${ref.id}_${n}`).set({ fid: ref.id, n, data, at: Date.now() })));
   return json({ ok: true });
 }
