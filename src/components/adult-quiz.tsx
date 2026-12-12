@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { QuizNext, QuizProgress } from "@/components/quiz-ui";
 import { surahList, type SurahMeta } from "@/components/quran-data";
 import { NAWAWI, type Hadith } from "@/components/hadith-data";
+import { excerpt, tidy, key as rkey, riyadBook, riyadBooks, type RItem, type RiyadBook } from "@/components/riyad-quiz";
 export { NAWAWI };
 import { BREAKS, FNUMS, HUKM, TERMS } from "@/components/fiqh-data";
 import { DUAS } from "@/components/dua-data";
@@ -49,7 +50,7 @@ const RECITERS: Reciter[] = [
 type Rec = { reciter: Reciter; surah: number; ayah: number; global: number };
 type Opt = { label: string; sub?: string; arabic?: boolean; ar?: string; loc?: Partial<Record<string, string>>; emoji?: string };
 type Span = { from?: number; to?: number; hide?: boolean };
-type Base = { flowFrom?: { ayah: number; word: number }; flow?: boolean; preRecFrom?: number; vToAfter?: number; preFrom?: number; pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
+type Base = { flowFrom?: { ayah: number; word: number }; flow?: boolean; preRecFrom?: number; vToAfter?: number; preFrom?: number; pt?: Partial<Record<string, string>>; pm?: Partial<Record<string, string>>; big?: boolean; tts?: { pre?: string; ans?: string; hint?: string }; ans?: { rec: Rec } & Span; preRec?: Rec; context?: string[]; prompt: string; pk: string; ps?: SurahMeta; vFrom?: number; vTo?: number; tag: string; ref: string; secs: number; meaning?: string; fullArabic?: string; note?: string; passage?: string; rec?: Rec; preAudio?: boolean; stopBefore?: number };
 type ChoiceQ = Base & { kind: "choice"; verse?: string[]; blank?: number; blankLen?: number; blankWord?: string; options: Opt[]; answer: number; optRecs?: Rec[] };
 type ArrangeQ = Base & { kind: "arrange"; words: string[] };
 type RevealQ = Base & { kind: "reveal"; verse: string[]; blank: number; blankWord: string };
@@ -638,6 +639,77 @@ const HADITH_MODES: Mode[] = [
   { id: "hteach", title: "What does this hadith teach?", emoji: "💡", blurb: "Pick the lesson of the hadith." },
   { id: "harrange", title: "Arrange the hadith", emoji: "🧩", blurb: "Tap the words in the right order." },
   { id: "hmixed", title: "Mixed", emoji: "🎲", blurb: "A bit of every game." },
+];
+
+/* ---------------- Riyad as-Salihin (Imam an-Nawawi), from our copy of the book ---------------- */
+type RCtx = { r: Rng; pool: RItem[]; books: RiyadBook[]; used: Set<string> };
+const RFALLBACK_NARR = ["Abu Hurairah", "'Aishah", "Anas bin Malik", "Ibn 'Umar", "Ibn 'Abbas", "Abu Musa Al-Ash'ari", "Jabir bin 'Abdullah", "Abu Sa'id Al-Khudri"];
+const RFALLBACK_SRC = ["Al-Bukhari and Muslim", "Al-Bukhari", "Muslim", "At-Tirmidhi", "Abu Dawud", "An-Nasa'i", "Ibn Majah"];
+/** A hadith not used yet in this round that fits the game. */
+const rpick = (c: RCtx, ok: (x: RItem) => boolean) => {
+  let list = c.pool.filter((x) => ok(x) && !c.used.has(x.n));
+  if (!list.length) { c.used.clear(); list = c.pool.filter(ok); }
+  if (!list.length) return null;
+  const x = pick(c.r, list); c.used.add(x.n); return x;
+};
+/** The right answer and 3 different wrong ones (from the hadith loaded, then a fallback list). */
+function rfour(c: RCtx, right: string, others: string[], fallback: string[] = []): { opts: string[]; answer: number } | null {
+  const seen = new Set([rkey(right)]); const wrong: string[] = [];
+  for (const o of [...shuffle(c.r, others), ...shuffle(c.r, fallback)]) { if (wrong.length >= 3) break; const k = rkey(o); if (!k || seen.has(k)) continue; seen.add(k); wrong.push(o); }
+  if (wrong.length < 3) return null;
+  const opts = shuffle(c.r, [right, ...wrong]); return { opts, answer: opts.indexOf(right) };
+}
+const rbase = (x: RItem, tag: string, secs: number) => ({ tag, secs, ref: `Riyad as-Salihin ${x.n}`, note: x.chapter });
+const rq = (x: RItem, prompt: string, pk: string, f: { opts: string[]; answer: number }, passage: string, tag: string, secs: number): Q =>
+  ({ kind: "choice", prompt, pk, passage, options: f.opts.map((o) => ({ label: o })), answer: f.answer, ...rbase(x, tag, secs) });
+function rChapter(c: RCtx): Q | null {
+  const x = rpick(c, () => true); if (!x) return null;
+  const same = c.pool.filter((y) => y.book === x.book).map((y) => y.chapter); const any = c.pool.map((y) => y.chapter);
+  const f = rfour(c, x.chapter, same, any); if (!f) return null;
+  return rq(x, "Which chapter is this hadith in?", "rchapter", f, excerpt(x.words), "Medium", 30);
+}
+function rBook(c: RCtx): Q | null {
+  const x = rpick(c, () => true); if (!x) return null;
+  const f = rfour(c, x.bookEn, c.books.map((b) => b.en)); if (!f) return null;
+  return rq(x, "Which book of Riyad as-Salihin is this hadith from?", "rbook", f, excerpt(x.words), "Easy", 30);
+}
+function rNarr(c: RCtx): Q | null {
+  const x = rpick(c, (y) => !!y.narrator); if (!x) return null;
+  const f = rfour(c, x.narrator!, c.pool.flatMap((y) => (y.narrator ? [y.narrator] : [])), RFALLBACK_NARR); if (!f) return null;
+  return rq(x, "Who narrated this hadith?", "rnarr", f, excerpt(x.words), "Medium", 30);
+}
+function rSource(c: RCtx): Q | null {
+  const x = rpick(c, (y) => !!y.source); if (!x) return null;
+  const f = rfour(c, x.source!, c.pool.flatMap((y) => (y.source ? [y.source] : [])), RFALLBACK_SRC); if (!f) return null;
+  return rq(x, "Which collection reported this hadith?", "rsource", f, excerpt(x.words), "Hard", 30);
+}
+function rFinish(c: RCtx): Q | null {
+  const x = rpick(c, (y) => y.words.length >= 14); if (!x) return null;
+  const len = x.words.length >= 30 ? 5 : 4; const right = tidy(x.words.slice(-len).join(" "));
+  const f = rfour(c, right, c.pool.filter((y) => y.n !== x.n && y.words.length >= len + 4).map((y) => tidy(y.words.slice(-len).join(" ")))); if (!f) return null;
+  return rq(x, "How does this hadith end?", "rfinish", f, `${excerpt(x.words.slice(0, -len), 45, true)} ____`, "Medium", 30);
+}
+const RMAKERS: Record<string, (c: RCtx) => Q | null> = { rchapter: rChapter, rbook: rBook, rnarr: rNarr, rsource: rSource, rfinish: rFinish };
+/** book: one book of Riyad as-Salihin, or "" for three books picked at random. */
+async function riyadSession(mode: string, book = ""): Promise<Session> {
+  const books = await riyadBooks();
+  const chosen = book && mode !== "rbook" ? books.filter((b) => b.n === book) : shuffle(Math.random, books).slice(0, 3);
+  const pool = (await Promise.all(chosen.map((b) => riyadBook(b)))).flat();
+  if (pool.length < 8) throw new Error("not enough hadith");
+  const c: RCtx = { r: Math.random, pool, books, used: new Set() };
+  const keys = Object.keys(RMAKERS).filter((k) => !(book && k === "rbook"));
+  return { total: ROUNDS, next: async () => {
+    for (let i = 0; i < 12; i++) { const q = (RMAKERS[mode === "rmixed" ? pick(c.r, keys) : mode] ?? rChapter)(c); if (q) return q; }
+    throw new Error("no question");
+  } };
+}
+const RIYAD_MODES: Mode[] = [
+  { id: "rchapter", title: "Which chapter?", emoji: "🗂️", blurb: "Read the hadith. Pick the chapter it's in." },
+  { id: "rnarr", title: "Who narrated it?", emoji: "👤", blurb: "Pick the Companion who narrated it." },
+  { id: "rfinish", title: "How does it end?", emoji: "✍️", blurb: "The last words are missing. Pick them." },
+  { id: "rsource", title: "Which collection?", emoji: "📚", blurb: "Al-Bukhari, Muslim, At-Tirmidhi…?" },
+  { id: "rbook", title: "Which book?", emoji: "📖", blurb: "Pick the book of Riyad as-Salihin it's from." },
+  { id: "rmixed", title: "Mixed", emoji: "🎲", blurb: "A bit of every game." },
 ];
 
 /* ---------------- Qira'ah pack (reading, the Nour al-Bayan way) ---------------- */
@@ -1885,13 +1957,37 @@ function ArabiyyahPack({ onBack }: { onBack: () => void }) {
 function HadithPack({ onBack }: { onBack: () => void }) {
   const tr = useT();
   const [mode, setMode] = useState<Mode | null>(null);
+  const [book, setBook] = useState<"nawawi" | "riyad">(() => { try { return localStorage.getItem("iq_hbook") === "riyad" ? "riyad" : "nawawi"; } catch { return "nawawi"; } });
+  const [rBook, setRBook] = useState(() => { try { return localStorage.getItem("iq_rbook") ?? ""; } catch { return ""; } });
+  const [rBooks, setRBooks] = useState<RiyadBook[]>([]);
+  useEffect(() => { try { localStorage.setItem("iq_hbook", book); localStorage.setItem("iq_rbook", rBook); } catch { /* ignore */ } }, [book, rBook]);
+  useEffect(() => { if (book === "riyad" && !rBooks.length) riyadBooks().then(setRBooks).catch(() => {}); }, [book, rBooks.length]);
   const [only, setOnly] = useState<number[]>(() => { try { return JSON.parse(localStorage.getItem("iq_hset") ?? "[]") as number[]; } catch { return []; } });
   const [picking, setPicking] = useState(false);
   useEffect(() => { try { localStorage.setItem("iq_hset", JSON.stringify(only)); } catch { /* ignore */ } }, [only]);
+  if (mode && book === "riyad") return <QuizRun title={mode.title} guide start={() => riyadSession(mode.id, rBook)} xpLevel="Intermediate" topic={`Riyad as-Salihin: ${mode.title}`} onExit={() => setMode(null)} />;
   if (mode) return <QuizRun title={mode.title} guide start={() => hadithSession(mode.id, only)} xpLevel="Beginner" topic={`Hadith: ${mode.title}`} onExit={() => setMode(null)} />;
+  const tab = (id: "nawawi" | "riyad", label: string) => <button data-plain onClick={() => setBook(id)}
+    className={cn("flex-1 rounded-full border-2 border-foreground px-3 py-2 text-sm font-bold", book === id ? "bg-foreground text-background" : "bg-background")}>{tr(label)}</button>;
   return <div className="iq-rise">
     <Button variant="outline" onClick={onBack}>← {tr("Subjects")}</Button>
     <PackHead id="hadith" />
+    <div className="mt-3 flex gap-2">{tab("nawawi", "Forty Hadith")}{tab("riyad", "Riyad as-Salihin")}</div>
+    {book === "riyad" ? <>
+      <p className="mt-3 text-muted-foreground">{tr("Riyad as-Salihin of Imam an-Nawawi")}</p>
+      <div className="mt-5 border-2 border-foreground bg-background p-4">
+        <label className="text-xs font-bold uppercase" htmlFor="rbook">{tr("Questions from")}</label>
+        <select id="rbook" value={rBook} onChange={(e) => setRBook(e.target.value)} className="mt-2 block w-full rounded-xl border-2 border-foreground bg-background px-3 py-2 font-semibold">
+          <option value="">{tr("All books (mixed)")}</option>
+          {rBooks.map((b) => <option key={b.n} value={b.n}>{b.en}</option>)}
+        </select>
+      </div>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">{RIYAD_MODES.filter((m) => !(rBook && m.id === "rbook")).map((m) => <button key={m.id} onClick={() => { unlockAudio(); setMode(m); }}
+        className={modeCard} style={{ background: packOf("hadith").bg }}>
+          <ModeFace m={m} />
+      </button>)}</div>
+      <p className="mt-4 text-xs text-muted-foreground">{tr("Text from sunnah.com. Hadith graded weak are left out.")}</p>
+    </> : <>
     <p className="mt-2 text-muted-foreground">{tr("Forty Hadith of Imam an-Nawawi")}</p>
     <div className="mt-5 border-2 border-foreground bg-background p-4">
       <p className="text-xs font-bold uppercase">{tr("Questions from")}</p>
@@ -1901,6 +1997,7 @@ function HadithPack({ onBack }: { onBack: () => void }) {
       className={modeCard} style={{ background: packOf("hadith").bg }}>
         <ModeFace m={m} />
     </button>)}</div>
+    </>}
   </div>;
 }
 
@@ -2052,6 +2149,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
       {q && <>
         <h2 dir="auto" className="mt-2 font-serif text-2xl leading-tight sm:text-3xl">{shown || q.prompt}{speaking && <Volume2 className="ms-2 inline size-6 animate-pulse" />}</h2>
 
+        {q.passage && <p dir="ltr" className="mt-3 rounded-2xl border-2 border-foreground bg-[#fdf8ec] p-3 text-base leading-relaxed text-[#1c1a17]">{q.passage}</p>}
         {q.kind !== "arrange" && "verse" in q && q.verse && <div dir="rtl" lang="ar" className={cn("iq-mushaf mt-3 flex flex-wrap justify-center gap-x-2 px-4 pb-3 pt-6 font-arabic leading-[1.9]", q.big ? "pb-5 text-6xl leading-[1.6]" : "text-[26px] sm:text-4xl")}>
           {q.context && <span className="w-full text-center text-lg leading-[1.8]">{q.context.map((w, i) => {
             const lit = ctxPlaying && i === rc.active;
