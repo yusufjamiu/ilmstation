@@ -147,6 +147,9 @@
     border-color: var(--color-border);
   }
 
+  /* Phones (and the store apps) must never open zoomed out: nothing may make the page wider than the screen */
+  html, body { overflow-x: clip; max-width: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -158,6 +161,8 @@
   button, a { -webkit-tap-highlight-color: transparent; }
   h1, h2, h3, h4, p, li, dd, dt, blockquote, figcaption { min-width: 0; overflow-wrap: break-word; }
   input, select, textarea { min-width: 0; max-width: 100%; }
+  /* iPhone zooms in when a text box under 16px is tapped; keep them at 16px on touch screens */
+  @media (pointer: coarse) { input, select, textarea { font-size: max(16px, 1em); } }
 }
 
 

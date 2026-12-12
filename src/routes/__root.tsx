@@ -84,7 +84,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-title", content: "IlmStation" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black" },
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "IlmStation — Seek · Learn · Grow" },
       { name: "description", content: "Learn the Qur’an, Hifz, Arabic and Islamic studies with daily quizzes, lessons, Daily Wisdom, a Ramadan planner and a safe kids’ zone. IlmStation: Seek · Learn · Grow." },
       { name: "author", content: "IlmStation" },
