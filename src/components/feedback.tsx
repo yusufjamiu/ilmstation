@@ -40,7 +40,10 @@ export function FeedbackButton({ screen }: { screen: string }) {
   const [kind, setKind] = useState<(typeof KINDS)[number]["id"]>("bug");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const beta = new Date(Date.now() + 3600_000).toISOString().slice(0, 10) < BETA_END;
+  // screenshot mode: open the app once with ?shots=1 to hide this button (and ?shots=0 to bring it back)
+  const [shots, setShots] = useState(false);
+  useEffect(() => { try { const q = new URLSearchParams(location.search).get("shots"); if (q === "1") localStorage.setItem("iq_shots", "1"); if (q === "0") localStorage.removeItem("iq_shots"); setShots(localStorage.getItem("iq_shots") === "1"); } catch { /* ignore */ } }, []);
+  const beta = !shots && new Date(Date.now() + 3600_000).toISOString().slice(0, 10) < BETA_END;
   useEffect(() => { const f = () => setOpen(true); window.addEventListener("ilm:feedback", f); return () => window.removeEventListener("ilm:feedback", f); }, []);
 
   const send = async () => {
