@@ -247,8 +247,20 @@ async function gather<T>(c: Ctx, s: SurahMeta, need: number, from: (all: Verse[]
 }
 
 /* ---------------- Qur'an games ---------------- */
+/** The answer must not be readable in the question: the surah's name in its own verse, or hidden words that are shown elsewhere. */
+const pl = (t: string) => plain(t).replace(/[ةه]/g, "ه").replace(/ى/g, "ي");
+const nameCore = (s: SurahMeta) => pl(s.arabic).replace(/^ال/, "");
+const leaksName = (text: string, s: SurahMeta) => { const n = nameCore(s); return n.length >= 3 && pl(text).includes(n); };
+const leaksWords = (shown: string[], hidden: string) => { const h = pl(hidden).trim(); return h.replace(/\s/g, "").length >= 3 && ` ${pl(shown.join(" "))} `.includes(` ${h} `); };
+/** Tries a question maker a few times until its question gives nothing away (then takes the last one). */
+async function clean(make: () => Promise<Q>, leaks: (q: Q) => boolean, tries = 6): Promise<Q> {
+  let q = await make();
+  for (let i = 1; i < tries && leaks(q); i++) q = await make();
+  return q;
+}
 async function guessSurah(c: Ctx): Promise<Q> {
-  const { v } = await verseFrom(c, wc(4, 18));
+  let { v } = await verseFrom(c, wc(4, 18));
+  for (let i = 0; i < 6 && leaksName(v.text, v.surah); i++) v = (await verseFrom(c, wc(4, 18))).v; // e.g. a verse of Al-Kawthar that says الكوثر
   const opts = shuffle(c.r, [v.surah, ...otherSurahs(c.r, c.s.level, v.surah.n)]);
   return { kind: "choice", prompt: "Guess the surah", pk: "surah", verse: words(v.text), ...win(words(v.text).length), options: opts.map((o) => ({ label: o.arabic, sub: o.name, arabic: true })), answer: opts.indexOf(v.surah),
     rec: recOf(c, v), preAudio: true, secs: 20, ...about(v), fullArabic: undefined };
@@ -260,7 +272,10 @@ async function lastWordQ(c: Ctx) {
   const ends = await gather(c, v.surah, 3, (all) => all.filter((x) => x.n !== v.n).map((x) => words(x.text).at(-1) ?? ""), plain, new Set([plain(right)]), right);
   return { v, w, blank, right, ends };
 }
-async function finishAyah(c: Ctx): Promise<Q> {
+const shownOf = (q: Q) => (q.kind === "choice" && "verse" in q && q.verse && q.blank !== undefined ? [...(q.context ?? []), ...q.verse.slice(0, q.blank), ...q.verse.slice(q.blank + (q.blankLen ?? 1))] : []);
+const hiddenOf = (q: Q) => (q.kind === "choice" && q.blankWord ? q.blankWord : "");
+const finishAyah = (c: Ctx) => clean(() => finishAyahOnce(c), (q) => leaksWords(shownOf(q), hiddenOf(q)));
+async function finishAyahOnce(c: Ctx): Promise<Q> {
   if (reelAns === "short" || reelAns === "long") return finishLonger(c, reelAns);
   const { v, w, blank, right, ends } = await lastWordQ(c);
   const opts = shuffle(c.r, [right, ...ends]);
@@ -279,7 +294,8 @@ async function finishLonger(c: Ctx, size: AnsLen): Promise<Q> {
     rec, ans: { rec, from: blank }, preAudio: true, stopBefore: blank, secs: 20, ...about(v) };
 }
 /** 2–3 words hidden at the start, middle or end of a verse; the verse before is shown for context. */
-async function fillMissing(c: Ctx): Promise<Q> {
+const fillMissing = (c: Ctx) => clean(() => fillMissingOnce(c), (q) => leaksWords(shownOf(q), hiddenOf(q)));
+async function fillMissingOnce(c: Ctx): Promise<Q> {
   const { v, all } = await verseFrom(c, wc(reelAns === "long" ? 9 : 5, reelAns === "long" ? 20 : 14));
   const w = words(v.text); const len = reelAns === "one" ? 1 : reelAns === "long" ? Math.min(6, Math.max(4, Math.floor(w.length / 2) - 1)) : w.length >= 8 ? 3 : 2;
   const where = pick(c.r, ["start", "middle", "end"] as const);
