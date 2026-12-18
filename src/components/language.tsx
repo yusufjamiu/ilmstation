@@ -145,6 +145,7 @@ let obs: MutationObserver | null = null;
 /** Put once near the top of the app: applies language, direction and the translator. */
 export function LanguageBoot() {
   const { lang, set } = useLanguage();
+  useWholeAppTranslate(lang);
   const liveL = useLiveLanguages();
   useEffect(() => { if (liveReady && !liveL.some((l) => l.code === lang)) set("en", true); }, [lang, liveL]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -267,13 +268,34 @@ async function atFlush(lang: string) {
   }
   if (atQueue.size) atTimer = setTimeout(() => void atFlush(lang), 300);
 }
-function atScan(root: Element, lang: string) {
-  const add = (t: string) => { if (atWant(t, lang)) atQueue.add(atKey(t)); };
+function atScan(root: Element, lang: string, allow?: Set<string>) {
+  const add = (t: string) => { if (allow && !allow.has(atKey(t.replace(/\s+/g, " ")))) return; if (atWant(t, lang)) atQueue.add(atKey(t)); };
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n: Node | null;
   while ((n = w.nextNode())) { const el = n.parentElement; if (!el || el.closest(AT_SKIP)) continue; add(n.nodeValue ?? ""); }
   root.querySelectorAll("[placeholder],[aria-label]").forEach((el) => { if (el.closest("[data-no-translate]")) return; ["placeholder", "aria-label"].forEach((a) => { const v = el.getAttribute(a); if (v) add(v); }); });
   if (atQueue.size) { clearTimeout(atTimer); atTimer = setTimeout(() => void atFlush(lang), 400); }
 }
+/* ---------- the whole app: screens' own English text that the dictionary doesn't have yet ----------
+   Only text written in the app's code is translated (src/lib/ui-strings.json, made by scripts/ui-strings.mjs),
+   so names, chats, questions people wrote, Qur'an and hadith text are never machine-translated. Not on /admin. */
+let uiAllow: Set<string> | null = null;
+function useWholeAppTranslate(lang: string) {
+  useEffect(() => {
+    if (lang === "en" || typeof window === "undefined" || location.pathname.startsWith("/admin")) return undefined;
+    let o: MutationObserver | null = null; let t: ReturnType<typeof setTimeout> | undefined; let dead = false;
+    void (async () => {
+      if (!uiAllow) { try { uiAllow = new Set(((await import("@/lib/ui-strings.json")).default as string[])); } catch { return; } }
+      if (dead) return;
+      atLoad(lang);
+      const run = () => { if (!location.pathname.startsWith("/admin")) atScan(document.body, lang, uiAllow!); };
+      run();
+      o = new MutationObserver(() => { clearTimeout(t); t = setTimeout(run, 400); });
+      o.observe(document.body, { subtree: true, childList: true, characterData: true });
+    })();
+    return () => { dead = true; o?.disconnect(); clearTimeout(t); };
+  }, [lang]);
+}
+
 /** Wrap a screen: its English text is auto-translated into the app language. */
 export function AutoTranslate({ children }: { children: React.ReactNode }) {
   const { lang } = useLanguage();
