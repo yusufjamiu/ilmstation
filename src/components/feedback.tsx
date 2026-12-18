@@ -7,6 +7,7 @@ import { auth, db } from "@/lib/firebase";
 import { useLanguage } from "@/components/language";
 import { cn } from "@/lib/utils";
 import { appPlatform } from "@/lib/android";
+import { lastQuestion } from "@/lib/now-question";
 
 /* Feedback: a floating button on every screen during the beta; after that, You → Send feedback
    opens the same form (any code can open it with openFeedback()). */
@@ -86,7 +87,7 @@ export function FeedbackButton({ screen }: { screen: string }) {
       const tok = await auth.currentUser?.getIdToken().catch(() => "");
       const r = await fetch("/api/feedback", {
         method: "POST", headers: { "content-type": "application/json", ...(tok ? { authorization: `Bearer ${tok}` } : {}) },
-        body: JSON.stringify({ text, kind, screen, url: location.pathname + location.search, ua: navigator.userAgent, w: innerWidth, h: innerHeight, lang, images: pics }),
+        body: JSON.stringify({ text, kind, screen, url: location.pathname + location.search, ua: navigator.userAgent, w: innerWidth, h: innerHeight, lang, images: pics, question: lastQuestion() }),
       });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't send");
       toast.success("Jazakallahu khayran! We got your feedback.");

@@ -41,7 +41,7 @@ export async function handleFeedback(request: Request): Promise<Response> {
   const ref = await a.db.collection("feedback").add({
     text, kind: ["bug", "idea", "other"].includes(String(b.kind)) ? b.kind : "other",
     screen: cut(b.screen, 60), url: cut(b.url, 200), ua: cut(b.ua, 300), size: `${Number(b.w) || 0}×${Number(b.h) || 0}`, lang: cut(b.lang, 10),
-    uid, email, name: cut(name, 80), username: cut(username, 40), tester, at: Date.now(), status: "new", shots: images.length,
+    uid, email, name: cut(name, 80), username: cut(username, 40), tester, at: Date.now(), status: "new", shots: images.length, question: cut(b.question, 400),
   });
   await Promise.all(images.map((data, n) => a.db.doc(`feedbackImages/${ref.id}_${n}`).set({ fid: ref.id, n, data, at: Date.now() })));
   return json({ ok: true });

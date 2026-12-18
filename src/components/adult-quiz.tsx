@@ -16,6 +16,7 @@ import { auth, db } from "@/lib/firebase";
 import { doc as fDoc, getDoc as fGet, setDoc as fSet } from "firebase/firestore";
 import { awardXp } from "@/lib/xp";
 import { cn } from "@/lib/utils";
+import { noteQuestion } from "@/lib/now-question";
 
 /* ============================================================
    One quiz engine, many packs.
@@ -662,8 +663,12 @@ function rfour(c: RCtx, right: string, others: string[], fallback: string[] = []
 const rbase = (x: RItem, tag: string, secs: number) => ({ tag, secs, ref: `Riyad as-Salihin ${x.n}`, note: x.chapter });
 const rq = (x: RItem, prompt: string, pk: string, f: { opts: string[]; answer: number }, passage: string, tag: string, secs: number): Q =>
   ({ kind: "choice", prompt, pk, passage, options: f.opts.map((o) => ({ label: o })), answer: f.answer, ...rbase(x, tag, secs) });
+/** Words in a name or title that would give the answer away if they also appear in the hadith text. */
+const RSTOP = new Set(["about", "allah", "allah's", "their", "there", "which", "those", "these", "being", "other", "after", "before", "chapter", "prophet", "messenger", "people"]);
+const keyWords = (s: string) => s.toLowerCase().replace(/[^a-z\s'-]/g, " ").split(/\s+/).map((w) => w.replace(/^['-]+|['-]+$/g, "").replace(/'s$/, "")).filter((w) => w.length >= 5 && !RSTOP.has(w));
+const gives = (text: string, answer: string) => { const t = ` ${text.toLowerCase().replace(/[^a-z\s]/g, " ")} `; return keyWords(answer).some((w) => t.includes(` ${w.replace(/[^a-z]/g, "")}`)); };
 function rChapter(c: RCtx): Q | null {
-  const x = rpick(c, () => true); if (!x) return null;
+  const x = rpick(c, (y) => !gives(excerpt(y.words), y.chapter)); if (!x) return null;
   const same = c.pool.filter((y) => y.book === x.book).map((y) => y.chapter); const any = c.pool.map((y) => y.chapter);
   const f = rfour(c, x.chapter, same, any); if (!f) return null;
   return rq(x, "Which chapter is this hadith in?", "rchapter", f, excerpt(x.words), "Medium", 30);
@@ -674,12 +679,12 @@ function rBook(c: RCtx): Q | null {
   return rq(x, "Which book of Riyad as-Salihin is this hadith from?", "rbook", f, excerpt(x.words), "Easy", 30);
 }
 function rNarr(c: RCtx): Q | null {
-  const x = rpick(c, (y) => !!y.narrator); if (!x) return null;
+  const x = rpick(c, (y) => !!y.narrator && !gives(y.body, y.narrator)); if (!x) return null;
   const f = rfour(c, x.narrator!, c.pool.flatMap((y) => (y.narrator ? [y.narrator] : [])), RFALLBACK_NARR); if (!f) return null;
   return rq(x, "Who narrated this hadith?", "rnarr", f, excerpt(x.words), "Medium", 30);
 }
 function rSource(c: RCtx): Q | null {
-  const x = rpick(c, (y) => !!y.source); if (!x) return null;
+  const x = rpick(c, (y) => !!y.source && !gives(excerpt(y.words), y.source)); if (!x) return null;
   const f = rfour(c, x.source!, c.pool.flatMap((y) => (y.source ? [y.source] : [])), RFALLBACK_SRC); if (!f) return null;
   return rq(x, "Which collection reported this hadith?", "rsource", f, excerpt(x.words), "Hard", 30);
 }
@@ -2037,6 +2042,7 @@ function QuizRun({ title, start, onExit, xpLevel, topic, daily = false, guide = 
 
   const show = (x: Q) => {
     setQ(x); setLeft(timeFor(x) * 1000); setShown(x.prompt);
+    noteQuestion([x.prompt, x.ref, x.pk, x.kind === "choice" ? `answer: ${x.options[x.answer]?.label ?? ""}` : "", x.passage ? `“${x.passage.slice(0, 120)}”` : "verse" in x && x.verse ? `“${x.verse.join(" ").slice(0, 120)}”` : ""].filter(Boolean).join(" · "));
     if (x.kind === "arrange") { let o = shuffle(Math.random, x.words.map((_, i) => i)); if (o.every((v, i) => v === i)) o = o.reverse(); setOrder(o); }
     const tok = ++showTok.current;
     void (async () => {

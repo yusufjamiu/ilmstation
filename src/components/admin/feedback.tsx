@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Page } from "./ui";
 import { cn } from "@/lib/utils";
 
-type Item = { id: string; text: string; kind: string; screen: string; url: string; ua: string; size: string; lang: string; tester?: boolean; name: string; username: string; email: string; at: number; status: string; shots?: number };
+type Item = { id: string; text: string; kind: string; screen: string; url: string; ua: string; size: string; lang: string; tester?: boolean; name: string; username: string; email: string; at: number; status: string; shots?: number; question?: string };
 const EMO: Record<string, string> = { bug: "🐞", idea: "💡", other: "💬" };
 function device(ua: string) {
   const m = /Android [\d.]+; ([^;)]+)/.exec(ua)?.[1] ?? (/iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "");
@@ -63,6 +63,7 @@ export function FeedbackSection() {
           <Button size="sm" variant={i.status === "done" ? "outline" : "default"} onClick={() => void mark(i.id, i.status !== "done")}>{i.status === "done" ? "Reopen" : "Done ✓"}</Button>
         </div>
         <p className="mt-2 whitespace-pre-line text-base">{i.text}</p>
+        {!!i.question && <p className="mt-2 rounded-lg border-2 border-foreground/20 bg-muted px-3 py-2 text-sm"><b>Question on screen:</b> {i.question}</p>}
         {!!i.shots && <Shots id={i.id} n={i.shots} />}
         <p className="mt-3 text-xs text-muted-foreground">
           {i.tester && <span className="mr-1 border border-foreground bg-[#a8e6c1] px-1.5 py-0.5 font-bold text-[#1c1a17]">🧪 Tester</span>}
