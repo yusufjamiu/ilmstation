@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Check, Crown } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { askGrownUp, priceFor, QuoteButton, usePremium } from "@/components/premium";
-import { isQuote, type PlanDef } from "@/lib/premium-config";
+import { FEATURE_LIMITS, FEATURE_TICKS, isQuote, type PlanDef, type PremiumConfig } from "@/lib/premium-config";
 import { playAmounts, playSku, usePlayPrices } from "@/lib/play-billing";
 import { appPlatform } from "@/lib/android";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,24 @@ type Price = { text: string; value?: number; currency?: string; was?: string };
 export function openPlans() {
   try { if (localStorage.getItem("ilm:kid") === "1") { askGrownUp(); return; } } catch { /* ignore */ }
   window.dispatchEvent(new Event("ilm:plans"));
+}
+
+/** What Premium really gives, from the limits and ticks in Admin → Premium (so it never goes out of date). */
+const PERK: Record<string, [string, string]> = { // id → [Premium line, what free users get]
+  ilmbot: ["IlmBot questions", "questions"], bot: ["IlmBot questions", "questions"], quickquiz: ["Quick Quiz rounds", "rounds"], duels: ["live duels", "duels"],
+  halaqah: ["Family Halaqah games", "games"], myquiz: ["quiz sets made from your notes", "sets"], compete: ["competitions to host", "competitions"],
+  voice: ["Hifz voice checking", "minutes"], lessons: ["study lessons", "lessons"], cards: ["cards to create and share", "cards"],
+};
+const TICK: Record<string, string> = { worksheets: "Download study worksheets (PDF)", reciters: "Choose your reciter for Hifz and Al-Kahf", report: "Weekly progress report by email" };
+function perks(cfg: PremiumConfig): { text: string; free?: string }[] {
+  const seen = new Set<string>(); const out: { text: string; free?: string }[] = [];
+  for (const f of FEATURE_LIMITS) {
+    const c = cfg.features[f.id]; const k = PERK[f.id]; if (!c?.on || !k || !(c.free > 0) || seen.has(k[0])) continue; seen.add(k[0]);
+    if (c.premium && c.premium <= c.free) continue;
+    out.push({ text: c.premium ? `${c.premium} ${k[0]} a day` : `Unlimited ${k[0]}`, free: `Free: ${c.free} ${c.free === 1 ? k[1].replace(/s$/, "") : k[1]} a day` });
+  }
+  for (const t of FEATURE_TICKS) if (cfg.ticks[t.id] && TICK[t.id]) out.push({ text: TICK[t.id] });
+  return out;
 }
 
 const money = (v: number, currency: string) => new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: v >= 100 ? 0 : 2 }).format(v);
@@ -79,9 +97,15 @@ export function PlanPicker({ onChosen }: { onChosen?: () => void }) {
       })}
     </div>
 
-    {chosen && <ul className="grid gap-2 rounded-3xl border-2 border-foreground/15 bg-muted/60 p-4 text-sm">
-      {chosen.points.map((x) => <li key={x} className="flex gap-2.5"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[#1c1a17]"><Check className="size-3" strokeWidth={3} /></span>{x}</li>)}
-    </ul>}
+    {chosen && <div className="rounded-3xl border-2 border-foreground/15 bg-muted/60 p-4">
+      <p className="mb-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">What you get</p>
+      <ul className="grid gap-2 text-sm">
+        {[...chosen.points.map((x) => ({ text: x, free: "" })), ...perks(config)].map((x) => <li key={x.text} className="flex gap-2.5">
+          <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[#1c1a17]"><Check className="size-3" strokeWidth={3} /></span>
+          <span className="min-w-0">{x.text}{x.free && <span className="block text-xs text-muted-foreground">{x.free}</span>}</span>
+        </li>)}
+      </ul>
+    </div>}
 
     <button type="button" disabled={!chosen || !cp} onClick={() => { if (!chosen) return; activatePremium(chosen.id, per); onChosen?.(); }}
       className="w-full rounded-full border-2 border-foreground bg-primary px-5 py-4 text-base font-extrabold text-[#1c1a17] shadow-brutal-sm transition-transform active:translate-y-0.5 disabled:opacity-50">
