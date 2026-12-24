@@ -78,8 +78,8 @@ export function AskGrownUp() {
           {info && <>
             <ul className="mt-3 space-y-1 text-sm">{info.points.map((p) => <li key={p}>✓ {p}</li>)}</ul>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              {info.month > 0 && <button type="button" onClick={() => setPeriod("month")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "month" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Monthly</small><b className="text-lg">{play?.[playSku("child", "month")] ?? naira(info.month)}</b></button>}
-              {info.year > 0 && <button type="button" onClick={() => setPeriod("year")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "year" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Yearly</small><b className="text-lg">{play?.[playSku("child", "year")] ?? naira(info.year)}</b></button>}
+              {(info.month > 0 || !!play?.[playSku("child", "month")]) && <button type="button" onClick={() => setPeriod("month")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "month" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Monthly</small><b className="text-lg">{play?.[playSku("child", "month")] ?? naira(info.month)}</b></button>}
+              {(info.year > 0 || !!play?.[playSku("child", "year")]) && <button type="button" onClick={() => setPeriod("year")} className={`rounded-2xl border-2 border-foreground p-3 text-left ${period === "year" ? "bg-primary" : ""}`}><small className="block text-xs font-bold uppercase">Yearly</small><b className="text-lg">{play?.[playSku("child", "year")] ?? naira(info.year)}</b></button>}
             </div>
             {plat !== "android" && <label className="mt-4 block text-xs font-bold uppercase">Your email (for the receipt)
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="mt-1 block h-12 w-full rounded-xl border-2 border-foreground bg-background px-3 text-base normal-case" />
