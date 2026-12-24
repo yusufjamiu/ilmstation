@@ -109,7 +109,7 @@ export function PlanSheet() {
         <span className="grid size-14 place-items-center rounded-2xl border-2 border-foreground bg-primary text-[#1c1a17] shadow-brutal-sm"><Crown className="size-7" /></span>
         <p className="mt-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">IlmStation Premium</p>
         <DialogTitle className="font-serif text-4xl font-normal leading-none">{premium ? "Change your plan" : "Unlock everything"}</DialogTitle>
-        <DialogDescription>Every Premium book, lesson and quiz topic, for you or your child.</DialogDescription>
+        <DialogDescription>Every Premium book, lesson and quiz topic.</DialogDescription>
       </DialogHeader>
       <PlanPicker onChosen={() => setOpen(false)} />
     </DialogContent>
