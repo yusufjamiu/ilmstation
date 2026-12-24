@@ -25,11 +25,14 @@ export function playService(): Promise<Service | null> {
 }
 
 /** Play's own prices (in the buyer's currency) for these subscriptions. */
+/** Play prices as numbers (for "Save 17%" and "≈ ₦313 / month"), filled by playPrices. */
+export const playAmounts: Record<string, { value: number; currency: string }> = {};
 export async function playPrices(ids: string[]): Promise<Record<string, string>> {
   const s = await playService();
   if (!s || !ids.length) return {};
   try {
     const items = await s.getDetails(ids);
+    items.forEach((i) => { playAmounts[i.itemId] = { value: Number(i.price.value), currency: i.price.currency }; });
     return Object.fromEntries(items.map((i) => [i.itemId, new Intl.NumberFormat(undefined, { style: "currency", currency: i.price.currency }).format(Number(i.price.value))]));
   } catch { return {}; }
 }

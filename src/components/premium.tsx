@@ -156,7 +156,7 @@ export function UnlockDialog({ item, onOpenChange }: { item?: { id: string; titl
         <DialogDescription>Get Premium to open everything, or use your points.</DialogDescription>
       </DialogHeader>
       <div className="grid gap-3">
-        <button onClick={() => { onOpenChange(false); const go = (window as unknown as { __ilmGo?: (s: string) => void }).__ilmGo; if (go) { try { sessionStorage.setItem("iq_rewards_tab", "Premium"); } catch { /* */ } go("rewards"); } else activatePremium(); }} className={`${row} bg-primary text-[#1c1a17]`}>
+        <button onClick={() => { onOpenChange(false); window.dispatchEvent(new Event("ilm:plans")); }} className={`${row} bg-primary text-[#1c1a17]`}>
           <span className={`${tile} bg-white`}><Crown className="size-5" /></span>
           <span className="min-w-0 flex-1"><b className="block">Get Premium</b><span className="text-sm opacity-80">Every Premium book, lesson and topic</span></span>
           <span className="text-2xl leading-none">›</span>

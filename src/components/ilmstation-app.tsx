@@ -1,4 +1,5 @@
 import { callPremium as refCall } from "@/components/premium";
+import { PlanPicker, PlanSheet } from "@/components/plan-picker";
 import { FeedbackButton, openFeedback } from "@/components/feedback";
 import { isAndroidApp } from "@/lib/android";
 import { clarity } from "@/lib/clarity";
@@ -219,6 +220,7 @@ export function IlmStationApp() {
       <Sidebar kid={isKid} current={screen} onSelect={selectScreen} className="hidden lg:block" />
       {mobileNav && <div data-drawer className="fixed inset-0 z-[60] bg-foreground/40 lg:hidden" onClick={() => setMobileNav(false)}><Sidebar kid={isKid} current={screen} onSelect={selectScreen} className="h-full w-72 overflow-y-auto overscroll-contain rounded-r-3xl border-r-[1.5px] border-foreground bg-background pb-24 shadow-[4px_0_24px_rgba(0,0,0,.2)]" /></div>}
       <FeedbackButton screen={screen} />
+      <PlanSheet />
       <main data-soft className="min-w-0 flex-1 pb-20 lg:pb-0">
         <header data-topbar className="sticky top-0 z-40 -mt-2 mb-2 sm:mb-6 flex items-center justify-between gap-3 bg-background py-2">
           <Button variant="outline" size="icon" className="lg:hidden" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu /></Button>
@@ -460,44 +462,17 @@ function StreakDialog({open,onOpenChange,streak}:{open:boolean;onOpenChange:(x:b
 function ShareDialog({card,onOpenChange}:{card:ShareCard|null;onOpenChange:(x:boolean)=>void}){const[theme,setTheme]=useState(0);const c=card;const wisdom=!!c?.arabic;return <Dialog open={!!c} onOpenChange={onOpenChange}><DialogContent className="border-2 border-foreground bg-background shadow-brutal sm:rounded-none"><DialogHeader><DialogTitle className="font-serif text-3xl">{wisdom?"Share this wisdom":"Share your progress"}</DialogTitle><DialogDescription>Choose a card style, then copy it or post it straight to a platform.</DialogDescription></DialogHeader>{c&&<div className={cn("border-2 border-foreground p-8 text-center shadow-brutal",theme===0?"bg-primary":theme===1?"bg-secondary text-secondary-foreground":"bg-foreground text-background")}><p className="text-xs font-bold uppercase">{c.eyebrow}{c.meta?` · ${c.meta}`:""}</p>{c.arabic&&<p className="mt-4 font-arabic text-3xl leading-relaxed" dir="rtl">{c.arabic}</p>}<p className={cn("mt-3",wisdom?"font-serif text-2xl italic leading-snug":"font-serif text-5xl")}>{c.headline}</p><p className="mt-2 text-sm">{c.sub}</p></div>}<div className="flex gap-2">{[0,1,2].map(i=><button key={i} aria-label={`Theme ${i+1}`} onClick={()=>setTheme(i)} className={cn("size-9 border-2 border-foreground",i===0?"bg-primary":i===1?"bg-secondary":"bg-foreground")}/>)}</div>{c&&<ShareActions card={c} onDone={()=>onOpenChange(false)}/>}</DialogContent></Dialog>}
 
 function PlansPanel(){
-  const{premium,premiumUntil,trial,plan,config,activatePremium,country}=usePremium();
-  const fx=useFx(country);
-  const[period,setPeriod]=useState<"month"|"year">("month");
-  const[code,setCode]=useState("");const[applied,setApplied]=useState("");
+  const{premium,premiumUntil,trial,plan,config}=usePremium();
   const until=premiumUntil?new Date(premiumUntil).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}):"";
   const daysLeft=Math.max(0,Math.ceil((premiumUntil-Date.now())/86400000));
-  const shown=config.plans.filter(p=>p.visible);
-  const play=usePlayPrices(shown.map(p=>p.id)); // Android app: Google Play prices instead of ours
-  const anyYear=shown.some(p=>priceFor(p,"year",country,config).available);
   const today=lagosDate();
   const banner=config.promos.find(x=>x.on&&x.banner&&x.start<=today&&today<=x.end);
-  const applyCode=()=>{const c=code.trim().toUpperCase();if(!c){setApplied("");toast("Code removed");return;}const ok=config.promos.find(x=>x.on&&x.code&&x.code.toUpperCase()===c&&x.start<=today&&today<=x.end);if(ok){setApplied(c);toast.success(`Code applied: ${ok.percent}% off`);}else{setApplied("");toast.error("That code isn’t valid right now");}};
   return <div className="grid gap-5">
     {premium?<div className="border-2 border-foreground bg-primary p-5 shadow-brutal"><p className="font-serif text-2xl">{trial?`Free trial · ${daysLeft} day${daysLeft===1?"":"s"} left`:"Premium is active"}</p><p className="text-sm">Until {until}{plan&&!trial?` · ${plan}`:""}</p></div>
       :<div className="border-2 border-foreground bg-muted p-5"><p className="font-serif text-2xl">You’re on the free plan</p><p className="text-sm text-muted-foreground">Choose a plan, or turn your points into Premium days in Use points.</p></div>}
     <MyCustomPlans/>
     {banner&&<div className="border-2 border-foreground bg-secondary p-4 text-secondary-foreground shadow-brutal-sm"><b>{banner.name}</b> · {banner.banner}</div>}
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      {anyYear?<div className="inline-flex border-2 border-foreground">{(["month","year"] as const).map(x=><button key={x} onClick={()=>setPeriod(x)} className={cn("px-4 py-2 text-sm font-bold",period===x?"bg-primary":"bg-background")}>{x==="month"?"Monthly":"Yearly"}</button>)}</div>:<span/>}
-      
-    </div>
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{shown.map(p=>{
-      const pr=priceFor(p,period,country,config,applied);
-      const m=priceFor(p,"month",country,config);
-      const save=period==="year"&&m.available&&pr.available?Math.round((1-pr.base/(m.base*12))*100):0;
-      const quote=isQuote(p);
-      const playText=play?play[playSku(p.id,period)]:undefined;
-      if(play&&!quote&&!playText)return null; // not sold on Google Play
-      return <div key={p.id} className="flex min-w-0 flex-col border-2 border-foreground bg-background p-5 shadow-brutal-sm">
-        <p className="font-serif text-3xl leading-tight">{p.name}</p>
-        {quote?<p className="mt-1 font-bold">Custom pricing</p>:playText?<p className="mt-1"><b>{playText}</b> / {period}<span className="block text-xs text-muted-foreground">Paid with Google Play</span></p>:pr.available?<p className="mt-1"><b>{pr.text}</b> / {period}{pr.was&&<span className="ml-2 text-sm text-muted-foreground line-through">{pr.was}</span>}{fx&&<span className="block text-xs text-muted-foreground">≈ {fx.fmt(pr.final,pr.usd?"USD":"NGN")} · you pay in {pr.usd?"US dollars":"naira"}</span>}</p>:<p className="mt-1 text-sm text-muted-foreground">Not available {period==="year"?"yearly":"monthly"}</p>}
-        {!play&&(pr.promo||save>0)&&<p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold uppercase">{pr.promo&&<span className="border-2 border-foreground bg-secondary px-1.5 py-0.5 text-secondary-foreground">{pr.promo.name} · {pr.promo.percent}% off</span>}{save>0&&<span className="border-2 border-foreground bg-primary px-1.5 py-0.5">Save {save}%</span>}</p>}
-        <p className="text-sm text-muted-foreground">{p.seats}</p>
-        <ul className="mt-4 flex-1 space-y-2 text-sm">{p.points.map(x=><li key={x} className="flex gap-2"><ShieldCheck className="size-4 shrink-0"/>{x}</li>)}</ul>
-        {quote?<QuoteButton/>
-          :<Button className="mt-5 w-full" disabled={!pr.available&&!playText} onClick={()=>activatePremium(p.id,period,applied)}>Choose plan</Button>}
-      </div>;
-    })}</div>
+    {(!premium||trial)&&<div className="mx-auto w-full max-w-md"><PlanPicker/></div>}
   </div>;
 }
 
